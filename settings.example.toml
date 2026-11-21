@@ -1,0 +1,26 @@
+# FXBoard settings template.
+#
+# Copy this file to `settings.toml` (same folder) and fill in your own values.
+# `settings.toml` is git-ignored, so your API token never ends up in the repo.
+# Never put a real token in THIS file.
+
+[data]
+# Where candles come from: "csv" (offline testing) or "oanda".
+provider = "csv"
+# Smallest timeframe stored and scanned. Higher timeframes are built from it.
+base_timeframe = "15m"
+# How much history to download the first time.
+history_days = 365
+# Optional: where the Parquet cache lives. Leave empty for the default
+# per-user app folder (%APPDATA%\FXBoard on Windows).
+cache_folder = ""
+
+[csv]
+# Folder of CSV candle files, used when provider = "csv".
+folder = "sample_data"
+
+[oanda]
+# "practice" (demo account) or "live".
+environment = "practice"
+# Your personal API token from OANDA > Manage API Access.
+token = ""

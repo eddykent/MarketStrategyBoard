@@ -1,0 +1,93 @@
+# FXBoard — Design
+
+A forex signal dashboard that shows a short list of promising signals and the reasons behind each one: the indicators, currency strength, patterns and news, so a trade is fully understood before it's placed.
+
+Separate from AIR. AIR stays parked as the learning record; FXBoard is a fresh codebase. Ideas from AIR (e.g. currency strength) are rewritten, not copied.
+
+Original brainstorm: `idea.txt`.
+
+---
+
+## Goals
+
+1. **For me first.** A tool I actually open every day.
+2. **Sellable later.** Designed from day one so it can be packaged (Gumroad) and, if demand shows, hosted (subscription).
+3. **Portfolio piece.** "Python numeric engine + React UI, shipped as a product."
+
+## Non-goals (for now)
+
+- Placing trades automatically. FXBoard informs, the trader decides.
+- Markets beyond the 8 major currencies.
+
+---
+
+## Scope
+
+**Currencies:** USD, GBP, EUR, JPY, AUD, CAD, CHF, NZD, making **28 pairs**.
+
+**Timeframes:** 15m, 1h, 4h, D, W. The **smallest timeframe is configurable** (15m default; 10m/5m possible later).
+
+Why 15m rather than 10m: it's a standard timeframe on most trading platforms (MT4/MT5 have no 10m), so signals match the charts users already look at. It also gives more time to read a signal's reasons before the next candle, and every provider serves it directly. Scan speed was not a factor, since either takes seconds.
+
+**Refresh (only while the app is open):**
+1. On open: download the candles missing since the last stored one for each pair, then run a full scan straight away.
+2. While open: re-scan just after each candle of the smallest timeframe closes. Target: well under a minute end to end.
+3. On close: nothing keeps running in the background.
+
+**Data approach:** fetch the provider's smallest candle size and build every other timeframe from it. This makes all providers behave the same, even ones without 10m candles.
+
+---
+
+## Architecture
+
+```
+┌──────────────┐     ┌───────────────────────────────┐     ┌──────────────┐
+│ Data adapter │ ──▶ │  Engine (Python, numpy)       │ ──▶ │  API         │ ──▶  React UI
+│ OANDA / 12D  │     │  resample → indicators →      │     │  (FastAPI)   │
+│ / CSV ...    │     │  strength → patterns → signals│     └──────────────┘
+└──────────────┘     └───────────────────────────────┘
+```
+
+- **Data adapters** (one interface, many providers): OANDA (default, free practice account), Twelve Data, Alpha Vantage, local CSV for testing/demos.
+- **Engine:** pure functions over numpy arrays. No web or DB code inside, so it's testable and reusable.
+  - **Core principle: every signal runs over a whole price history at once**, returning a value per candle. The live scan reads the last value; a backtest runs the same code over years. One codebase covers both.
+  - **Never use future candles:** a value at candle *t* may only use data up to *t*. Tests enforce this, e.g. truncating the history must not change past values.
+- **API:** FastAPI serving signals, strength and chart data as JSON.
+- **UI:** React. Strength heatmap, signal list, chart with indicator overlays and filter zones.
+- **Storage: the data is a cache, not a database.** Every candle can be downloaded again, so:
+  - One Parquet file per pair (e.g. `EURUSD.parquet`), storing only the base-timeframe candles. All other timeframes are built in memory.
+  - Small: about 25k rows per pair per year at 15m, a few MB for all 28 pairs.
+  - Kept in the per-user app folder (`%APPDATA%\FXBoard` on Windows, via `platformdirs`), and the location can be changed.
+  - A missing or corrupt file is simply downloaded again.
+  - No database server to install, so it can ship on Gumroad.
+
+---
+
+## Roadmap (each layer usable before the next starts)
+
+| Version | Delivers |
+|---|---|
+| **v0.1** | OANDA adapter, resampling, 28-pair currency strength heatmap (currency × timeframe), signal list from 3–4 indicators (RSI, MACD, Bollinger, ATR) |
+| **v0.2** | Click a signal to open a chart with indicators drawn and strength filters shown as background zones (red "do not buy" / green "do not sell"). **Track record for each signal:** past occurrences on that pair/timeframe and how often price reached +1×ATR before −1×ATR |
+| **v0.3** | Chart patterns as signals: Donchian breakouts, double/triple tops and bottoms, then wedges and triangles, then harmonics |
+| **v0.4** | News: central bank calendar first, then general news, used as filters with citations shown on the signal |
+| **v0.5** | Strategy designer: combine indicators, patterns and filters, and show when and why each one fires |
+| **v0.6** | Full backtesting of designed strategies: equity curve, drawdown, win rate, Sharpe, spreads and costs, position sizing. A possible paid upgrade, overlapping with the Backtest Kit |
+| **v1.0** | Packaged for Gumroad (installer, setup guide, bring-your-own API key) |
+
+---
+
+## Selling: decisions already made
+
+- **Gumroad download first**, bring-your-own API key. £0 running cost, no data redistribution.
+- **Hosted subscription later**, only if Gumroad sales show demand. It needs a commercial data licence, logins and billing.
+- **Present it as an analysis tool, not a signals service.** Show the reasons; the trader decides. Clear risk disclaimers.
+- **No secrets in the repo.** API keys live in a local settings file that is git-ignored (lesson from AIR's `config.ini.txt`).
+
+## Open questions
+
+- [ ] Check the FCA position on selling an FX analysis tool / subscription before charging (FCA guidance or an adviser).
+- [ ] Data provider terms: confirm OANDA's API terms allow personal use inside a third-party tool.
+- [ ] Currency strength method: RSI-based, stochastic-based, or both (compare them)?
+- [ ] Which signals count as "promising" in v0.1, and how they're ranked.
+- [ ] Desktop packaging for v1.0: browser app plus local server, or a wrapper (e.g. Tauri/Electron)?

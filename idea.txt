@@ -1,0 +1,21 @@
+Forex dashboard that runs at a click of a button in a browser or similar and has quick-fire promising trading signals. Also it dispplays any relevant useful information so a trade is fully understood before being executed. 
+
+Whole thing written in react or similar, and something that can be packaged up and sold on gumroad, or something that could be hosted somewhere that can be accessed via a subscription
+
+Use data from a source - use only USD, GBP, EUR, JPY, AUD, CAD, CHF, NZD. Dont know yet where to get this data but make it customisable
+
+Calculate currency strength using RSI or stochastic from each pair for every timeframe - so we can see when USD is stronger than GBP for example. This could be used as a signal filter
+
+Have something that incoperates any relevant news articles scanned from the web - anything that can affect those currencies such as central banks or global news. Use the data as a signal filter  
+
+Find chart patterns like rising/falling wedge, donchian channel, triangle, 2 and 3 top/bottom, harmonic patterns and any other larger scale chart patterns that can also flag similar to an indicator
+
+calculate MACD, RSI, Bollinger, ATR?, AROON, many indicators and flag them if they are high
+
+Scan for every timeframe up to 10m to find signals 
+
+Have something to design strategies using indicators and chart patterns. Designing a strategy would have to involve also displaying when the indicator happens and why it happened. Also display filters as backgrounds on the chart likw red "Do not buy" regions due to bad currency strength, or green "do not sell" regions due to good news (which of course might be arbitrary, given that the signal might focus on contrarian things) 
+
+Have something to be able to click and display the signal when it happens - show the indicaators involved, citations to news, etc 
+
+

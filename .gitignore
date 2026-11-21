@@ -1,0 +1,27 @@
+# --- Secrets: never commit ---
+settings.toml
+*.env
+.env
+
+# --- Data: it's a cache, it can always be re-downloaded ---
+*.parquet
+/data/
+
+# --- Python ---
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# --- Front end (later) ---
+node_modules/
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+.ipynb_checkpoints/
+Thumbs.db
+.DS_Store
