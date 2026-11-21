@@ -81,6 +81,9 @@ Why 15m rather than 10m: it's a standard timeframe on most trading platforms (MT
 
 - **Gumroad download first**, bring-your-own API key. £0 running cost, no data redistribution.
 - **Hosted subscription later**, only if Gumroad sales show demand. It needs a commercial data licence, logins and billing.
+- **Paid backtesting add-on (leaning towards, 2026-11-21).** Backtesting (v0.6) is sold separately on Gumroad as its own package, `fxboard-backtest`, which plugs into FXBoard when installed. Only buyers get the download. Gumroad sells and delivers the download (with a licence key); it does not host the app.
+  - Design rule: the core app must work fully without the add-on, and must find and load it if present (a simple plugin hook). Keep backtest code out of the core repo.
+  - Open: is the core app free (to grow users) or paid too? Possibly a bundle discount with the Backtest Kit.
 - **Present it as an analysis tool, not a signals service.** Show the reasons; the trader decides. Clear risk disclaimers.
 - **No secrets in the repo.** API keys live in a local settings file that is git-ignored (lesson from AIR's `config.ini.txt`).
 
