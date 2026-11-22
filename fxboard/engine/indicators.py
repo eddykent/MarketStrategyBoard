@@ -58,3 +58,30 @@ def stochastic(high: Prices, low: Prices, close: Prices, n: int = 14, smooth: in
     raw = 100 * (close - lowest) / span
     raw = raw.mask(span == 0, 50.0)
     return raw.rolling(smooth, min_periods=smooth).mean()
+
+
+def aroon(high: Prices, low: Prices, n: int = 25) -> tuple[Prices, Prices]:
+    """Aroon Up and Aroon Down, 0..100: how recently the window's highest high / lowest low happened.
+
+    The window is the current candle plus the n before it (n + 1 candles), so
+    "candles since" runs 0..n and the result is 100 * (n - candles_since) / n.
+    If the extreme appears more than once in the window, the most recent one counts.
+    NaN until n + 1 candles of history exist. Works on a Series or a DataFrame.
+    """
+    def candles_since_high(window: np.ndarray) -> float:
+        # window arrives oldest first. Flip it to newest first, then argmax IS
+        # "candles since the high", and ties go to the first match, i.e. the newest.
+        return np.argmax(window[::-1])
+
+    def candles_since_low(window: np.ndarray) -> float:
+        # Same idea as above, for the lowest low.
+        return np.argmin(window[::-1])
+
+    since_high = high.rolling(n + 1, min_periods=n + 1).apply(candles_since_high, raw=True)
+    aroon_up = 100 * (n - since_high) / n
+    since_low = low.rolling(n + 1, min_periods=n + 1).apply(candles_since_low, raw=True)
+    aroon_down = 100 * (n - since_low) / n
+
+    return aroon_up, aroon_down
+
+
