@@ -124,6 +124,44 @@ Rules that check the **same pair on another timeframe** when a signal fires, usi
 
 **First question it answers:** do "trend agrees" signals beat "against trend" ones? If not, the strength-judging idea needs rethinking.
 
+## Vectorised, instrument-agnostic engine (decided 2026-11-22)
+
+The engine should run every indicator, signal and pattern over **all instruments at once** (a time × instrument panel, like AIR's pairs × bars × channels cube), not loop over them. This makes it faster and keeps one code shape everywhere, and it means the engine can be ported to **stocks, indices, crypto, etc.** later.
+- Indicators already work on panels. `detect()` still loops per pair (`board.py`), so it's the first thing to change.
+- `scripts/bench_indicators.py`: a panel is about 6× faster at 1.3k bars and about 1.1× at 25k bars. The gain is biggest for the live scan (short, repeated calls).
+- **Trap:** `panel()` forward-fills gaps, which can create or hide crosses. Signals need a panel that leaves gaps as NaN, plus a test proving the panel version equals the per-instrument version.
+- **Keep FX-specific parts at the edges:** currency strength, `pip_size` and pair names belong in an FX layer. The core talks about *instruments*, *tick size* and *sessions*, so stocks (overnight gaps, market hours, volume) can plug in later.
+- Measure everything in **ATR units** (pattern height, line distances, breakout size), so results compare across instruments and asset classes.
+
+## Chart patterns and quality metrics (v0.3, ideas 2026-11-22)
+
+**Reuse from AIR:** harmonics (Butterfly, Gartley, Bat, Crab, Deep Crab, Cypher) and shapes (double/triple tops and bottoms, head and shoulders) are fine to port. **Trend patterns** (triangles, wedges, channels, rectangle) need rewriting. Everything runs vectorised across instruments.
+
+**Possible trend-pattern rewrite:** one pipeline instead of 7 classes:
+1. find pivots (vectorised swing highs/lows, with prominence measured in ATR)
+2. fit a line through the recent pivot highs and another through the pivot lows
+3. **classify by the two slopes** (in ATR per bar): converging with both sloping → symmetrical triangle; one flat → ascending/descending triangle; both the same way and converging → wedge; parallel → channel; both flat → rectangle.
+
+**Every pattern found gets quality metrics,** so a good find can be compared with a bad one. They split into two groups:
+
+*Measured when the pattern completes (free, no look-ahead):*
+| Metric | Meaning | Examples |
+|---|---|---|
+| **Accuracy / fit** | how close it is to the ideal pattern | harmonics: each Fibonacci ratio's error against its ideal, in tolerance units; trend patterns: mean distance of touches from the lines (in ATR) and number of touches per line; shapes: how equal the peaks are (in ATR) and how evenly spaced in time |
+| **Clarity** | how clearly it stands out from noise | pivot prominence vs ATR, closes that break the lines inside the pattern, pattern height in ATRs |
+| **Context** | whether the surroundings suit it | prior trend (e.g. a wedge needs one), currency-strength verdict, timeframe |
+| **Projection** | where it points, and risk/reward | measured-move target (pattern height projected from the breakout), harmonic targets (e.g. 0.382/0.618 of AD), stop beyond the pattern → **reward:risk** |
+| **State** | where it is in its life | forming / complete / broken out / failed, and age in bars |
+
+*Measured after it plays out:*
+| Metric | Meaning |
+|---|---|
+| **Breakout strength** | close beyond the line in ATRs, breakout candle size vs ATR, and for triangles how far towards the apex it broke |
+| **Reliability / hit rate (paid)** | target reached before stop, after spread, **compared with a random-entry baseline**, with sample size. Reported **by quality bucket** (e.g. top-third accuracy vs bottom third) |
+
+- **The scores must earn their place:** the add-on tests whether higher accuracy or clarity actually means a higher hit rate. If it doesn't, the score is decoration and should be changed.
+- **Show the separate metrics first, not one combined score.** A combined "pattern score" invites the same overfitting as AIR's strategy finder. If one is added later, its weights are chosen on older data and checked on newer, locked data.
+
 ## API (v0.1, built 2026-11-22)
 
 `python -m fxboard serve` runs FastAPI on `127.0.0.1:8000` (this computer only). Interactive docs are at `/docs`.
@@ -144,7 +182,7 @@ On start it serves the cached data at once, then downloads anything new in the b
 |---|---|
 | **v0.1** | OANDA adapter, resampling, 28-pair currency strength heatmap (currency × timeframe), signal list from 3–4 indicators (RSI, MACD, Bollinger, ATR) |
 | **v0.2** | Click a signal to open a chart with indicators drawn and strength filters shown as background zones (red "do not buy" / green "do not sell"). **Track record for each signal:** past occurrences on that pair/timeframe and how often price reached +1×ATR before −1×ATR |
-| **v0.3** | Chart patterns as signals: Donchian breakouts, double/triple tops and bottoms, then wedges and triangles, then harmonics |
+| **v0.3** | Chart patterns as signals, vectorised across instruments, each with quality metrics (see "Chart patterns and quality metrics"): Donchian breakouts, double/triple tops and bottoms, then wedges and triangles (rewritten), then harmonics (ported from AIR) |
 | **v0.4** | News: central bank calendar first, then general news, used as filters with citations shown on the signal |
 | **v0.5** | Strategy designer: combine indicators, patterns and filters, and show when and why each one fires |
 | **v0.6** | Full backtesting of designed strategies: equity curve, drawdown, win rate, Sharpe, spreads and costs, position sizing. A possible paid upgrade, overlapping with the Backtest Kit |
