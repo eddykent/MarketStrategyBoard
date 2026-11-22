@@ -104,8 +104,13 @@ def cmd_serve(args, settings) -> int:
     from fxboard.api import BoardState, create_app
 
     app = create_app(BoardState(settings), auto_refresh=not args.no_refresh)
-    print(f"FXBoard API on http://127.0.0.1:{args.port}  (docs: http://127.0.0.1:{args.port}/docs)")
+    url = f"http://127.0.0.1:{args.port}"
+    print(f"FXBoard dashboard on {url}  (API docs: {url}/docs)")
     print("Refreshes after every candle close while running. Ctrl+C to stop.")
+    if not args.no_browser:
+        import threading
+        import webbrowser
+        threading.Timer(1.5, webbrowser.open, args=(url,)).start()
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
     return 0
 
@@ -138,6 +143,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("serve", help="run the local API for the dashboard")
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--no-refresh", action="store_true", help="serve cached data only, never download")
+    p.add_argument("--no-browser", action="store_true", help="don't open the dashboard in a browser")
     sub.add_parser("info", help="settings and cache status")
     args = parser.parse_args(argv)
 

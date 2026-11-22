@@ -21,8 +21,21 @@ def state(tmp_path):
 
 @pytest.fixture()
 def client(state):
-    with TestClient(create_app(state, auto_refresh=False)) as c:
+    with TestClient(create_app(state, auto_refresh=False, static_dir=None)) as c:
         yield c
+
+
+def test_dashboard_is_served_and_api_still_wins(state, tmp_path):
+    web = tmp_path / "static"
+    web.mkdir()
+    (web / "index.html").write_text("<h1>FXBoard dashboard</h1>", encoding="utf-8")
+    with TestClient(create_app(state, auto_refresh=False, static_dir=web)) as c:
+        assert "FXBoard dashboard" in c.get("/").text
+        assert c.get("/api/status").json()["pairs_total"] == 28
+
+
+def test_helpful_message_when_dashboard_not_built(client):
+    assert "npm run build" in client.get("/").json()["message"]
 
 
 def test_status(client):

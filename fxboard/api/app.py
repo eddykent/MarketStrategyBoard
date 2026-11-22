@@ -9,11 +9,13 @@ import asyncio
 import logging
 import math
 from contextlib import asynccontextmanager, suppress
+from pathlib import Path
 from typing import Literal
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from starlette.status import HTTP_202_ACCEPTED
 
 from fxboard import __version__
@@ -52,7 +54,10 @@ async def _auto_refresh(state: BoardState) -> None:
         await asyncio.to_thread(state.refresh, True)
 
 
-def create_app(state: BoardState, auto_refresh: bool = True) -> FastAPI:
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static"  # built by `npm run build` in web/
+
+
+def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | None = STATIC_DIR) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         task = asyncio.create_task(_auto_refresh(state)) if auto_refresh else None
@@ -139,5 +144,14 @@ def create_app(state: BoardState, auto_refresh: bool = True) -> FastAPI:
         return {"pair": pair, "timeframe": tf, "candles": [
             {"time": _iso(t), "open": r.open, "high": r.high, "low": r.low, "close": r.close,
              "volume": int(r.volume)} for t, r in df.iterrows()]}
+
+    # The dashboard itself. Mounted last so the /api routes above take priority.
+    if static_dir is not None and (static_dir / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=static_dir, html=True), name="dashboard")
+    else:
+        @app.get("/", include_in_schema=False)
+        def no_dashboard():
+            return {"message": "The dashboard hasn't been built yet. In web/: npm install && npm run build. "
+                               "The API is running: see /docs."}
 
     return app
