@@ -73,6 +73,31 @@ Why 15m rather than 10m: it's a standard timeframe on most trading platforms (MT
   - *Reversal:* these only fire after a move against them, so own-timeframe strength is always against them. They're judged on the higher timeframe: "pullback in trend" if it agrees, "counter-trend" if not. (The original notes predicted this: "the signal might focus on contrarian things".)
 - **Still to come:** Aroon (from the original notes; a good first piece for the user to write), conflicting signals on the same candle shown together, and per-method strength thresholds.
 
+## Context filters (proposed 2026-11-22, user's idea)
+
+Rules that check the **same pair on another timeframe** when a signal fires, using only higher-timeframe candles that had already closed (the same as-of logic as `gap_htf`). Examples:
+
+| Rule | Meaning |
+|---|---|
+| Daily RSI agrees | buys only if daily RSI > 50; sells only if < 50 |
+| 4h RSI not stretched | skip buys if 4h RSI > 70; skip sells if < 30 |
+| Above the trend line | buys only if price > 200 EMA on the next timeframe up |
+| Enough movement | skip if ATR is in its lowest 20% for that pair |
+
+- **Mirrored:** one rule covers both directions ("agrees with direction").
+- **Timeframe:** relative ("same", "next up", "two up") or fixed ("D").
+- **Engine:** each rule adds a context column to `scan` output plus a pass/fail; the API takes a filter set; the UI gets an "Add filter" panel and shows each rule's value in the signal's reasons.
+- **A saved filter set is a strategy.** This is the first piece of the v0.5 strategy designer, and what the backtesting add-on would test.
+
+**Decided 2026-11-22:**
+- **Timing:** later, not next. Keep v0.2 (charts + track record) first.
+- **Customisable from the signals table:** filters are added, edited and toggled in the signals table UI (e.g. an "Add filter" control above the table, with each active filter shown as a removable chip), not hard-coded in the engine.
+- **Filters have pluggable sources, not just indicators.** One shared interface ("given a signal, return a value + pass/fail + a reason"), with sources added over time:
+  - *Technical* (first): indicator values on other timeframes, as above.
+  - *Currency strength* (already exists as `gap` / `gap_htf`, to be moved under the same interface).
+  - *News* (with v0.4): e.g. "no high-impact event for either currency in the next N hours", "central bank tone agrees with direction". Each news filter must cite the article/event in the signal's reasons.
+- The engine side must keep the no-look-ahead rule for every source. For news, that means only items published before the signal's candle closed (this matters for backtests).
+
 ## API (v0.1, built 2026-11-22)
 
 `python -m fxboard serve` runs FastAPI on `127.0.0.1:8000` (this computer only). Interactive docs are at `/docs`.

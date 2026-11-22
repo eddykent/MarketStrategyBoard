@@ -141,6 +141,16 @@ select { font: inherit; color: inherit; background: var(--surface); border: 1px 
               color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--border); }
 .signals td { padding: 8px; border-bottom: 1px solid var(--border); }
 .signals .num { text-align: right; }
+.signals .strong { font-weight: 700; }
+.signals th button.sort {
+  border: 0; background: none; padding: 0; font: inherit; color: inherit;
+  text-transform: inherit; letter-spacing: inherit; display: inline-flex; align-items: center; gap: 4px;
+}
+.signals th.num button.sort { flex-direction: row-reverse; }
+.signals th button.sort:hover, .signals th button.sort.active { color: var(--text); }
+.signals th .arrow { font-size: 9px; opacity: 0.5; }
+.signals th button.sort.active .arrow { opacity: 1; color: var(--accent); }
+button.link.small { font-size: 12px; color: var(--accent); font-weight: 600; }
 .signals tr.row { cursor: pointer; }
 .signals tr.row:hover, .signals tr.row.open { background: var(--surface-2); }
 .signals .pair { font-weight: 600; }

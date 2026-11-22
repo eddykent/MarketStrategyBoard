@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, type Method, type Signals, type Status, type Strength } from "./api";
-import { SignalList } from "./components/SignalList";
+import { DEFAULT_SORT, SignalList, type Sort } from "./components/SignalList";
 import { StatusBar } from "./components/StatusBar";
 import { StrengthHeatmap } from "./components/StrengthHeatmap";
 
@@ -31,6 +31,7 @@ export default function App() {
   const [method, setMethod] = useStored<Method>("fxboard.method", "rsi");
   const [bars, setBars] = useStored<number>("fxboard.bars", 1);
   const [agreeOnly, setAgreeOnly] = useStored<boolean>("fxboard.agreeOnly", false);
+  const [sort, setSort] = useStored<Sort>("fxboard.sort", DEFAULT_SORT);
   const [focus, setFocus] = useState<string | null>(null);
 
   const [status, setStatus] = useState<Status | null>(null);
@@ -87,6 +88,8 @@ export default function App() {
       <main className="grid">
         <StrengthHeatmap strength={strength} focus={focus} onFocus={setFocus} />
         <SignalList
+          sort={sort}
+          onSort={setSort}
           signals={shown}
           total={signals?.count ?? 0}
           bars={bars}

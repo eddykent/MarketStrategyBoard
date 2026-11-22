@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import type { Signal, Verdict } from "../api";
 import { signed, when } from "../format";
 
@@ -23,7 +23,55 @@ const VERDICT_WHY: Record<Verdict, string> = {
     "A reversal signal with the higher timeframe also against it: trying to catch a turn against the trend.",
 };
 
+// --- sorting ---------------------------------------------------------------------
+
+export type SortKey =
+  | "time" | "pair" | "timeframe" | "side" | "signal" | "verdict" | "gap" | "gap_htf" | "atr_pips" | "score";
+export interface Sort { key: SortKey; desc: boolean }
+export const DEFAULT_SORT: Sort = { key: "score", desc: true };
+
+const TF_ORDER: Record<string, number> = { "5m": 0, "10m": 1, "15m": 2, "1h": 3, "4h": 4, D: 5, W: 6 };
+const VERDICT_ORDER: Record<Verdict, number> = {
+  "trend agrees": 5, "pullback in trend": 4, mixed: 3, "no higher tf": 2, "against trend": 1, "counter-trend": 0,
+};
+
+function sortValue(s: Signal, key: SortKey): number | string | null {
+  switch (key) {
+    case "timeframe": return TF_ORDER[s.timeframe] ?? 99;
+    case "verdict": return VERDICT_ORDER[s.verdict];
+    case "side": return s.direction;
+    default: return s[key];
+  }
+}
+
+export function sortSignals(list: Signal[], sort: Sort): Signal[] {
+  const dir = sort.desc ? -1 : 1;
+  return [...list].sort((a, b) => {
+    const x = sortValue(a, sort.key), y = sortValue(b, sort.key);
+    if (x === null && y === null) return 0;
+    if (x === null) return 1; // blanks always last
+    if (y === null) return -1;
+    const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y));
+    return c !== 0 ? c * dir : (b.score ?? 0) - (a.score ?? 0); // ties: best backed first
+  });
+}
+
+const COLUMNS: { key: SortKey; label: string; num?: boolean; title?: string; firstDesc?: boolean }[] = [
+  { key: "time", label: "Candle", firstDesc: true },
+  { key: "pair", label: "Pair" },
+  { key: "timeframe", label: "TF" },
+  { key: "side", label: "Side" },
+  { key: "signal", label: "Signal" },
+  { key: "verdict", label: "Verdict", firstDesc: true },
+  { key: "gap", label: "Gap", num: true, title: "Base minus quote strength, signal timeframe", firstDesc: true },
+  { key: "gap_htf", label: "HTF gap", num: true, title: "Same, next timeframe up", firstDesc: true },
+  { key: "atr_pips", label: "ATR (pips)", num: true, firstDesc: true },
+  { key: "score", label: "Score", num: true, title: "How strongly currency strength backs the signal", firstDesc: true },
+];
+
 interface Props {
+  sort: Sort;
+  onSort: (s: Sort) => void;
   signals: Signal[];
   total: number;
   bars: number;
@@ -36,8 +84,12 @@ interface Props {
 
 const key = (s: Signal) => `${s.time}|${s.pair}|${s.timeframe}|${s.signal}`;
 
-export function SignalList({ signals, total, bars, onBars, agreeOnly, onAgreeOnly, focus, onClearFocus }: Props) {
+export function SignalList({ sort, onSort, signals: unsorted, total, bars, onBars, agreeOnly, onAgreeOnly, focus,
+                             onClearFocus }: Props) {
   const [open, setOpen] = useState<string | null>(null);
+  const signals = useMemo(() => sortSignals(unsorted, sort), [unsorted, sort]);
+  const clickHeader = (key: SortKey, firstDesc = false) =>
+    onSort(sort.key === key ? { key, desc: !sort.desc } : { key, desc: firstDesc });
 
   return (
     <section className="card">
@@ -66,7 +118,10 @@ export function SignalList({ signals, total, bars, onBars, agreeOnly, onAgreeOnl
       </div>
 
       <p className="muted small">
-        Showing {signals.length} of {total}. Best backed by currency strength first. Click a row for the reasons.
+        Showing {signals.length} of {total}. Click a column to sort, a row for the reasons.
+        {(sort.key !== DEFAULT_SORT.key || sort.desc !== DEFAULT_SORT.desc) && (
+          <> <button className="link small" onClick={() => onSort(DEFAULT_SORT)}>Reset to best backed first</button></>
+        )}
       </p>
 
       {signals.length === 0 ? (
@@ -76,15 +131,18 @@ export function SignalList({ signals, total, bars, onBars, agreeOnly, onAgreeOnl
           <table className="signals">
             <thead>
               <tr>
-                <th scope="col">Candle</th>
-                <th scope="col">Pair</th>
-                <th scope="col">TF</th>
-                <th scope="col">Side</th>
-                <th scope="col">Signal</th>
-                <th scope="col">Verdict</th>
-                <th scope="col" className="num" title="Base minus quote strength, signal timeframe">Gap</th>
-                <th scope="col" className="num" title="Same, next timeframe up">HTF gap</th>
-                <th scope="col" className="num">ATR (pips)</th>
+                {COLUMNS.map((c) => {
+                  const active = sort.key === c.key;
+                  return (
+                    <th key={c.key} scope="col" className={c.num ? "num" : undefined} title={c.title}
+                        aria-sort={active ? (sort.desc ? "descending" : "ascending") : "none"}>
+                      <button className={`sort ${active ? "active" : ""}`} onClick={() => clickHeader(c.key, c.firstDesc)}>
+                        {c.label}
+                        <span className="arrow" aria-hidden="true">{active ? (sort.desc ? "▼" : "▲") : "↕"}</span>
+                      </button>
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>
@@ -104,10 +162,11 @@ export function SignalList({ signals, total, bars, onBars, agreeOnly, onAgreeOnl
                       <td className="num">{signed(s.gap)}</td>
                       <td className="num">{signed(s.gap_htf)}</td>
                       <td className="num">{s.atr_pips?.toFixed(1) ?? "–"}</td>
+                      <td className="num strong">{signed(s.score)}</td>
                     </tr>
                     {isOpen && (
                       <tr className="detail">
-                        <td colSpan={9}>
+                        <td colSpan={COLUMNS.length}>
                           <div className="why">
                             <div>
                               <h3>What happened</h3>
