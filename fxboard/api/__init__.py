@@ -1,1 +1,6 @@
-"""API: a small FastAPI app that serves engine results to the React dashboard (comes after the engine)."""
+"""API: a small local FastAPI app that serves engine results to the dashboard."""
+
+from fxboard.api.app import create_app
+from fxboard.api.state import BoardState
+
+__all__ = ["BoardState", "create_app"]

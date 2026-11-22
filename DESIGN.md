@@ -73,6 +73,20 @@ Why 15m rather than 10m: it's a standard timeframe on most trading platforms (MT
   - *Reversal:* these only fire after a move against them, so own-timeframe strength is always against them. They're judged on the higher timeframe: "pullback in trend" if it agrees, "counter-trend" if not. (The original notes predicted this: "the signal might focus on contrarian things".)
 - **Still to come:** Aroon (from the original notes; a good first piece for the user to write), conflicting signals on the same candle shown together, and per-method strength thresholds.
 
+## API (v0.1, built 2026-11-22)
+
+`python -m fxboard serve` runs FastAPI on `127.0.0.1:8000` (this computer only). Interactive docs are at `/docs`.
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/status` | data age, last/next refresh, busy flag, errors |
+| `GET /api/strength?method=rsi` | heatmap rows (currency × timeframe) |
+| `GET /api/signals?method=rsi&bars=1&agree=false` | ranked signals with verdicts |
+| `GET /api/candles/{pair}?tf=1h&bars=200` | OHLC for charts |
+| `POST /api/refresh` | download and rescan now |
+
+On start it serves the cached data at once, then downloads anything new in the background, then refreshes about 20s after every candle close. A failed download keeps the old results. Possible improvement: skip refreshes while the FX market is shut at weekends.
+
 ## Roadmap (each layer usable before the next starts)
 
 | Version | Delivers |

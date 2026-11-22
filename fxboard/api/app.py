@@ -1,0 +1,143 @@
+"""FXBoard's local web API (FastAPI). Run with: python -m fxboard serve
+
+Only listens on 127.0.0.1, so nothing outside this computer can reach it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import math
+from contextlib import asynccontextmanager, suppress
+from typing import Literal
+
+import pandas as pd
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from starlette.status import HTTP_202_ACCEPTED
+
+from fxboard import __version__
+from fxboard.api.state import BoardState
+from fxboard.engine.resample import bar_close, resample
+from fxboard.markets import PAIRS, TIMEFRAMES, timeframes_from
+
+log = logging.getLogger(__name__)
+Method = Literal["rsi", "stoch"]
+
+# The React dev server (Vite) runs on its own port while developing.
+DEV_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+
+def _num(x, digits: int | None = None):
+    """JSON-safe number: NaN/inf -> None, optional rounding."""
+    if x is None:
+        return None
+    x = float(x)
+    if math.isnan(x) or math.isinf(x):
+        return None
+    return round(x, digits) if digits is not None else x
+
+
+def _iso(ts) -> str | None:
+    return None if ts is None or pd.isna(ts) else pd.Timestamp(ts).isoformat()
+
+
+async def _auto_refresh(state: BoardState) -> None:
+    """Download and rescan just after each candle closes, for as long as the app is running."""
+    await asyncio.to_thread(state.refresh, False)  # show cached data immediately
+    await asyncio.to_thread(state.refresh, True)   # then catch up with anything new
+    while True:
+        wait = (state.next_refresh() - pd.Timestamp.now(tz="UTC")).total_seconds()
+        await asyncio.sleep(max(wait, 1))
+        await asyncio.to_thread(state.refresh, True)
+
+
+def create_app(state: BoardState, auto_refresh: bool = True) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        task = asyncio.create_task(_auto_refresh(state)) if auto_refresh else None
+        yield
+        if task:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+    app = FastAPI(title="FXBoard", version=__version__, lifespan=lifespan)
+    app.add_middleware(CORSMiddleware, allow_origins=DEV_ORIGINS, allow_methods=["GET", "POST"])
+    app.state.board = state
+
+    @app.get("/api/status")
+    def status():
+        return {
+            "version": __version__,
+            "provider": state.source.name,
+            "base_timeframe": state.settings.base_timeframe,
+            "timeframes": list(timeframes_from(state.settings.base_timeframe)),
+            "pairs_loaded": len(state.candles),
+            "pairs_total": len(PAIRS),
+            "data_until": _iso(state.data_until),
+            "last_refresh": _iso(state.last_refresh),
+            "next_refresh": _iso(state.next_refresh()) if auto_refresh else None,
+            "refreshing": state.refreshing,
+            "last_error": state.last_error,
+            "failed_pairs": state.failed_pairs,
+        }
+
+    @app.post("/api/refresh", status_code=HTTP_202_ACCEPTED)
+    async def refresh():
+        if not state.refreshing:
+            asyncio.get_running_loop().run_in_executor(None, state.refresh, True)
+        return {"refreshing": True}
+
+    @app.get("/api/strength")
+    def strength(method: Method = "rsi"):
+        snap = state.strength(method)
+        if snap.empty:
+            return {"method": method, "as_of": None, "timeframes": [], "rows": []}
+        snap = snap.sort_values(snap.columns[0], ascending=False)
+        return {
+            "method": method,
+            "as_of": _iso(state.data_until),
+            "timeframes": list(snap.columns),
+            "rows": [{"currency": cur, "values": [_num(v, 1) for v in row]} for cur, row in snap.iterrows()],
+        }
+
+    @app.get("/api/signals")
+    def signals(method: Method = "rsi", bars: int = Query(1, ge=1, le=50), agree: bool = False):
+        sig = state.signals(method, bars)
+        if agree and not sig.empty:
+            sig = sig[sig["verdict"].isin(["trend agrees", "pullback in trend"])]
+        rows = []
+        for t, s in sig.iterrows():
+            rows.append({
+                "time": _iso(t),
+                "close_time": _iso(bar_close(pd.DatetimeIndex([t]), s.timeframe)[0]),
+                "pair": s.pair, "timeframe": s.timeframe,
+                "signal": s.signal, "direction": int(s.direction),
+                "side": "BUY" if s.direction > 0 else "SELL",
+                "style": s.style, "detail": s.detail, "verdict": s.verdict,
+                "close": _num(s.close), "atr_pips": _num(s.atr_pips, 1),
+                "gap": _num(s.gap, 1), "gap_htf": _num(s.gap_htf, 1), "score": _num(s.score, 1),
+            })
+        return {"method": method, "bars": bars, "as_of": _iso(state.data_until), "count": len(rows),
+                "signals": rows}
+
+    @app.get("/api/candles/{pair}")
+    def candles(pair: str, tf: str = "1h", bars: int = Query(200, ge=1, le=5000)):
+        pair = pair.upper()
+        if pair not in PAIRS:
+            raise HTTPException(404, f"Unknown pair {pair}")
+        if tf not in TIMEFRAMES:
+            raise HTTPException(422, f"Unknown timeframe {tf}")
+        base = state.candles.get(pair)
+        if base is None:
+            raise HTTPException(404, f"No data for {pair} yet")
+        try:
+            df = resample(base, tf, state.settings.base_timeframe).tail(bars)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        return {"pair": pair, "timeframe": tf, "candles": [
+            {"time": _iso(t), "open": r.open, "high": r.high, "low": r.low, "close": r.close,
+             "volume": int(r.volume)} for t, r in df.iterrows()]}
+
+    return app

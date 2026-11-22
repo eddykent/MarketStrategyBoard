@@ -1,0 +1,90 @@
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+
+from fxboard.api import BoardState, create_app
+from fxboard.config import Settings
+from fxboard.data import CandleCache
+from tests.test_data import FakeSource
+from tests.test_engine import all_pairs
+
+
+@pytest.fixture()
+def state(tmp_path):
+    cache = CandleCache(tmp_path)
+    for pair, df in all_pairs(periods=4 * 24 * 20, strong="GBP").items():
+        cache.save(pair, df)
+    s = BoardState(Settings(cache_folder=tmp_path), source=FakeSource(), cache=cache)
+    s.refresh(download=False)
+    return s
+
+
+@pytest.fixture()
+def client(state):
+    with TestClient(create_app(state, auto_refresh=False)) as c:
+        yield c
+
+
+def test_status(client):
+    s = client.get("/api/status").json()
+    assert s["pairs_loaded"] == 28 and s["pairs_total"] == 28
+    assert s["timeframes"] == ["15m", "1h", "4h", "D", "W"]
+    assert s["data_until"] is not None and s["refreshing"] is False
+
+
+def test_strength(client):
+    body = client.get("/api/strength").json()
+    assert body["timeframes"] == ["15m", "1h", "4h", "D", "W"]
+    assert len(body["rows"]) == 8
+    assert body["rows"][0]["currency"] == "GBP"  # the steadily rising one, sorted first
+    assert client.get("/api/strength?method=stoch").status_code == 200
+    assert client.get("/api/strength?method=nonsense").status_code == 422
+
+
+def test_signals(client):
+    body = client.get("/api/signals?bars=5").json()
+    assert body["count"] == len(body["signals"]) > 0
+    first = body["signals"][0]
+    for key in ("time", "close_time", "pair", "timeframe", "side", "verdict", "detail", "atr_pips", "score"):
+        assert key in first
+    scores = [s["score"] for s in body["signals"]]
+    assert scores == sorted(scores, reverse=True)
+    agreed = client.get("/api/signals?bars=5&agree=true").json()["signals"]
+    assert all(s["verdict"] in ("trend agrees", "pullback in trend") for s in agreed)
+
+
+def test_signals_json_has_no_nan(client):
+    # Weekly signals have no higher timeframe: gap_htf must be null, not NaN (which breaks JSON).
+    text = client.get("/api/signals?bars=50").text
+    assert "NaN" not in text
+
+
+def test_candles(client):
+    body = client.get("/api/candles/eurusd?tf=4h&bars=10").json()
+    assert body["pair"] == "EURUSD" and len(body["candles"]) == 10
+    assert set(body["candles"][0]) == {"time", "open", "high", "low", "close", "volume"}
+    assert client.get("/api/candles/USDEUR").status_code == 404
+    assert client.get("/api/candles/EURUSD?tf=7m").status_code == 422
+
+
+def test_refresh_downloads_and_recomputes(state):
+    before = state.data_until
+    state.source = FakeSource(now=before + pd.Timedelta(hours=2))
+    state.refresh(download=True)
+    assert state.data_until == before + pd.Timedelta(hours=2)
+    assert state.last_error is None
+
+
+def test_failed_download_keeps_serving_old_data(state):
+    before = state.data_until
+    state.source = FakeSource(now=before + pd.Timedelta(hours=2), fail_for={"EURUSD"})
+    state.refresh(download=True)
+    assert state.failed_pairs == ["EURUSD"] and "provider down" in state.last_error
+    assert len(state.candles) == 28
+
+
+def test_next_refresh_is_just_after_a_candle_close(state):
+    at = state.next_refresh(pd.Timestamp("2026-11-23 10:05", tz="UTC"))
+    assert at == pd.Timestamp("2026-11-23 10:15:20", tz="UTC")
+    at = state.next_refresh(pd.Timestamp("2026-11-23 10:15:05", tz="UTC"))
+    assert at == pd.Timestamp("2026-11-23 10:15:20", tz="UTC")

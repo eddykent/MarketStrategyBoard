@@ -5,6 +5,7 @@
     python -m fxboard show EURUSD       print the latest stored candles
     python -m fxboard strength          currency strength heatmap (--method rsi|stoch)
     python -m fxboard signals           latest signals ranked by strength (--bars N, --agree)
+    python -m fxboard serve             run the local API for the dashboard (http://127.0.0.1:8000)
     python -m fxboard info              show settings (token hidden) and cache status
 """
 
@@ -97,6 +98,18 @@ def cmd_signals(args, settings) -> int:
     return 0
 
 
+def cmd_serve(args, settings) -> int:
+    import uvicorn
+
+    from fxboard.api import BoardState, create_app
+
+    app = create_app(BoardState(settings), auto_refresh=not args.no_refresh)
+    print(f"FXBoard API on http://127.0.0.1:{args.port}  (docs: http://127.0.0.1:{args.port}/docs)")
+    print("Refreshes after every candle close while running. Ctrl+C to stop.")
+    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+    return 0
+
+
 def cmd_info(args, settings) -> int:
     print(repr(settings))
     cache = make_cache(settings)
@@ -122,6 +135,9 @@ def main(argv=None) -> int:
     p.add_argument("--agree", action="store_true",
                    help="only 'trend agrees' (momentum) and 'pullback in trend' (reversal) signals")
     p.add_argument("--method", choices=["rsi", "stoch"], default="rsi")
+    p = sub.add_parser("serve", help="run the local API for the dashboard")
+    p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--no-refresh", action="store_true", help="serve cached data only, never download")
     sub.add_parser("info", help="settings and cache status")
     args = parser.parse_args(argv)
 
@@ -131,7 +147,7 @@ def main(argv=None) -> int:
         print(f"Settings problem: {e}", file=sys.stderr)
         return 2
     commands = {"update": cmd_update, "show": cmd_show, "strength": cmd_strength, "signals": cmd_signals,
-                "info": cmd_info}
+                "serve": cmd_serve, "info": cmd_info}
     return commands[args.command](args, settings)
 
 
