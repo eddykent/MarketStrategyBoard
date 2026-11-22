@@ -135,6 +135,8 @@ The engine should run every indicator, signal and pattern over **all instruments
 
 ## Chart patterns and quality metrics (v0.3, ideas 2026-11-22)
 
+**Priority (decided 2026-11-22):** the quality metrics are an interesting **nice-to-have**, not core to v0.3. Accuracy, hit rate and backtest results are unlockable in the paid version.
+
 **Reuse from AIR:** harmonics (Butterfly, Gartley, Bat, Crab, Deep Crab, Cypher) and shapes (double/triple tops and bottoms, head and shoulders) are fine to port. **Trend patterns** (triangles, wedges, channels, rectangle) need rewriting. Everything runs vectorised across instruments.
 
 **Possible trend-pattern rewrite:** one pipeline instead of 7 classes:
@@ -161,6 +163,30 @@ The engine should run every indicator, signal and pattern over **all instruments
 
 - **The scores must earn their place:** the add-on tests whether higher accuracy or clarity actually means a higher hit rate. If it doesn't, the score is decoration and should be changed.
 - **Show the separate metrics first, not one combined score.** A combined "pattern score" invites the same overfitting as AIR's strategy finder. If one is added later, its weights are chosen on older data and checked on newer, locked data.
+
+## Packages, services and the paid add-on (decided 2026-11-22)
+
+**A modular monolith:** separate packages with clean, service-shaped boundaries (JSON in, JSON out), but only one real separate service.
+
+| Part | What it is | Runs as |
+|---|---|---|
+| **Engine** | indicators, signals, patterns, strength, signal log | library inside FXBoard (could later become `fxboard-core`) |
+| **FXBoard app** | API + React UI | the main process |
+| **`fxboard-backtest`** (paid) | track records, hit rates, backtests, later the strategy finder | **in-process plugin.** It must run exactly the same `detect()` code as the live scan, so it uses the engine and never copies it |
+| **News reader** | separate project / product | **its own service** (own data, own schedule, own dependencies such as an LLM key). FXBoard calls a small API (e.g. `GET /events?currencies=JPY,USD&since=...` returning events with citations). If it isn't running, news filters show "news unavailable" and everything else still works |
+
+If the backtest ever needs to be separate (a hosted version, heavy strategy-finder runs), the boundary already exists, so splitting it off is a small job.
+
+**Strategy finder (end goal, like AIR's but built up in the UI):** includes an **overfitting view**: strategies are chosen on older data and the screen shows how they then did on locked newer data (the view that would have shown AIR's -0.03 design-vs-test correlation straight away).
+
+### How the paid add-on is gated
+
+- **Backtest code never ships in the core** (no flag to flip). It lives in a **private repo** and is delivered only through Gumroad as a wheel (`pip install fxboard_backtest-x.y.z.whl`). Buyers get updates by downloading the new file from Gumroad.
+- **Discovery:** the core looks for installed plugins via Python entry points (`importlib.metadata.entry_points(group="fxboard.plugins")`). A plugin registers its API routes (a FastAPI router) and tells the UI which panels it adds. `GET /api/plugins` lists what's installed.
+- **Licence key:** checked against Gumroad's licence-verification API when it's first entered, then cached so it works offline. (Check Gumroad's current API details when building.)
+- **Locked teaser in the free UI:** when the plugin is absent, the UI shows the count ("fired 38 times") and a locked "Track record 🔒: unlock with FXBoard Backtest" panel.
+- **Realistic about piracy:** Python is readable, and a determined person can share a wheel. The aim is to keep honest people honest, not DRM. Don't spend weeks on protection.
+- **Portfolio tension:** employers can't see private paid code. Show it through a public demo notebook and screenshots, or walk through it in interviews.
 
 ## API (v0.1, built 2026-11-22)
 
