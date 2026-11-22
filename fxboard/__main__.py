@@ -3,6 +3,7 @@
     python -m fxboard update            download missing candles for all 28 pairs
     python -m fxboard update EURUSD     ...or just some pairs
     python -m fxboard show EURUSD       print the latest stored candles
+    python -m fxboard strength          currency strength heatmap (--method rsi|stoch)
     python -m fxboard info              show settings (token hidden) and cache status
 """
 
@@ -48,6 +49,24 @@ def cmd_show(args, settings) -> int:
     return 0
 
 
+def cmd_strength(args, settings) -> int:
+    from fxboard.board import load_all, strength_by_timeframe, strength_snapshot
+
+    candles = load_all(make_cache(settings))
+    if not candles:
+        print("No cached candles yet. Run: python -m fxboard update")
+        return 1
+    snap = strength_snapshot(strength_by_timeframe(candles, settings.base_timeframe, args.method))
+    snap = snap.sort_values(snap.columns[0], ascending=False)
+    latest = max(df.index[-1] for df in candles.values())
+    print(f"Currency strength ({args.method.upper()}, -100 weak .. +100 strong) as of {_fmt(latest)} UTC")
+    print("Sorted by the shortest timeframe. The last bar of each timeframe may still be forming.\n")
+    print("       " + "".join(f"{tf:>7}" for tf in snap.columns))
+    for cur, row in snap.iterrows():
+        print(f"  {cur}  " + "".join(f"{v:>+7.0f}" for v in row))
+    return 0
+
+
 def cmd_info(args, settings) -> int:
     print(repr(settings))
     cache = make_cache(settings)
@@ -65,6 +84,8 @@ def main(argv=None) -> int:
     p = sub.add_parser("show", help="print the latest stored candles for a pair")
     p.add_argument("pair")
     p.add_argument("-n", type=int, default=10, help="how many candles (default 10)")
+    p = sub.add_parser("strength", help="currency strength heatmap (all timeframes)")
+    p.add_argument("--method", choices=["rsi", "stoch"], default="rsi")
     sub.add_parser("info", help="settings and cache status")
     args = parser.parse_args(argv)
 
@@ -73,7 +94,8 @@ def main(argv=None) -> int:
     except ValueError as e:
         print(f"Settings problem: {e}", file=sys.stderr)
         return 2
-    return {"update": cmd_update, "show": cmd_show, "info": cmd_info}[args.command](args, settings)
+    commands = {"update": cmd_update, "show": cmd_show, "strength": cmd_strength, "info": cmd_info}
+    return commands[args.command](args, settings)
 
 
 if __name__ == "__main__":

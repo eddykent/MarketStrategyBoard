@@ -91,6 +91,7 @@ Why 15m rather than 10m: it's a standard timeframe on most trading platforms (MT
 
 - [ ] Check the FCA position on selling an FX analysis tool / subscription before charging (FCA guidance or an adviser).
 - [ ] Data provider terms: confirm OANDA's API terms allow personal use inside a third-party tool.
-- [ ] Currency strength method: RSI-based, stochastic-based, or both (compare them)?
+- [x] Currency strength method: **both built, RSI is the default** (2026-11-22). Over a year of real data they correlate at about 0.84 and agree on direction about 83% of the time, but pick a different strongest currency about 35-40% of the time. Stochastic values run about 2.5x larger, so any thresholds must be set per method.
+- [ ] Weekly (and to a lesser degree daily) strength is thin on 1 year of history: about 52 weekly bars, 14 of them used to warm up the indicator. Fetch more history for D/W, or download D/W candles directly.
 - [ ] Which signals count as "promising" in v0.1, and how they're ranked.
 - [ ] Desktop packaging for v1.0: browser app plus local server, or a wrapper (e.g. Tauri/Electron)?
