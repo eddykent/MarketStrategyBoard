@@ -99,6 +99,31 @@ Rules that check the **same pair on another timeframe** when a signal fires, usi
   - *News* (with v0.4): e.g. "no high-impact event for either currency in the next N hours", "central bank tone agrees with direction". Each news filter must cite the article/event in the signal's reasons.
 - The engine side must keep the no-look-ahead rule for every source. For news, that means only items published before the signal's candle closed (this matters for backtests).
 
+## Signal log and track record (decided 2026-11-22)
+
+**Why:** live signals are shown even though no edge is proven yet (it's an analysis tool, so the wording states facts like "RSI crossed below 30", not claims like "BUY"). A log written at the time is evidence; a regenerated history is only a backtest, and lets overfitting creep in (tweak the rules, regenerate, it looks better). AIR's strategy finder showed this: +1,199 on design data, -518 on test.
+
+**Core (free) writes the log.** It records whether or not the add-on is installed, so a buyer doesn't start with an empty history.
+- **SQLite** (`sqlite3`, standard library): safe to append while the server runs, easy to query, and a unique key stops rescans writing duplicates. Not CSV (no unique key), not Parquet (poor at small appends; it stays for candles).
+- **Unique key:** pair, timeframe, candle time, signal.
+- **Fields:** pair, timeframe, candle time, signal, direction, style, verdict, detail, ATR, **first seen** (wall-clock time the scan found it), **bid/ask at that moment**, **code version** (git commit hash, so you can always tell which rules produced a signal), and **source** (`live` or `backfill`).
+- **Records only while FXBoard is running.** Gaps are expected.
+
+**Backfill and reproducibility.** `detect()` only uses completed candles and never looks ahead (tested), so past signals can be regenerated exactly from candles **for a given code version**. The backtest uses this to fill gaps, but backfilled rows are labelled `source = backfill` and never mixed into the live record. What a backfill can't recover:
+- the exact moment it would have been seen (it uses candle close + the usual refresh delay instead)
+- the live bid/ask. The OANDA adapter currently downloads mid candles only (`price: "M"`); OANDA can also serve bid and ask candles (`"MBA"`), which would give a realistic spread at the candle close.
+
+**Add-on (paid) reads the log and shows track records:**
+- hit rate per signal / pair / timeframe / verdict (e.g. +1×ATR before -1×ATR), **after spread**
+- **compared with a random-entry baseline** on the same pair and timeframe ("signal vs coin flip")
+- **sample size and uncertainty**, or "too few cases to judge"
+- the live forward record and the regenerated backtest side by side, clearly labelled as different things
+- Bad results are shown, not hidden: learning that a signal doesn't beat a coin flip is worth paying for.
+
+**Free teaser:** the core shows how often a signal has fired ("fired 38 times on this pair"), with accuracy locked.
+
+**First question it answers:** do "trend agrees" signals beat "against trend" ones? If not, the strength-judging idea needs rethinking.
+
 ## API (v0.1, built 2026-11-22)
 
 `python -m fxboard serve` runs FastAPI on `127.0.0.1:8000` (this computer only). Interactive docs are at `/docs`.
@@ -144,4 +169,6 @@ On start it serves the cached data at once, then downloads anything new in the b
 - [x] Currency strength method: **both built, RSI is the default** (2026-11-22). Over a year of real data they correlate at about 0.84 and agree on direction about 83% of the time, but pick a different strongest currency about 35-40% of the time. Stochastic values run about 2.5x larger, so any thresholds must be set per method.
 - [ ] Weekly (and to a lesser degree daily) strength is thin on 1 year of history: about 52 weekly bars, 14 of them used to warm up the indicator. Fetch more history for D/W, or download D/W candles directly.
 - [ ] Which signals count as "promising" in v0.1, and how they're ranked.
+- [ ] Download bid/ask candles as well as mid, for realistic spreads in backfills and track records?
+- [ ] Keep the server running more (e.g. start with Windows) so the live log has fewer gaps?
 - [ ] Desktop packaging for v1.0: browser app plus local server, or a wrapper (e.g. Tauri/Electron)?
