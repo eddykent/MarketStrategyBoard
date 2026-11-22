@@ -57,7 +57,7 @@ Why 15m rather than 10m: it's a standard timeframe on most trading platforms (MT
 - **Storage: the data is a cache, not a database.** Every candle can be downloaded again, so:
   - One Parquet file per pair (e.g. `EURUSD.parquet`), storing only the base-timeframe candles. All other timeframes are built in memory.
   - Small: about 25k rows per pair per year at 15m, a few MB for all 28 pairs.
-  - Kept in the per-user app folder (`%APPDATA%\FXBoard` on Windows, via `platformdirs`), and the location can be changed.
+  - Kept in the per-user app folder (`%LOCALAPPDATA%\FXBoard` on Windows, via `platformdirs`), and the location can be changed.
   - A missing or corrupt file is simply downloaded again.
   - No database server to install, so it can ship on Gumroad.
 
