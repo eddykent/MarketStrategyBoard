@@ -4,6 +4,7 @@
     python -m fxboard update EURUSD     ...or just some pairs
     python -m fxboard show EURUSD       print the latest stored candles
     python -m fxboard strength          currency strength heatmap (--method rsi|stoch)
+    python -m fxboard signals           latest signals ranked by strength (--bars N, --agree)
     python -m fxboard info              show settings (token hidden) and cache status
 """
 
@@ -67,6 +68,35 @@ def cmd_strength(args, settings) -> int:
     return 0
 
 
+def cmd_signals(args, settings) -> int:
+    import pandas as pd
+
+    from fxboard.board import load_all, scan
+
+    candles = load_all(make_cache(settings))
+    if not candles:
+        print("No cached candles yet. Run: python -m fxboard update")
+        return 1
+    sig = scan(candles, settings.base_timeframe, args.method, recent_bars=args.bars)
+    if args.agree:
+        sig = sig[sig["verdict"].isin(["trend agrees", "pullback in trend"])]
+    print(f"{len(sig)} signal(s) on the last {args.bars} completed candle(s) of each timeframe, "
+          f"best backed by currency strength ({args.method.upper()}) first.")
+    print("gap = base minus quote strength on the signal's timeframe; htf = the next timeframe up.\n")
+    if sig.empty:
+        return 0
+    print(f"  {'time (UTC)':<16} {'pair':<6} {'tf':<3} {'side':<4} {'signal':<22} {'gap':>5} {'htf':>5} "
+          f"{'ATR pips':>8}  verdict")
+    for t, s in sig.head(args.top).iterrows():
+        verdict = f"{s.style[:3]}: {s.verdict}"
+        htf = f"{s.gap_htf:+5.0f}" if pd.notna(s.gap_htf) else "    -"
+        print(f"  {_fmt(t):<16} {s.pair:<6} {s.timeframe:<3} {'BUY' if s.direction > 0 else 'SELL':<4} "
+              f"{s.signal:<22} {s.gap:+5.0f} {htf} {s.atr_pips:8.1f}  {verdict}")
+    if len(sig) > args.top:
+        print(f"  ... and {len(sig) - args.top} more (use --top)")
+    return 0
+
+
 def cmd_info(args, settings) -> int:
     print(repr(settings))
     cache = make_cache(settings)
@@ -86,6 +116,12 @@ def main(argv=None) -> int:
     p.add_argument("-n", type=int, default=10, help="how many candles (default 10)")
     p = sub.add_parser("strength", help="currency strength heatmap (all timeframes)")
     p.add_argument("--method", choices=["rsi", "stoch"], default="rsi")
+    p = sub.add_parser("signals", help="latest signals, ranked by currency strength agreement")
+    p.add_argument("--bars", type=int, default=1, help="look at the last N completed candles (default 1)")
+    p.add_argument("--top", type=int, default=25, help="how many to show (default 25)")
+    p.add_argument("--agree", action="store_true",
+                   help="only 'trend agrees' (momentum) and 'pullback in trend' (reversal) signals")
+    p.add_argument("--method", choices=["rsi", "stoch"], default="rsi")
     sub.add_parser("info", help="settings and cache status")
     args = parser.parse_args(argv)
 
@@ -94,7 +130,8 @@ def main(argv=None) -> int:
     except ValueError as e:
         print(f"Settings problem: {e}", file=sys.stderr)
         return 2
-    commands = {"update": cmd_update, "show": cmd_show, "strength": cmd_strength, "info": cmd_info}
+    commands = {"update": cmd_update, "show": cmd_show, "strength": cmd_strength, "signals": cmd_signals,
+                "info": cmd_info}
     return commands[args.command](args, settings)
 
 

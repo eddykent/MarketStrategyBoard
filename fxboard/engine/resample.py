@@ -47,6 +47,24 @@ def _keys_to_utc(keys: pd.DatetimeIndex) -> pd.DatetimeIndex:
                              nonexistent="shift_forward").tz_convert("UTC")
 
 
+SESSION_LENGTH = {"4h": pd.Timedelta(hours=4), "D": pd.Timedelta(days=1), "W": pd.Timedelta(days=5)}
+
+
+def bar_close(open_times: pd.DatetimeIndex, timeframe: str) -> pd.DatetimeIndex:
+    """When each bar closes (UTC). D/W use New York local time, so daylight saving is respected.
+    A weekly bar runs Sunday 17:00 to Friday 17:00 New York."""
+    if timeframe not in SESSION_LENGTH:
+        return open_times + pd.Timedelta(minutes=TIMEFRAMES[timeframe])
+    local = open_times.tz_convert(NY).tz_localize(None) + SESSION_LENGTH[timeframe]
+    return local.tz_localize(NY, ambiguous=np.ones(len(local), dtype=bool),
+                             nonexistent="shift_forward").tz_convert("UTC")
+
+
+def complete_bars(bars: pd.DataFrame, timeframe: str, data_until: pd.Timestamp) -> pd.DataFrame:
+    """Only the bars that had fully closed by `data_until` (the close time of the latest base candle)."""
+    return bars[bar_close(bars.index, timeframe) <= data_until]
+
+
 def resample(candles: pd.DataFrame, timeframe: str, base: str = "15m") -> pd.DataFrame:
     """Aggregate base candles into `timeframe` candles, indexed by bar OPEN time (UTC)."""
     if timeframe not in TIMEFRAMES or base not in TIMEFRAMES:

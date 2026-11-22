@@ -5,12 +5,14 @@ The engine stays pure (no files, no network); this module does the loading.
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 from fxboard.data import CandleCache
-from fxboard.engine.resample import resample
+from fxboard.engine.resample import bar_close, complete_bars, resample
+from fxboard.engine.signals import detect, gap_asof, pip_size, strength_gap
 from fxboard.engine.strength import Method, currency_strength, pair_scores
-from fxboard.markets import PAIRS, timeframes_from
+from fxboard.markets import PAIRS, TIMEFRAMES, timeframes_from
 
 
 def load_all(cache: CandleCache, pairs=PAIRS) -> dict[str, pd.DataFrame]:
@@ -31,3 +33,87 @@ def strength_by_timeframe(base_candles: dict[str, pd.DataFrame], base: str = "15
 def strength_snapshot(by_tf: dict[str, pd.DataFrame]) -> pd.DataFrame:
     """Latest strength: currencies x timeframes (the heatmap)."""
     return pd.DataFrame({tf: s.iloc[-1] for tf, s in by_tf.items()})
+
+
+SIGNAL_COLUMNS = ["pair", "timeframe", "signal", "direction", "style", "detail", "close", "atr", "atr_pips",
+                  "gap", "gap_htf", "agree", "agree_htf", "score", "verdict"]
+
+
+def scan(base_candles: dict[str, pd.DataFrame], base: str = "15m", method: Method = "rsi",
+         recent_bars: int | None = 1) -> pd.DataFrame:
+    """Find signals on every pair and timeframe, and check each against currency strength.
+
+    recent_bars: only keep signals on the last N completed bars of each timeframe
+                 (None = the whole history, e.g. for research and backtests).
+    Ranked by `score`: how strongly currency strength backs the signal's direction
+    on its own timeframe plus the next timeframe up.
+    """
+    if not base_candles:
+        return pd.DataFrame(columns=SIGNAL_COLUMNS)
+    step = pd.Timedelta(minutes=TIMEFRAMES[base])
+    data_until = max(df.index[-1] for df in base_candles.values()) + step
+    tfs = timeframes_from(base)
+
+    bars = {tf: {p: complete_bars(resample(df, tf, base), tf, data_until) for p, df in base_candles.items()}
+            for tf in tfs}
+    strength = {tf: currency_strength(pair_scores(bars[tf], method)) for tf in tfs}
+
+    found = []
+    for i, tf in enumerate(tfs):
+        higher = tfs[i + 1] if i + 1 < len(tfs) else None
+        for pair, df in bars[tf].items():
+            if df.empty:
+                continue
+            ev = detect(df)
+            if recent_bars is not None:
+                ev = ev[ev.index >= df.index[-min(recent_bars, len(df))]]
+            if ev.empty:
+                continue
+            ev = ev.copy()
+            ev["pair"], ev["timeframe"] = pair, tf
+            ev["atr_pips"] = ev["atr"] / pip_size(pair)
+            ev["gap"] = strength_gap(strength[tf], pair).reindex(ev.index).to_numpy()
+            if higher:
+                hs = strength[higher]
+                ev["gap_htf"] = gap_asof(strength_gap(hs, pair), bar_close(hs.index, higher),
+                                         bar_close(ev.index, tf))
+            else:
+                ev["gap_htf"] = np.nan
+            ev["agree"] = np.sign(ev["gap"]) == ev["direction"]
+            ev["agree_htf"] = np.sign(ev["gap_htf"]) == ev["direction"]
+            found.append(ev)
+
+    if not found:
+        return pd.DataFrame(columns=SIGNAL_COLUMNS)
+    out = pd.concat(found)
+    out["score"], out["verdict"] = judge(out)
+    return out[SIGNAL_COLUMNS].sort_values("score", ascending=False)
+
+
+def judge(ev: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
+    """Score and label each signal by how currency strength backs it.
+
+    Momentum signals want strength on BOTH timeframes in their direction.
+    Reversal signals (oversold/overbought, band breaks) only fire after a move AGAINST
+    them, so their own-timeframe strength is against them by construction. They're
+    judged on the higher timeframe: agreeing there = a pullback within a trend;
+    disagreeing = trading against the trend.
+    """
+    d = ev["direction"]
+    gap, htf = ev["gap"].fillna(0), ev["gap_htf"].fillna(0)
+    momentum = ev["style"] == "momentum"
+    no_htf = ev["gap_htf"].isna()
+
+    score = np.where(momentum, d * (gap + htf), 2 * d * htf)
+    verdict = np.select(
+        [momentum & ev["agree"] & ev["agree_htf"],
+         momentum & no_htf & ev["agree"],
+         momentum & (ev["agree"] | ev["agree_htf"]),
+         momentum,
+         no_htf,
+         ev["agree_htf"]],
+        ["trend agrees", "trend agrees", "mixed", "against trend",
+         "no higher tf", "pullback in trend"],
+        default="counter-trend",
+    )
+    return pd.Series(score, index=ev.index), pd.Series(verdict, index=ev.index)

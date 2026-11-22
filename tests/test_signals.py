@@ -1,0 +1,120 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from fxboard.board import SIGNAL_COLUMNS, scan
+from fxboard.engine.indicators import atr, bollinger, macd
+from fxboard.engine.resample import bar_close, complete_bars, resample
+from fxboard.engine.signals import detect, gap_asof, pip_size
+from tests.test_engine import all_pairs, candles_15m
+
+
+def frame(close, spread=0.001) -> pd.DataFrame:
+    close = np.asarray(close, dtype=float)
+    idx = pd.date_range("2026-03-02", periods=len(close), freq="15min", tz="UTC", name="time")
+    return pd.DataFrame({"open": close, "high": close + spread, "low": close - spread,
+                         "close": close, "volume": 1}, index=idx)
+
+
+# --- indicators ------------------------------------------------------------------
+
+def test_macd_of_flat_prices_is_zero():
+    line, sig, hist = macd(pd.Series(np.full(100, 1.25)))
+    assert np.allclose(line.dropna(), 0) and np.allclose(hist.dropna(), 0)
+
+
+def test_bollinger_bands_are_symmetric():
+    c = pd.Series(1 + np.sin(np.arange(100) / 5) / 100)
+    lo, mid, hi = bollinger(c)
+    np.testing.assert_allclose((hi - mid).dropna(), (mid - lo).dropna())
+    assert lo.iloc[:19].isna().all() and pd.notna(lo.iloc[19])
+
+
+def test_atr_of_constant_range_candles():
+    f = frame(np.full(60, 1.2), spread=0.0005)  # every candle 10 pips high-low, no gaps
+    assert atr(f["high"], f["low"], f["close"]).iloc[-1] == pytest.approx(0.001)
+
+
+def test_pip_size():
+    assert pip_size("USDJPY") == 0.01 and pip_size("EURUSD") == 0.0001
+
+
+# --- candle closes ---------------------------------------------------------------------
+
+def test_bar_close_times():
+    winter_mon = pd.DatetimeIndex(["2026-01-11 22:00"], tz="UTC")  # Sun 17:00 NY
+    assert bar_close(winter_mon, "D")[0] == pd.Timestamp("2026-01-12 22:00", tz="UTC")
+    assert bar_close(winter_mon, "W")[0] == pd.Timestamp("2026-01-16 22:00", tz="UTC")  # Fri 17:00 NY
+    assert bar_close(winter_mon, "1h")[0] == pd.Timestamp("2026-01-11 23:00", tz="UTC")
+
+
+def test_forming_bar_is_not_complete():
+    c = candles_15m("2026-03-02 00:00", 6, seed=1)  # 00:00 .. 01:15, so the 01:00 hour is half done
+    h = resample(c, "1h")
+    done = complete_bars(h, "1h", c.index[-1] + pd.Timedelta(minutes=15))
+    assert len(h) == 2 and len(done) == 1
+
+
+# --- detection -----------------------------------------------------------------------
+
+def test_rsi_oversold_fires_once_on_the_crossing_candle():
+    close = np.r_[np.full(30, 1.0) + np.arange(30) * 1e-4, 1.003 - np.arange(1, 21) * 1e-3]
+    ev = detect(frame(close))
+    oversold = ev[ev["signal"] == "RSI oversold"]
+    assert len(oversold) == 1
+    assert (oversold["direction"] == 1).all()
+    assert "fell below 30" in oversold["detail"].iloc[0]
+
+
+def test_detect_never_looks_ahead():
+    f = candles_15m("2026-03-02", 800, seed=11)
+    full, cut = detect(f), detect(f.iloc[:500])
+    pd.testing.assert_frame_equal(full[full.index < f.index[500]], cut)
+
+
+def test_gap_asof_uses_only_closed_bars():
+    gap = pd.Series([10.0, 20.0, 30.0])
+    closes = pd.DatetimeIndex(["2026-01-01 04:00", "2026-01-01 08:00", "2026-01-01 12:00"], tz="UTC")
+    at = pd.DatetimeIndex(["2026-01-01 03:00", "2026-01-01 04:00", "2026-01-01 11:45"], tz="UTC")
+    got = gap_asof(gap, closes, at)
+    assert np.isnan(got[0]) and got[1] == 10 and got[2] == 20  # 11:45: the 12:00 bar hasn't closed
+
+
+# --- full scan -------------------------------------------------------------------------
+
+def test_scan_returns_ranked_signals():
+    pairs = all_pairs(periods=4 * 24 * 20, strong="GBP")
+    sig = scan(pairs, recent_bars=None)
+    assert list(sig.columns) == SIGNAL_COLUMNS
+    assert len(sig) > 0
+    assert sig["score"].is_monotonic_decreasing
+    assert set(sig["timeframe"]) <= {"15m", "1h", "4h", "D", "W"}
+    # GBP rises against everything, so the best-backed signals should be GBP buys / X-GBP sells
+    top = sig.head(20)
+    assert all(("GBP" == p[:3]) == (d > 0) for p, d in zip(top["pair"], top["direction"]) if "GBP" in p)
+
+
+def test_judge_momentum_and_reversal_differently():
+    from fxboard.board import judge
+    ev = pd.DataFrame({
+        "direction": [1, 1, 1, 1, -1],
+        "style": ["momentum", "momentum", "reversal", "reversal", "reversal"],
+        "gap":     [20.0, -20.0, -30.0, -30.0, 10.0],
+        "gap_htf": [15.0, -15.0, 25.0, -25.0, np.nan],
+    })
+    ev["agree"] = np.sign(ev["gap"]) == ev["direction"]
+    ev["agree_htf"] = np.sign(ev["gap_htf"]) == ev["direction"]
+    score, verdict = judge(ev)
+    assert list(verdict) == ["trend agrees", "against trend", "pullback in trend", "counter-trend", "no higher tf"]
+    assert score[0] == 35 and score[2] == 50 and score[3] == -50 and score[4] == 0
+
+
+def test_scan_recent_only_looks_at_last_completed_bar():
+    pairs = all_pairs(periods=4 * 24 * 10)
+    recent = scan(pairs, recent_bars=1)
+    for tf, group in recent.groupby("timeframe"):
+        assert group.index.nunique() == 1
+
+
+def test_scan_empty():
+    assert scan({}).empty
