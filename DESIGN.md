@@ -276,6 +276,12 @@ If the backtest ever needs to be separate (a hosted version, heavy strategy-find
 - **Realistic about piracy:** Python is readable, and a determined person can share a wheel. The aim is to keep honest people honest, not DRM. Don't spend weeks on protection.
 - **Portfolio tension:** employers can't see private paid code. Show it through a public demo notebook and screenshots, or walk through it in interviews.
 
+**Built 2026-11-23** (Edward: the paid part must be separate so it can't ship by accident):
+- **Free side:** `fxboard/plugins.py` loads whatever is registered under `fxboard.plugins`. A missing, broken or failing add-on is logged and skipped, never fatal. Add-ons serve routes under `/api/plugins/<name>/`; `/api/status` lists installed ones (with their `features`); `/api/strategy-stats` gives the free teaser (live signals logged) and says whether the track record is `locked` or `available`. Each signal's reasons have a Track record box: the count, then 🔒 or the add-on's summary.
+- **Guard tests** (`tests/test_free_core.py`) fail if paid code leaks in: no `fxboard_backtest` imports, no paid-looking modules in the package, not a dependency, the add-on folder isn't inside this repo, and the **real built wheel** contains no add-on code, secrets or data (marked `slow`).
+- **The add-on:** `Documents\fxboard-backtest`, its own git repo, private on GitHub (`eddykent/fxboard-backtest`). Depends on `fxboard`, never the reverse. Only claims the `track_record` feature when licensed, so an unlicensed install still shows the free teaser.
+- **Placeholders, clearly marked there:** licence checking (a `FXBOARD_BACKTEST_DEV_KEY` development shortcut for now; never release with it) and the track record engine.
+
 ## Charts (v0.2, built 2026-11-23)
 
 **Plotly.js** (finance bundle, MIT, no on-screen attribution; Edward's choice over Lightweight Charts and matplotlib). AIR used Plotly too, so the look carries over.
