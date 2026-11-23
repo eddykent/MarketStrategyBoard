@@ -328,6 +328,14 @@ If the backtest ever needs to be separate (a hosted version, heavy strategy-find
 - **Risk:** `[risk]` in settings.toml: `account_balance`, `account_currency`, `risk_percent` (default 10,000 GBP, 1%). Each signal gets a **trade plan**: entry, stop, target, pips, reward:risk, **position size in lots** (risk money / (stop pips x pip value per lot)), money at risk and at target, in the account currency. Pip values are converted with the latest closes of the 28 pairs (`forexstrategyboard/risk.py`). Warnings for a wrong-side stop/target or a size below 0.01 lots.
 - **Later:** the track record should use each strategy's own exits (and a coin flip with the same exits); loading/saving strategies comes with the strategy builder/finder.
 
+## ML layer plugin (Edward's idea, 2026-11-23: much later)
+
+A plugin that adds machine learning on top of what the engine already records. Not designed yet; notes so the idea isn't lost:
+- **The data is already being collected:** every logged signal carries its components (triggers, filters with values, pattern quality metrics), the first-seen time and the bid/ask, and the track record engine labels each one (win/loss in R). That is a ready-made, honest training set.
+- **Most promising first use: "meta-labelling".** Keep strategies as they are, and train a model to estimate *which of a strategy's signals are likely to work* from their features (filters, strength, pattern quality, timeframe, volatility). It's a filter learned from data, and its value can be measured the same way as any filter: strategy-with-model vs strategy-alone, against a coin flip.
+- **Ground rules (lessons from AIR):** no look-ahead in features; **walk-forward validation** only (train on the past, test on later, locked data); the same **overfitting view** as the strategy finder; results judged in R after spread, with sample sizes. AIR's ANN/XGBoost scaffolding can be a reference, not copied.
+- **Packaging:** its own plugin through the same socket (`forexstrategyboard.plugins`), so heavy ML dependencies never touch the free app. Free or paid: undecided.
+
 ## Import and export (Edward, 2026-11-23)
 
 - **Strategies, as JSON (free):** export any strategy to a `.json` file and import one back, e.g. to share with a friend or move between computers. Strategy files are already JSON (`strategies/core.json`), so this is the same format, plus a `format_version` so older files can be upgraded on import.
