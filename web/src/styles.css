@@ -237,3 +237,9 @@ tr.row.open td { background: color-mix(in srgb, var(--buy) 12%, var(--surface));
 .modal-actions .primary { padding: 5px 16px; border-radius: 6px; border: 1px solid var(--buy); background: var(--buy);
   color: #fff; cursor: pointer; font: inherit; }
 .modal-actions .primary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* --- track record table (filled in by the Backtest add-on) ------------------------------- */
+.track-record { width: 100%; border-collapse: collapse; font-size: 12px; margin: 4px 0; }
+.track-record th, .track-record td { padding: 3px 4px; border-bottom: 1px solid var(--border); text-align: left; }
+.track-record td.num, .track-record th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.track-record tbody th { font-weight: 500; }

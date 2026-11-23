@@ -193,6 +193,15 @@ Each part goes into the created signal's `components` list with its value and pa
 
 **First question it answers:** within `core`, do "trend agrees" signals beat "against trend" ones? If not, the strength-judging idea needs rethinking.
 
+**Track record engine: built 2026-11-23** (private add-on, `forexstrategyboard_backtest/track_record.py` + `service.py`):
+- **The measure:** enter at the signal candle's close (buy at the ask, sell at the bid). WIN = +1 ATR before -1 ATR within 50 candles of the signal's timeframe, at the price you'd exit at; a candle touching both = LOSS (assume the worst); EXPIRED if neither; OPEN if there aren't enough candles yet. Vectorised with a sliding window over each signal's next 50 candles.
+- **Spreads:** the median **logged live** spread per pair once the log has 5+ quotes for it, otherwise an assumed one on the generous side (1.5 pips majors, 3 pips crosses). The result says which was used.
+- **Rows:** strategy (backtest, with filters), trigger alone (backtest, no filters), live (from the log, entered at the logged bid/ask), and the **coin flip** (the same test from every candle, for the same mix of pairs, timeframes and directions).
+- **Statistics:** 95% Wilson range on each win rate; under 30 decided trades = "too few to judge". The verdict says two things: versus the coin flip ("beats" only if the whole range is above it) **and** whether it makes money after spread (with a 1:1 target/stop that needs over 50%), in R per trade. Beating a coin flip isn't the same as profit.
+- **Caching:** the first request for a strategy scans its whole history (about 9 s for `core`); everything after reuses it until the next refresh.
+- **First findings on a year of real data (sobering, and the point of the product):** `core` overall won 30% of 155,859 trades vs a coin flip's 29%: better than random, but still about -0.4R per trade after spread. Double tops/bottoms: 28% vs 29%. **Spread is the main reason the coin flip sits well under 50%:** on 15m, where 1 ATR can be 5-10 pips, a 2-3 pip spread moves the target further away and the stop closer. Worth showing users plainly, and a reason to favour higher timeframes or wider targets.
+- **Next for it:** a "partial candle exit check" for same-candle hits; target/stop multiples as settings; per-quality-metric breakdowns for patterns; bigger history.
+
 **Two accuracies (Edward, 2026-11-23), both in the paid add-on:**
 - **Trigger accuracy:** each trigger condition measured on its own, with no filters (e.g. every time `RSI(14) crosses_below 30` happened). A fact about the indicator, shared by every strategy that uses it.
 - **Strategy accuracy:** the same measure on the signals a strategy actually created, i.e. after its filters, from its signals backtested (and from the live log as it grows).

@@ -26,10 +26,22 @@ export interface StrategyStats {
   track_record: "locked" | "available";
 }
 
+/** One line of a track record, as the add-on reports it. The free app only displays these. */
+export interface TrackRecordRow {
+  label: string;
+  cases?: number | null;
+  open?: number | null;            // trades still running: not enough candles yet to know
+  win_rate?: number | null;
+  range?: [number | null, number | null] | null;
+  expectancy_r?: number | null;
+  verdict?: string | null;
+}
+
 /** What the ForexStrategyBoard Backtest add-on returns (GET /api/plugins/backtest/track-record). */
 export interface TrackRecordResult {
   summary: string;
-  [more: string]: unknown;
+  rows?: TrackRecordRow[];
+  rules?: string;
 }
 
 type StatsQuery = { strategy: string; pair: string; timeframe: string; signal: string };
