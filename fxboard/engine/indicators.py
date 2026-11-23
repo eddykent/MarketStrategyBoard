@@ -12,6 +12,17 @@ import pandas as pd
 Prices = pd.Series | pd.DataFrame
 
 
+def sma(close: Prices, n: int = 20) -> Prices:
+    """Simple moving average: the mean of the last n closes. NaN for the first n-1 candles."""
+    return close.rolling(n, min_periods=n).mean()
+
+
+def ema(close: Prices, n: int = 20) -> Prices:
+    """Exponential moving average, alpha = 2/(n+1) (span=n), seeded with the first close.
+    NaN for the first n-1 candles. Matches the EMAs inside macd()."""
+    return close.ewm(span=n, adjust=False, min_periods=n).mean()
+
+
 def rsi(close: Prices, n: int = 14) -> Prices:
     """Wilder's RSI, 0..100. NaN until n candles of history exist."""
     delta = close.diff()
