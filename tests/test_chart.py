@@ -134,3 +134,32 @@ def test_api_chart_filters_and_strategy_ids(state):  # noqa: F811
         assert c.get("/api/chart/GBPUSD", params={"strategy": "../../settings"}).status_code == 404
         assert c.get("/api/chart/GBPUSD", params={"strategy": "nope"}).status_code == 404
         assert c.get("/api/chart/GBPUSD", params={"side": "UP"}).status_code == 422
+
+
+# --- the pair chart: plain references, no signal -------------------------------------------------
+
+def test_refs_draw_plain_indicators():
+    d = chart_data(BASE, "EURUSD", "1h", bars=60, refs=["EMA(50)", "RSI(14)", "close", "MACD(12,26,9).hist"])
+    assert {(s["ref"], s["panel"]) for s in d["series"]} == {
+        ("EMA(50)", "price"), ("RSI(14)", "RSI(14)"), ("MACD(12,26,9).hist", "MACD(12,26,9)")}
+    assert all(p["levels"] == [] for p in d["panels"])      # no conditions, so no levels to draw
+    assert d["filters"] == []
+
+
+def test_refs_and_conditions_share_series():
+    d = chart_data(BASE, "EURUSD", "1h", bars=60, refs=["RSI(14)"], conditions=["RSI(14) below 30"])
+    assert [s["ref"] for s in d["series"]] == ["RSI(14)"]
+
+
+def test_bad_ref_is_a_clear_error():
+    with pytest.raises(ValueError, match="Unknown indicator"):
+        chart_data(BASE, "EURUSD", "1h", refs=["Wobble(3)"])
+
+
+def test_api_pairs_and_refs(state):  # noqa: F811
+    with TestClient(create_app(state, auto_refresh=False, static_dir=None)) as c:
+        assert len(c.get("/api/status").json()["pairs"]) == 28
+        r = c.get("/api/chart/EURUSD", params={"tf": "4h", "bars": 30, "refs": ["EMA(20)", "CCI(20)"]})
+        assert {s["ref"] for s in r.json()["series"]} == {"EMA(20)", "CCI(20)"}
+        bad = c.get("/api/chart/EURUSD", params={"refs": "Wobble(3)"})
+        assert bad.status_code == 422 and "Unknown indicator" in bad.json()["detail"]

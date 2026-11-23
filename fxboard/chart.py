@@ -37,12 +37,13 @@ def chart_data(base_candles: pd.DataFrame, pair: str, tf: str, base: str = "15m"
                end: pd.Timestamp | None = None, conditions: list[str] | tuple = (),
                strategies: list[Strategy] | tuple = (), side: int | None = None,
                filter_strategy: Strategy | None = None, strength: dict[str, pd.DataFrame] | None = None,
-               method: str = "rsi") -> dict:
+               method: str = "rsi", refs: list[str] | tuple = ()) -> dict:
     """Everything the dashboard needs to draw one chart.
 
     end: the last candle to show (open time); None = the latest. The window is the `bars`
          completed candles up to it. Indicators are computed on the full history first, so
          the first candles on screen already have proper values.
+    refs: extra series to draw by reference, e.g. "EMA(50)", "RSI(14)" (no levels).
     side, filter_strategy, strength: when given, `filters` says for every candle on screen
          whether each filter would have passed for that side (+1 buy, -1 sell): currency
          strength on this timeframe and the next one up, then the strategy's own filters.
@@ -63,7 +64,7 @@ def chart_data(base_candles: pd.DataFrame, pair: str, tf: str, base: str = "15m"
 
     # The series and levels the conditions use, grouped into panels.
     parsed = [Condition.parse(c) for c in dict.fromkeys(conditions)]
-    refs: dict[str, Ref] = {}
+    refs_by_name: dict[str, Ref] = {}
     levels: dict[str, set[float]] = {}
     for cond in parsed:
         sides = [cond.left] + ([cond.right] if isinstance(cond.right, Ref) else [])
@@ -71,13 +72,19 @@ def chart_data(base_candles: pd.DataFrame, pair: str, tf: str, base: str = "15m"
             if r.indicator is None:
                 continue                         # open/high/low/close: the candles already show them
             r = Ref(r.name, r.params, r.output)  # draw the series itself; [1] shifts are the same line
-            refs.setdefault(str(r), r)
+            refs_by_name.setdefault(str(r), r)
         if isinstance(cond.right, (int, float)):
             levels.setdefault(panel_of(cond.left), set()).add(float(cond.right))
 
+    for text in refs:
+        r = Ref.parse(text)
+        if r.indicator is not None:
+            r = Ref(r.name, r.params, r.output)
+            refs_by_name.setdefault(str(r), r)
+
     ev = Evaluator(df)
     series = []
-    for text, ref in refs.items():
+    for text, ref in refs_by_name.items():
         values = ev(ref).reindex(window.index)
         series.append({"ref": text, "panel": panel_of(ref), "kind": ref.kind,
                        "values": [_num(v) for v in values]})
@@ -85,7 +92,7 @@ def chart_data(base_candles: pd.DataFrame, pair: str, tf: str, base: str = "15m"
     panels = [PRICE_PANEL] + sorted({s["panel"] for s in series} - {PRICE_PANEL})
     panel_info = []
     for p in panels:
-        spec = None if p == PRICE_PANEL else next(r for r in refs.values() if panel_of(r) == p).indicator
+        spec = None if p == PRICE_PANEL else next(r for r in refs_by_name.values() if panel_of(r) == p).indicator
         lv = levels.get(p, set())
         if p != PRICE_PANEL and spec.centre is not None and lv:
             lv = lv | {float(spec.centre)}       # the centre line helps read an oscillator

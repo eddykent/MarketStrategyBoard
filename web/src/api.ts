@@ -9,6 +9,7 @@ export interface Status {
   timeframes: string[];
   pairs_loaded: number;
   pairs_total: number;
+  pairs: string[];
   data_until: string | null;
   last_refresh: string | null;
   next_refresh: string | null;
@@ -135,7 +136,11 @@ export interface Chart {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText} for ${path}`);
+  if (!res.ok) {
+    let detail = "";
+    try { detail = (await res.json())?.detail ?? ""; } catch { /* not JSON */ }
+    throw new Error(typeof detail === "string" && detail ? detail : `${res.status} ${res.statusText} for ${path}`);
+  }
   return res.json() as Promise<T>;
 }
 
@@ -145,13 +150,15 @@ export const api = {
   signals: (method: Method, bars: number) =>
     request<Signals>(`/api/signals?method=${method}&bars=${bars}`),
   chart: (pair: string, tf: string, opts: { bars?: number; end?: string; conditions?: string[];
-                                            side?: "BUY" | "SELL"; strategy?: string; method?: string } = {}) => {
+                                            side?: "BUY" | "SELL"; strategy?: string; method?: string;
+                                            refs?: string[] } = {}) => {
     const q = new URLSearchParams({ tf, bars: String(opts.bars ?? 300) });
     if (opts.end) q.set("end", opts.end);
     if (opts.side) q.set("side", opts.side);
     if (opts.strategy) q.set("strategy", opts.strategy);
     if (opts.method) q.set("method", opts.method);
     for (const c of opts.conditions ?? []) q.append("conditions", c);
+    for (const r of opts.refs ?? []) q.append("refs", r);
     return request<Chart>(`/api/chart/${pair}?${q}`);
   },
   strategyStats: (q: StatsQuery) => request<StrategyStats>(`/api/strategy-stats?${new URLSearchParams(q)}`),

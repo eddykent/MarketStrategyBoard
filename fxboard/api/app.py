@@ -88,6 +88,7 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
             "timeframes": list(timeframes_from(state.settings.base_timeframe)),
             "pairs_loaded": len(state.candles),
             "pairs_total": len(PAIRS),
+            "pairs": sorted(state.candles),
             "data_until": _iso(state.data_until),
             "last_refresh": _iso(state.last_refresh),
             "next_refresh": _iso(state.next_refresh()) if auto_refresh else None,
@@ -156,7 +157,7 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
     @app.get("/api/chart/{pair}")
     def chart(pair: str, tf: str = "1h", bars: int = Query(300, ge=10, le=3000), end: str | None = None,
               conditions: list[str] = Query([]), side: Literal["BUY", "SELL"] | None = None,
-              strategy: str = "core", method: Method = "rsi"):
+              strategy: str = "core", method: Method = "rsi", refs: list[str] = Query([])):
         """Candles + the series a signal's conditions use + signal markers. See fxboard/chart.py."""
         pair = pair.upper()
         if pair not in PAIRS:
@@ -171,7 +172,8 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
         try:
             return chart_data(base, pair, tf, state.settings.base_timeframe, bars, utc(end) if end else None,
                               conditions, [strat], side={"BUY": 1, "SELL": -1}.get(side or ""),
-                              filter_strategy=strat, strength=state.strength_history(method), method=method)
+                              filter_strategy=strat, strength=state.strength_history(method), method=method,
+                              refs=refs)
         except ValueError as e:
             raise HTTPException(422, str(e))
 

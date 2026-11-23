@@ -1,31 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, type Method, type Signals, type Status, type Strength } from "./api";
 import { DEFAULT_SORT, SignalList, type Sort } from "./components/SignalList";
 import { StatusBar } from "./components/StatusBar";
+import { PairChart } from "./components/PairChart";
 import { StrengthHeatmap } from "./components/StrengthHeatmap";
+import { useStored } from "./useStored";
 
 const POLL_MS = 10_000;
 const GOOD = new Set(["trend agrees", "pullback in trend"]);
-
-function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
-  const [value, setValue] = useState<T>(() => {
-    try {
-      const raw = localStorage.getItem(key);
-      return raw === null ? initial : (JSON.parse(raw) as T);
-    } catch {
-      return initial;
-    }
-  });
-  const set = useCallback((v: T) => {
-    setValue(v);
-    try {
-      localStorage.setItem(key, JSON.stringify(v));
-    } catch {
-      /* storage unavailable: fine, it just won't be remembered */
-    }
-  }, [key]);
-  return [value, set];
-}
 
 export default function App() {
   const [method, setMethod] = useStored<Method>("fxboard.method", "rsi");
@@ -101,6 +83,7 @@ export default function App() {
           timeframes={status?.timeframes ?? []}
           method={method}
         />
+        <PairChart pairs={status?.pairs ?? []} timeframes={status?.timeframes ?? []} version={version} />
       </main>
       <footer className="muted small">
         FXBoard is an analysis tool, not financial advice. Trading foreign exchange carries a high risk of losing
