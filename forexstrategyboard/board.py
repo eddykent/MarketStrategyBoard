@@ -11,7 +11,7 @@ import pandas as pd
 from forexstrategyboard.data import CandleCache
 from forexstrategyboard.engine.resample import bar_close, complete_bars, resample
 from forexstrategyboard.engine.signals import gap_asof, pip_size, strength_gap
-from forexstrategyboard.engine.strategy import Strategy, live_strategies
+from forexstrategyboard.engine.strategy import Strategy, exit_levels, live_strategies
 from forexstrategyboard.engine.strength import Method, currency_strength, pair_scores
 from forexstrategyboard.markets import PAIRS, TIMEFRAMES, timeframes_from
 
@@ -37,7 +37,7 @@ def strength_snapshot(by_tf: dict[str, pd.DataFrame]) -> pd.DataFrame:
 
 
 SIGNAL_COLUMNS = ["strategy", "pair", "timeframe", "signal", "direction", "style", "detail", "close", "atr", "atr_pips",
-                  "gap", "gap_htf", "agree", "agree_htf", "score", "verdict", "components"]
+                  "gap", "gap_htf", "agree", "agree_htf", "score", "verdict", "components", "stop", "target"]
 
 
 def scan(base_candles: dict[str, pd.DataFrame], base: str = "15m", method: Method = "rsi",
@@ -69,7 +69,7 @@ def scan(base_candles: dict[str, pd.DataFrame], base: str = "15m", method: Metho
             if df.empty:
                 continue
             pair_bars = {t: bars[t][pair] for t in tfs}
-            ev = pd.concat([s.run(pair_bars, tf, tfs) for s in strategies])
+            ev = pd.concat([exit_levels(s, s.run(pair_bars, tf, tfs), df, pair) for s in strategies])
             if recent_bars is not None:
                 ev = ev[ev.index >= df.index[-min(recent_bars, len(df))]]
             if ev.empty:

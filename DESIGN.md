@@ -142,7 +142,9 @@ Each part goes into the created signal's `components` list with its value and pa
 
 **5. Proof it works:** rewrite today's six built-in rules as a strategy file `core`, and test that it produces exactly the same signals as the current `detect()`. Then swap the engine underneath without breaking anything.
 
-**Indicators to add:** SMA and EMA (Edward, test-first), ADX/DMI, CCI, Williams %R, Stochastic RSI, Rate of Change, Donchian channels, Keltner channels, Parabolic SAR, Supertrend, Ichimoku. Register the existing Aroon and Stochastic.
+**Added 2026-11-23:** ADX (+DI/-DI), Williams %R, Stochastic RSI, Rate of Change, Donchian, Keltner, Parabolic SAR, Supertrend and Ichimoku (without the lagging span, which would look ahead), on top of SMA, EMA, RSI, MACD, Bollinger, Stochastic, Aroon, CCI and ATR. PSAR and Supertrend are recursive, so they loop per instrument.
+
+**Indicators to add (original list):** SMA and EMA (Edward, test-first), ADX/DMI, CCI, Williams %R, Stochastic RSI, Rate of Change, Donchian channels, Keltner channels, Parabolic SAR, Supertrend, Ichimoku. Register the existing Aroon and Stochastic.
 - **No volume indicators for now:** FX "volume" is only a tick count. Add them if/when the app is adapted for stocks.
 
 **Built 2026-11-23:** SMA/EMA (Edward); `engine/registry.py` (8 indicators, references like `MACD(12,26,9).hist` and `EMA(200)[1]`, an `Evaluator` that computes each indicator once, on one pair or a whole panel); `engine/conditions.py` (the six ops, parse/print/JSON, `mirrored()`, `monotone`). Tests prove the conditions reproduce `detect()`'s six rules exactly, and that its sell rules are the mirrors of its buy rules.
@@ -249,6 +251,16 @@ The engine should run every indicator, condition and pattern over **all instrume
 - Tests: hand-built price paths with known answers, failure cases, panels, and no look-ahead on random data.
 - **To refine:** overlapping patterns (three near-equal peaks give two tops); which quality metrics predict follow-through (a job for the track record).
 
+**Built 2026-11-23 (later): every other pattern family** (`engine/patterns.py`, one shared engine and drawing format):
+- **Triple tops/bottoms** and **(inverse) head and shoulders**: five alternating swings; triples have three peaks within tolerance and a flat neckline through the lowest trough; H&S needs a head at least 0.5 ATR above two matching shoulders and a neckline through the two troughs (sloped). Both fire on a close through the neckline.
+- **Harmonics** (Gartley, Bat, Butterfly, Crab, Deep Crab, Cypher) with **AIR's ratios** (± 0.05), tested vectorised on every run of five swings (order 3); they fire when D is confirmed. Target: 61.8% of AD.
+- **Trend patterns** via the slope classifier: least-squares lines through the last five swings' highs and lows (they must fit within 0.6 ATR), classified by each line's rise over the width in ATR: converging = ascending/descending/symmetrical triangle or rising/falling wedge; parallel = rectangle or rising/falling channel; clearly widening = broadening formation. They fire on the first close outside either line, in that direction. Sanity check on real data: rising wedges mostly break down and falling wedges mostly break up, as the textbooks say.
+- Each family member is a registry entry (`TripleExtreme`, `HeadShoulders`, `Gartley`... `RisingWedge`...) with outputs `bull`/`bear` (paired, so they mirror), a `draw` hook, and a trigger in the built-in `patterns` strategy (36 signal types). Searches are memoised per series so the family members share one run.
+- **Performance to fix later:** the live scan went from ~5 s to ~29 s (patterns on full history every refresh). Ideas: only scan the recent part live, or find patterns incrementally.
+- **Matching pattern (AIR): left out for now.** It compares every stretch of price against templates across the whole history, which is very expensive; worth revisiting only if the track record shows the cheaper patterns have an edge.
+
+**Charts (2026-11-23, Edward's requests):** patterns are filled, thicker and labelled at the confirming candle; a signal's chart draws **every line of each indicator it uses**, with the ones its conditions use in bold and the rest faded; a signal's chart shows **only the pattern that created that signal** (`focus`), while the pair chart shows all of them. The pair chart has three groups of badges: **indicators**, **patterns** and **filter regions** (any condition on any timeframe, shaded teal where it holds; news regions later).
+
 **Reuse from AIR:** harmonics (Butterfly, Gartley, Bat, Crab, Deep Crab, Cypher) and shapes (double/triple tops and bottoms, head and shoulders) are fine to port. **Trend patterns** (triangles, wedges, channels, rectangle) need rewriting. Everything runs vectorised across instruments.
 
 **Possible trend-pattern rewrite:** one pipeline instead of 7 classes:
@@ -291,6 +303,12 @@ If the backtest ever needs to be separate (a hosted version, heavy strategy-find
 
 **Strategy finder (end goal, like AIR's but built up in the UI):** includes an **overfitting view**: strategies are chosen on older data and the screen shows how they then did on locked newer data (the view that would have shown AIR's -0.03 design-vs-test correlation straight away).
 - **Every found strategy gets a random human-readable name by default (Edward, 2026-11-23)**, e.g. "Amber Falcon" or "Quiet Harbour", so you can refer to it ("is Amber Falcon still beating a coin flip?") rather than to an id like `strat_4821`. The name is just a label: the strategy's `id` stays the stable key in files and the log, and the name can be renamed freely. Generated from a fixed word list, checked for clashes with existing names, never anything that reads like a promise ("Sure Win").
+
+## Exits, targets and risk (Edward, 2026-11-23)
+
+- **A strategy says where its stop and target go** (`exits` in the strategy file): each one in ATR multiples (`{"atr": 1.5}`), pips (`{"pips": 20}`), or at an indicator's level (`{"indicator": "Bollinger(20,2).lower"}`, mirrored for sells); the target can also be a reward multiple of the stop (`{"rr": 2}`). Default: 1 ATR each way (the same as the track record). An indicator stop sits exactly on the indicator; if that's on the wrong side of the entry, the plan says so rather than quietly moving it.
+- **Risk:** `[risk]` in settings.toml: `account_balance`, `account_currency`, `risk_percent` (default 10,000 GBP, 1%). Each signal gets a **trade plan**: entry, stop, target, pips, reward:risk, **position size in lots** (risk money / (stop pips x pip value per lot)), money at risk and at target, in the account currency. Pip values are converted with the latest closes of the 28 pairs (`forexstrategyboard/risk.py`). Warnings for a wrong-side stop/target or a size below 0.01 lots.
+- **Later:** the track record should use each strategy's own exits (and a coin flip with the same exits); loading/saving strategies comes with the strategy builder/finder.
 
 ## Import and export (Edward, 2026-11-23)
 

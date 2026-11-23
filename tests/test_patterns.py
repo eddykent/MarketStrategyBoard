@@ -144,7 +144,8 @@ def test_chart_draws_patterns_as_shapes_not_lines():
     assert d["series"] == [] and len(d["patterns"]) == 1
     pat = d["patterns"][0]
     assert pat["name"] == "Double top" and pd.Timestamp(pat["fired"]) == df.index[51]
-    assert {"height_atr", "mismatch_atr", "width", "balance", "break_atr", "target"} <= set(pat)
+    assert {"height_atr", "mismatch_atr", "width", "balance", "break_atr"} <= set(pat["metrics"])
+    assert len(pat["points"]) == 3 and len(pat["lines"]) == 1 and pat["target"] < pat["neckline"]
     assert [m["signal"] for m in d["signals"]] == ["Double top"]
 
 
@@ -152,3 +153,96 @@ def test_live_scan_runs_core_and_patterns():
     from forexstrategyboard.engine.strategy import LIVE
     assert LIVE == ("core", "patterns")
     assert timeframes_from("15m")  # the strategies run on every timeframe
+
+
+
+# --- triple tops, head and shoulders, harmonics, trend patterns ------------------------------------------
+
+from forexstrategyboard.engine.patterns import five_swing_shapes, harmonics, trend_patterns  # noqa: E402
+
+
+def test_head_and_shoulders():
+    # Shoulder 1.02, head 1.025, shoulder 1.02, neckline 1.01, then down through it.
+    df = path_candles((20, STEP), (10, -STEP), (15, STEP), (15, -STEP), (10, STEP), (25, -STEP))
+    found = [f for f in five_swing_shapes(df.high, df.low, df.close) if f.name == "Head and shoulders"]
+    assert len(found) == 1
+    f = found[0]
+    assert f.side == -1 and len(f.points) == 5 and f.metrics["head_above_atr"] > 0.5
+    assert df.close[f.fired] < f.lines[0][1][1]          # closed below the neckline
+    assert f.target < f.lines[0][1][1]
+
+
+def test_inverse_head_and_shoulders_is_the_mirror():
+    df = flip(path_candles((20, STEP), (10, -STEP), (15, STEP), (15, -STEP), (10, STEP), (25, -STEP)))
+    assert [f.name for f in five_swing_shapes(df.high, df.low, df.close)] == ["Inverse head and shoulders"]
+
+
+def test_triple_top():
+    df = path_candles((20, STEP), (10, -STEP), (10, STEP), (10, -STEP), (10, STEP), (20, -STEP))
+    names = [f.name for f in five_swing_shapes(df.high, df.low, df.close)]
+    assert names == ["Triple top"]
+
+
+def test_bullish_gartley_built_to_its_ratios():
+    # X 1.000, A 1.100 (XA 0.1), B 1.030 (AB 0.7 XA), C 1.072 (BC 0.6 AB), D 1.0214 (AD 0.786 XA).
+    # A short lead-in first, so X is a real swing low (it needs candles on both sides).
+    df = path_candles((20, -STEP), (100, STEP), (70, -STEP), (42, STEP), (51, -(1.072 - 1.0214) / 51),
+                      (30, STEP), start=1.02)
+    found = harmonics(df.high, df.low, df.close)
+    assert [f.name for f in found] == ["Bullish Gartley"]
+    f = found[0]
+    assert f.side == 1 and len(f.points) == 5
+    assert abs(f.metrics["ad_ratio"] - 0.786) < 0.05 and f.target > f.points[-1][1]
+
+
+def test_falling_wedge_breaks_out_up():
+    # Highs 1.030, 1.022, 1.014 on one falling line; lows 1.000, 0.998 on a flatter one; then up through.
+    df = path_candles((30, STEP), (25, -0.0012), (25, 0.00088), (25, -0.00096), (25, 0.00064), (10, -0.0008),
+                      (30, STEP))
+    found = trend_patterns(df.high, df.low, df.close)
+    assert "Falling wedge breakout up" in [f.name for f in found]
+    f = next(f for f in found if f.name == "Falling wedge breakout up")
+    assert f.metrics["class"] == "Falling wedge" and f.metrics["upper_slope_atr"] < 0 and len(f.lines) == 2
+
+
+def test_new_patterns_never_look_ahead():
+    df = candles_15m("2026-01-05", 3000, seed=8)
+    cut_at = df.index[2000]
+    for search in (five_swing_shapes, harmonics, trend_patterns):
+        full = search(df.high, df.low, df.close)
+        cut = search(df.high[:cut_at], df.low[:cut_at], df.close[:cut_at])
+        assert [f for f in full if f.fired < cut_at] == cut, search.__name__
+
+
+def test_every_pattern_is_registered_mirrors_and_draws():
+    from forexstrategyboard.engine.registry import INDICATORS
+    drawn = [spec for spec in INDICATORS.values() if spec.draw is not None]
+    assert len(drawn) == 18
+    df = candles_15m("2026-01-05", 2000, seed=4)
+    for spec in drawn:
+        out = spec.outputs[0]
+        cond = Condition.parse(f"{spec.name}.{out} crosses_above 0.5")
+        assert cond.mirrored().left.output != out          # bull <-> bear (bottom <-> top)
+        for d in spec.draw(df, *spec.params.values()):
+            assert {"name", "side", "fired", "points", "lines", "target", "metrics"} <= set(d)
+
+
+def test_patterns_strategy_has_a_trigger_for_every_pattern():
+    names = {v[0] for t in builtin("patterns").triggers for v in t.variants()}
+    assert len(names) == 36 and {"Head and shoulders", "Bullish Gartley", "Bearish Cypher",
+                                 "Falling wedge breakout up", "Triple bottom"} <= names
+
+
+
+def test_a_signal_chart_shows_only_its_own_pattern():
+    # Two double tops in a row; focusing on the second one's candle draws only that one.
+    df = path_candles(*DOUBLE_TOP, (20, STEP), (40, STEP), (10, -STEP), (10, STEP), (30, -STEP))
+    all_tops = [p for p in double_extremes(df.high, df.low, df.close) if p.side == -1]
+    assert len(all_tops) == 2
+    cond = ["DoubleExtreme(5,0.5,1.5).top crosses_above 0.5"]
+    both = chart_data(df, "EURUSD", "15m", bars=len(df), conditions=cond)["patterns"]
+    one = chart_data(df, "EURUSD", "15m", bars=len(df), conditions=cond, focus=all_tops[1].fired)["patterns"]
+    assert len(both) == 2 and len(one) == 1 and pd.Timestamp(one[0]["fired"]) == all_tops[1].fired
+    # Asked for directly (the pair chart): focus doesn't hide anything.
+    assert len(chart_data(df, "EURUSD", "15m", bars=len(df), refs=["DoubleExtreme.top"],
+                          focus=all_tops[1].fired)["patterns"]) == 2

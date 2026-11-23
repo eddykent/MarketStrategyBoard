@@ -30,7 +30,7 @@ export function SignalChart({ signal, timeframes, method }: Props) {
     const stepMs = (TF_MINUTES[tf] ?? 15) * 60_000;
     const end = ownTf ? new Date(Date.parse(signal.time) + CONTEXT_AFTER * stepMs).toISOString() : undefined;
     api.chart(signal.pair, tf, { bars: 240, end, conditions: ownTf ? conditions : [], side: signal.side,
-                                 strategy: signal.strategy, method })
+                                 strategy: signal.strategy, method, focus: ownTf ? signal.time : undefined })
       .then((c) => alive && setChart(c))
       .catch((e: Error) => alive && setError(e.message));
     return () => { alive = false; };

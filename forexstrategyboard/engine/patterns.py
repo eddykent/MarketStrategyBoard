@@ -97,7 +97,13 @@ class Pattern:
         d = asdict(self)
         for k in ("first", "middle", "second", "fired"):
             d[k] = d[k].isoformat()
-        return {"name": self.name, **{k: (round(v, 6) if isinstance(v, float) else v) for k, v in d.items()}}
+        out = {"name": self.name, **{k: (round(v, 6) if isinstance(v, float) else v) for k, v in d.items()}}
+        # The shared drawing format every pattern uses (see Found.to_dict).
+        out["points"] = [[d["first"], out["first_price"]], [d["middle"], out["neckline"]],
+                         [d["second"], out["second_price"]]]
+        out["lines"] = [[[d["middle"], out["neckline"]], [d["fired"], out["neckline"]]]]
+        out["metrics"] = {k: out[k] for k in ("height_atr", "mismatch_atr", "width", "balance", "break_atr")}
+        return out
 
 
 def double_extremes(high: pd.Series, low: pd.Series, close: pd.Series, order: int = ORDER,
@@ -172,3 +178,350 @@ def double_extreme_events(high, low, close, order: int = ORDER, tolerance: float
     for p in double_extremes(high, low, close, order, tolerance, depth):
         (bottom if p.side > 0 else top).loc[p.fired] = 1.0
     return bottom, top
+
+
+# =====================================================================================================
+# More patterns (2026-11-23): triple tops/bottoms, head and shoulders, harmonics, trend patterns.
+# All built on the same swing points, all with no look-ahead (a pattern is only usable once its
+# last swing is confirmed), all sized in ATR, all drawn in one shared format (Found.to_dict).
+# =====================================================================================================
+
+from dataclasses import field  # noqa: E402
+from hashlib import blake2b  # noqa: E402
+
+
+@dataclass(frozen=True)
+class Found:
+    """One confirmed pattern, in the shared drawing format."""
+    name: str                                  # e.g. "Head and shoulders", "Bullish Gartley"
+    side: int                                  # +1 buy idea, -1 sell idea
+    fired: pd.Timestamp                        # the candle that confirmed it
+    points: tuple                              # ((time, price), ...) the swing points, in order
+    lines: tuple = ()                          # (((t, p), (t, p)), ...) necklines / trend lines
+    target: float = float("nan")
+    metrics: dict = field(default_factory=dict)
+
+    def to_dict(self) -> dict:
+        def iso(t):
+            return pd.Timestamp(t).isoformat()
+        return {"name": self.name, "side": self.side, "fired": iso(self.fired),
+                "points": [[iso(t), round(float(p), 6)] for t, p in self.points],
+                "lines": [[[iso(a), round(float(pa), 6)], [iso(b), round(float(pb), 6)]]
+                          for (a, pa), (b, pb) in self.lines],
+                "target": None if np.isnan(self.target) else round(float(self.target), 6),
+                "metrics": {k: round(float(v), 4) if isinstance(v, (float, np.floating)) else v
+                            for k, v in self.metrics.items()}}
+
+
+_CACHE: dict = {}
+
+
+def _memo(kind: str, high: pd.Series, params: tuple, compute):
+    """Several registry entries share one search (e.g. all trend patterns); run it once per series."""
+    key = (kind, params, len(high), blake2b(high.to_numpy(float).tobytes(), digest_size=16).hexdigest())
+    if key not in _CACHE:
+        if len(_CACHE) > 512:
+            _CACHE.clear()
+        _CACHE[key] = compute()
+    return _CACHE[key]
+
+
+def _setup(high, low, close, order):
+    piv = pivots(high, low, order)
+    a = atr(high, low, close).to_numpy(float)
+    arrays = tuple(piv[k].to_numpy() for k in ("pos", "kind", "price", "confirmed"))
+    return piv, a, arrays
+
+
+def _confirm(h, lo, c, start, level, side, invalid, max_wait):
+    """First candle from `start` closing through `level(t)` in direction `side`, unless price makes a
+    new extreme past `invalid` first (None = no invalidation). Returns the position or None."""
+    for t in range(start, min(len(c), start + max_wait + 1)):
+        if invalid is not None and ((lo[t] < invalid) if side > 0 else (h[t] > invalid)):
+            return None
+        if (c[t] > level(t)) if side > 0 else (c[t] < level(t)):
+            return t
+    return None
+
+
+# --- triple tops/bottoms and head and shoulders (five swings) --------------------------------------------
+
+def five_swing_shapes(high, low, close, order=ORDER, tolerance=TOLERANCE, depth=DEPTH,
+                      max_width=int(MAX_WIDTH * 1.5), max_wait=MAX_WAIT) -> list:
+    """Triple tops/bottoms and (inverse) head and shoulders: five alternating swings, confirmed by a
+    close through the neckline (flat for triples, sloped through the two troughs for H&S)."""
+    def compute():
+        piv, a, (pos, kind, price, conf) = _setup(high, low, close, order)
+        if len(piv) < 5:
+            return []
+        h, lo, c, idx = high.to_numpy(float), low.to_numpy(float), close.to_numpy(float), close.index
+        found = []
+        for i in range(len(piv) - 4):
+            p, k, v = pos[i:i + 5], kind[i:i + 5], price[i:i + 5]
+            if not (k[0] == k[2] == k[4]) or p[4] - p[0] > max_width or p[4] - p[0] < 2 * MIN_WIDTH:
+                continue
+            scale = a[p[4]]
+            if not np.isfinite(scale) or scale <= 0:
+                continue
+            top = k[0] > 0
+            sgn = 1 if top else -1                      # work as if it's a top; flip for bottoms
+            peaks, troughs = sgn * v[[0, 2, 4]], sgn * v[[1, 3]]
+            side = -sgn
+            if peaks.max() - peaks.min() <= tolerance * scale and peaks.min() - troughs.max() >= depth * scale:
+                name = "Triple top" if top else "Triple bottom"
+                neck = sgn * troughs.min()             # through the lowest trough (for a top)
+
+                def level(t, n=neck):
+                    return n
+                height = abs(v[[0, 2, 4]].mean() - neck)
+                metrics = {"height_atr": height / scale, "mismatch_atr": (peaks.max() - peaks.min()) / scale,
+                           "width": int(p[4] - p[0])}
+                line_start = (p[1], neck)
+            elif (peaks[1] - max(peaks[0], peaks[2]) >= 0.5 * scale
+                  and abs(peaks[0] - peaks[2]) <= 2 * tolerance * scale
+                  and peaks[1] - troughs.max() >= depth * scale
+                  and min(peaks[0], peaks[2]) > troughs.max()):
+                name = "Head and shoulders" if top else "Inverse head and shoulders"
+                slope = (v[3] - v[1]) / max(p[3] - p[1], 1)
+
+                def level(t, b=v[1], s=slope, p1=p[1]):
+                    return b + s * (t - p1)
+                neck = level(p[2])
+                height = abs(v[2] - neck)
+                metrics = {"height_atr": height / scale, "shoulder_mismatch_atr": abs(v[0] - v[4]) / scale,
+                           "head_above_atr": (peaks[1] - max(peaks[0], peaks[2])) / scale,
+                           "neckline_slope_atr": slope * (p[4] - p[0]) / scale, "width": int(p[4] - p[0])}
+                line_start = (p[1], v[1])
+            else:
+                continue
+            extreme = sgn * peaks.max()
+            t = _confirm(h, lo, c, conf[i + 4], level, side, extreme, max_wait)
+            if t is None:
+                continue
+            at_fire = level(t)
+            metrics["break_atr"] = abs(c[t] - at_fire) / scale
+            found.append(Found(name, side, idx[t], tuple((idx[p[j]], v[j]) for j in range(5)),
+                               (((idx[line_start[0]], line_start[1]), (idx[t], at_fire)),),
+                               at_fire + side * height, metrics))
+        return _unique(found)
+    return _memo("five", high, (order, tolerance, depth, max_width, max_wait), compute)
+
+
+# --- harmonics (X, A, B, C, D) ------------------------------------------------------------------------------
+
+# Ratios as in AIR (charting/harmonic_pattern.py), the standard ones. Ranges are (low, high); single
+# values get HARMONIC_TOLERANCE either side. ab = AB/XA, bc = BC/AB, cd = CD/BC, ad = AD/XA.
+# Cypher uses xc = XC/XA (C beyond A) and cd_xc = CD/XC instead.
+HARMONIC_TOLERANCE = 0.05
+HARMONICS = {
+    "Gartley":   {"ab": (0.618, 0.886), "bc": (0.382, 0.886), "ad": 0.786, "cd": (1.13, 1.618)},
+    "Bat":       {"ab": (0.382, 0.5), "bc": (0.382, 0.886), "ad": 0.886, "cd": (1.618, 2.618)},
+    "Butterfly": {"ab": (0.786, 1.0), "bc": (0.382, 0.886), "ad": 1.27, "cd": (1.618, 2.24)},
+    "Crab":      {"ab": (0.382, 0.618), "bc": (0.382, 0.886), "ad": 1.618, "cd": (2.24, 3.618)},
+    "DeepCrab":  {"ab": (0.886, 1.0), "bc": (0.382, 0.886), "ad": 1.618, "cd": (2.24, 3.618)},
+    "Cypher":    {"ab": (0.382, 0.618), "xc": (1.272, 1.414), "cd_xc": 0.786},
+}
+HARMONIC_NAMES = {"DeepCrab": "Deep Crab"}
+
+
+def _within(x, rule, tol=HARMONIC_TOLERANCE):
+    lo, hi = (rule - tol, rule + tol) if isinstance(rule, float) else (rule[0] - tol / 2, rule[1] + tol / 2)
+    return (x >= lo) & (x <= hi)
+
+
+def harmonics(high, low, close, order=3, min_leg_atr=1.0) -> list:
+    """Every harmonic pattern, firing when its D point is confirmed (they're reversal setups at D).
+
+    Vectorised: the ratios of every run of five swings are tested at once. A bullish pattern ends on a
+    swing low at D (buy idea); a bearish one on a swing high.
+    """
+    def compute():
+        piv, a, (pos, kind, price, conf) = _setup(high, low, close, order)
+        if len(piv) < 5:
+            return []
+        idx = close.index
+        win = np.lib.stride_tricks.sliding_window_view
+        P, V, K, C = win(pos, 5), win(price.astype(float), 5), win(kind, 5), win(conf, 5)
+        X, A, B, Cc, D = (V[:, j] for j in range(5))
+        xa, ab, bc, cd = np.abs(A - X), np.abs(B - A), np.abs(Cc - B), np.abs(D - Cc)
+        scale = a[np.clip(P[:, 4], 0, len(a) - 1)]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            r = {"ab": ab / xa, "bc": bc / ab, "cd": cd / bc, "ad": np.abs(A - D) / xa,
+                 "xc": np.abs(Cc - X) / xa, "cd_xc": cd / np.abs(Cc - X)}
+            legs_ok = np.minimum.reduce([xa, ab, bc, cd]) >= min_leg_atr * scale
+        base_ok = np.isfinite(scale) & (scale > 0) & legs_ok
+        found = []
+        for key, rules in HARMONICS.items():
+            ok = base_ok.copy()
+            for leg, rule in rules.items():
+                ok &= _within(r[leg], rule)
+            label = HARMONIC_NAMES.get(key, key)
+            for i in np.flatnonzero(ok):
+                side = 1 if K[i, 4] < 0 else -1        # D at a swing low: bullish
+                d, aa = D[i], A[i]
+                fired = min(int(C[i, 4]), len(idx) - 1)
+                metrics = {f"{leg}_ratio": float(r[leg][i]) for leg in rules}
+                metrics["xa_atr"] = float(xa[i] / scale[i])
+                found.append(Found(f"{'Bullish' if side > 0 else 'Bearish'} {label}", side, idx[fired],
+                                   tuple((idx[P[i, j]], V[i, j]) for j in range(5)),
+                                   (((idx[P[i, 0]], X[i]), (idx[P[i, 2]], B[i])),
+                                    ((idx[P[i, 2]], B[i]), (idx[P[i, 4]], d))),
+                                   d + 0.618 * (aa - d), metrics))   # classic first target: 61.8% of AD
+        return _unique(found)
+    return _memo("harmonics", high, (order, min_leg_atr), compute)
+
+
+# --- trend patterns: triangles, wedges, channels, rectangles --------------------------------------------------
+
+TREND_CLASSES = ("Ascending triangle", "Descending triangle", "Symmetrical triangle", "Rising wedge",
+                 "Falling wedge", "Rising channel", "Falling channel", "Rectangle", "Broadening formation")
+
+
+def _line(pos, price):
+    """Least-squares line through a few swing points: (slope, intercept, worst miss)."""
+    s, b = np.polyfit(pos, price, 1)
+    return s, b, float(np.max(np.abs(price - (s * pos + b))))
+
+
+def trend_patterns(high, low, close, order=ORDER, swings=5, flat=0.5, fit=0.6, max_width=MAX_WIDTH,
+                   max_wait=30) -> list:
+    """Lines through the last few swing highs and lows, classified by their slopes (in ATR over the
+    pattern's width), firing on the first close outside either line (the breakout's direction).
+
+    The slope classifier (DESIGN.md, "Possible trend-pattern rewrite") replaces AIR's seven classes:
+    lines converging = triangle or wedge, parallel = channel or rectangle, widening = broadening.
+    """
+    def compute():
+        piv, a, (pos, kind, price, conf) = _setup(high, low, close, order)
+        if len(piv) < swings:
+            return []
+        h, lo, c, idx = high.to_numpy(float), low.to_numpy(float), close.to_numpy(float), close.index
+        found = []
+        for i in range(len(piv) - swings + 1):
+            p, k, v = pos[i:i + swings], kind[i:i + swings], price[i:i + swings].astype(float)
+            width = p[-1] - p[0]
+            if width > max_width or width < 2 * MIN_WIDTH:
+                continue
+            scale = a[p[-1]]
+            if not np.isfinite(scale) or scale <= 0:
+                continue
+            hi_m, lo_m = k > 0, k < 0
+            if hi_m.sum() < 2 or lo_m.sum() < 2:
+                continue
+            sh, bh, mh = _line(p[hi_m].astype(float), v[hi_m])
+            sl, bl, ml = _line(p[lo_m].astype(float), v[lo_m])
+            if max(mh, ml) > fit * scale:
+                continue                                 # the swings don't sit on two lines
+            up, dn = sh * width / scale, sl * width / scale          # each line's rise over the width, in ATR
+            gap_start, gap_end = (sh - sl) * p[0] + bh - bl, (sh - sl) * p[-1] + bh - bl
+            if gap_end <= 0.5 * scale:
+                continue                                 # lines already crossed / too tight
+            change = (gap_end - gap_start) / scale
+            fu, fd = abs(up) < flat, abs(dn) < flat
+            if change < -flat:
+                cls = ("Ascending triangle" if fu and dn > 0 else "Descending triangle" if fd and up < 0
+                       else "Symmetrical triangle" if up < 0 < dn else "Rising wedge" if up > 0 and dn > 0
+                       else "Falling wedge" if up < 0 and dn < 0 else None)
+            elif change > 2 * flat:                   # clearly widening, not just loose
+                cls = "Broadening formation"
+            else:
+                cls = ("Rectangle" if fu and fd else "Rising channel" if up > 0 and dn > 0
+                       else "Falling channel" if up < 0 and dn < 0 else None)
+            if cls is None:
+                continue
+            start = int(conf[i + swings - 1])
+
+            def upper(t, s=sh, b=bh):
+                return s * t + b
+
+            def lower(t, s=sl, b=bl):
+                return s * t + b
+            t_up = _confirm(h, lo, c, start, upper, 1, None, max_wait)
+            t_dn = _confirm(h, lo, c, start, lower, -1, None, max_wait)
+            if t_up is None and t_dn is None:
+                continue
+            side, t = (1, t_up) if t_dn is None or (t_up is not None and t_up < t_dn) else (-1, t_dn)
+            line_at = upper(t) if side > 0 else lower(t)
+            metrics = {"class": cls, "upper_slope_atr": up, "lower_slope_atr": dn, "narrowing_atr": -change,
+                       "fit_atr": max(mh, ml) / scale, "width": int(width),
+                       "break_atr": abs(c[t] - line_at) / scale}
+            found.append(Found(f"{cls} breakout {'up' if side > 0 else 'down'}", side, idx[t],
+                               tuple((idx[p[j]], v[j]) for j in range(swings)),
+                               (((idx[p[0]], upper(p[0])), (idx[t], upper(t))),
+                                ((idx[p[0]], lower(p[0])), (idx[t], lower(t)))),
+                               line_at + side * gap_start, metrics))
+        return _unique(found)
+    return _memo("trend", high, (order, swings, flat, fit, max_width, max_wait), compute)
+
+
+def _unique(found: list) -> list:
+    """Overlapping windows can find the same pattern; keep one per (name, confirming candle)."""
+    seen, out = set(), []
+    for f in sorted(found, key=lambda f: f.fired):
+        if (f.name, f.fired) not in seen:
+            seen.add((f.name, f.fired))
+            out.append(f)
+    return out
+
+
+# --- registry views: (bull, bear) event series for one family member ----------------------------------------
+
+def _events(found: list, index, match) -> tuple:
+    bull, bear = pd.Series(0.0, index=index), pd.Series(0.0, index=index)
+    for f in found:
+        if match(f):
+            (bull if f.side > 0 else bear).loc[f.fired] = 1.0
+    return bull, bear
+
+
+def _panel(func):
+    """Let an event function take a panel (DataFrame, one column per instrument) too."""
+    def wrapper(high, low, close, *params):
+        if isinstance(close, pd.DataFrame):
+            parts = [wrapper(high[c], low[c], close[c], *params) for c in close.columns]
+            return tuple(pd.concat([p[j] for p in parts], axis=1, keys=close.columns) for j in range(2))
+        return func(high, low, close, *params)
+    return wrapper
+
+
+SHAPE_FAMILIES = {"TripleExtreme": ("Triple bottom", "Triple top"),
+                  "HeadShoulders": ("Inverse head and shoulders", "Head and shoulders")}
+
+
+def shape_events(family: str):
+    names = SHAPE_FAMILIES[family]
+
+    def events(h, l, c, order=ORDER, tolerance=TOLERANCE, depth=DEPTH):
+        return _events(five_swing_shapes(h, l, c, order, tolerance, depth), c.index, lambda f: f.name in names)
+    return _panel(events)
+
+
+def shape_draw(family: str):
+    names = SHAPE_FAMILIES[family]
+    return lambda c, order, tolerance, depth: [f.to_dict() for f in five_swing_shapes(
+        c["high"], c["low"], c["close"], order, tolerance, depth) if f.name in names]
+
+
+def harmonic_events(key: str):
+    label = " " + HARMONIC_NAMES.get(key, key)
+
+    def events(h, l, c, order=3):
+        return _events(harmonics(h, l, c, order), c.index, lambda f: f.name.endswith(label))
+    return _panel(events)
+
+
+def harmonic_draw(key: str):
+    label = " " + HARMONIC_NAMES.get(key, key)
+    return lambda c, order: [f.to_dict() for f in harmonics(c["high"], c["low"], c["close"], order)
+                             if f.name.endswith(label)]
+
+
+def trend_events(cls: str):
+    def events(h, l, c, order=ORDER):
+        return _events(trend_patterns(h, l, c, order), c.index, lambda f: f.metrics.get("class") == cls)
+    return _panel(events)
+
+
+def trend_draw(cls: str):
+    return lambda c, order: [f.to_dict() for f in trend_patterns(c["high"], c["low"], c["close"], order)
+                             if f.metrics.get("class") == cls]

@@ -243,3 +243,10 @@ tr.row.open td { background: color-mix(in srgb, var(--buy) 12%, var(--surface));
 .track-record th, .track-record td { padding: 3px 4px; border-bottom: 1px solid var(--border); text-align: left; }
 .track-record td.num, .track-record th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .track-record tbody th { font-weight: 500; }
+.group-label { min-width: 92px; }
+.badge.zone { border-color: #00b8a9; }
+
+/* --- trade plan ---------------------------------------------------------------------------- */
+.plan { border-collapse: collapse; font-size: 13px; margin-bottom: 4px; }
+.plan th { text-align: left; font-weight: 500; color: var(--muted); padding: 1px 10px 1px 0; white-space: nowrap; }
+.plan td { padding: 1px 8px 1px 0; white-space: nowrap; }

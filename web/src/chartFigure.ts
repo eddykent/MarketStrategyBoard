@@ -63,7 +63,11 @@ function runs<T>(values: T[]): [number, number, T][] {
 
 /** The whole Plotly figure for a chart. `signal` (optional) is highlighted and its trigger emphasised. */
 export function buildFigure(chart: Chart, signal: Signal | null = null) {
-  const { candles, panels, series, filters } = chart;
+  const { candles, panels, series } = chart;
+  const filters = chart.filters ?? [];
+  const zones = chart.zones ?? [];
+  const strip = [...filters.map((f) => ({ ...f, zone: false })), ...zones.map((z) => ({ ...z, zone: true }))];
+  const zoneColour = "#00b8a9";
   const x = candles.time;
   const text = css("--text"), muted = css("--muted"), border = css("--border"), surface = css("--surface");
   const sideColour = signal?.side === "SELL" ? css("--sell") : css("--buy");
@@ -72,7 +76,7 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
 
   // Stack: candles, indicator panels, then one strip for the filters (if any). Heights in pixels.
   const heights = [...panels.map((p) => (p.id === "price" ? PRICE_PX : PANEL_PX)),
-                   ...(filters.length ? [FILTER_ROW_PX * filters.length + 10] : [])];
+                   ...(strip.length ? [FILTER_ROW_PX * strip.length + 10] : [])];
   const plotPx = heights.reduce((a, b) => a + b, 0) + GAP_PX * (heights.length - 1);
   let top = plotPx;
   const domains = heights.map((h) => {
@@ -82,7 +86,7 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
   });
   const axis = (i: number) => (i === 0 ? "y" : `y${i + 1}`);
   const axisKey = (i: number) => (i === 0 ? "yaxis" : `yaxis${i + 1}`);
-  const stripIndex = panels.length;   // the filter strip's axis, when there are filters
+  const stripIndex = panels.length;   // the strip's axis (filters, then filter regions), when there are any
 
   const data: object[] = [{
     type: "candlestick", name: chart.pair, x, open: candles.open, high: candles.high, low: candles.low,
@@ -96,7 +100,8 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
     const p = panels.findIndex((q) => q.id === s.panel);
     data.push({
       type: "scatter", mode: "lines", name: s.ref, x, y: s.values, xaxis: "x", yaxis: axis(p),
-      line: { color: LINE_COLOURS[i % LINE_COLOURS.length], width: 1.5 },
+      line: { color: LINE_COLOURS[i % LINE_COLOURS.length], width: s.emphasis === false ? 1 : 2.2 },
+      opacity: s.emphasis === false ? 0.5 : 1,
       hovertemplate: `${s.ref}: %{y:.5~g}<extra></extra>`,
     });
   });
@@ -124,41 +129,40 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
     }
   }
 
-  // Chart patterns: a line through the two peaks/troughs and the swing between them, a dashed
-  // neckline up to the candle that confirmed it, and a dotted line at the measured-move target.
-  // Bottoms (buy ideas) in blue, tops in red, like the signals.
-  for (const side of [1, -1] as const) {
-    const ps = (chart.patterns ?? []).filter((p) => p.side === side);
-    if (!ps.length) continue;
-    const colour = side === 1 ? css("--buy") : css("--sell");
-    const label = side === 1 ? "Double bottoms" : "Double tops";
-    const hover = (p: (typeof ps)[number]) =>
-      `<b>${p.name}</b><br>height ${p.height_atr.toFixed(1)} ATR · peaks ${p.mismatch_atr.toFixed(2)} ATR apart` +
-      `<br>${p.width} candles wide · balance ${p.balance.toFixed(2)} · broke by ${p.break_atr.toFixed(2)} ATR` +
-      `<br>neckline ${p.neckline.toPrecision(6)} · target ${p.target.toPrecision(6)}`;
-    const shape = ps.flatMap((p) => [[p.first, p.first_price], [p.middle, p.neckline], [p.second, p.second_price],
-                                     [null, null]]);
+  // Chart patterns, all in one format: a filled shape through the swing points, its necklines or
+  // trend lines dashed, the target dotted, and a label at the candle that confirmed it.
+  // Buy ideas in blue, sell ideas in red, like the signals.
+  const annotations: object[] = [];
+  const seenGroup = new Set<string>();
+  for (const p of chart.patterns ?? []) {
+    const colour = p.side === 1 ? css("--buy") : css("--sell");
+    const group = p.side === 1 ? "Bullish patterns" : "Bearish patterns";
+    const metrics = Object.entries(p.metrics ?? {})
+      .map(([k, v]) => `${k.replace(/_/g, " ")} ${typeof v === "number" ? +v.toFixed(2) : v}`).join(" · ");
+    const hover = `<b>${p.name}</b><br>${metrics}${p.target != null ? `<br>target ${p.target.toPrecision(6)}` : ""}`;
+    const pts = p.points;
     data.push({
-      type: "scatter", mode: "lines+markers", name: label, xaxis: "x", yaxis: "y",
-      x: shape.map((q) => q[0]), y: shape.map((q) => q[1]), connectgaps: false,
-      line: { color: colour, width: 2 }, marker: { size: 5, color: colour },
-      fill: "none", text: ps.flatMap((p) => [hover(p), hover(p), hover(p), ""]),
-      hovertemplate: "%{text}<extra></extra>",
+      type: "scatter", mode: "lines+markers", name: group, legendgroup: group, showlegend: !seenGroup.has(group),
+      xaxis: "x", yaxis: "y", x: [...pts.map((q) => q[0]), pts[0][0]], y: [...pts.map((q) => q[1]), pts[0][1]],
+      fill: "toself", fillcolor: alpha(colour, 0.13), line: { color: colour, width: 2.5 },
+      marker: { size: 7, color: colour, line: { width: 1, color: surface } },
+      text: [...pts.map(() => hover), hover], hovertemplate: "%{text}<extra></extra>",
     });
-    const neck = ps.flatMap((p) => [[p.middle, p.neckline], [p.fired, p.neckline], [null, null]]);
-    data.push({
-      type: "scatter", mode: "lines", name: `${label}: neckline`, xaxis: "x", yaxis: "y", showlegend: false,
-      x: neck.map((q) => q[0]), y: neck.map((q) => q[1]), line: { color: colour, width: 1.5, dash: "dash" },
-      hoverinfo: "skip",
-    });
-    const target = ps.flatMap((p) => [[p.fired, p.target],
-                                       [new Date(Date.parse(p.fired) + 12 * step).toISOString(), p.target],
-                                       [null, null]]);
-    data.push({
-      type: "scatter", mode: "lines", name: `${label}: target`, xaxis: "x", yaxis: "y", showlegend: false,
-      x: target.map((q) => q[0]), y: target.map((q) => q[1]), line: { color: alpha(colour, 0.7), width: 1.5, dash: "dot" },
-      text: ps.map(() => "measured-move target").flatMap((t) => [t, t, ""]), hovertemplate: "%{text}<extra></extra>",
-    });
+    seenGroup.add(group);
+    for (const [[x0, y0], [x1, y1]] of p.lines) {
+      data.push({ type: "scatter", mode: "lines", xaxis: "x", yaxis: "y", showlegend: false, legendgroup: group,
+                  x: [x0, x1], y: [y0, y1], line: { color: colour, width: 2, dash: "dash" }, hoverinfo: "skip" });
+    }
+    if (p.target != null) {
+      data.push({ type: "scatter", mode: "lines", xaxis: "x", yaxis: "y", showlegend: false, legendgroup: group,
+                  x: [p.fired, new Date(Date.parse(p.fired) + 12 * step).toISOString()], y: [p.target, p.target],
+                  line: { color: alpha(colour, 0.8), width: 2, dash: "dot" },
+                  text: ["target", "target"], hovertemplate: `${p.name}: target %{y:.5~g}<extra></extra>` });
+    }
+    const last = pts[pts.length - 1];
+    annotations.push({ x: p.fired, y: last[1], xref: "x", yref: "y", text: p.name, showarrow: true, arrowhead: 0,
+                       arrowcolor: colour, ax: 0, ay: p.side === 1 ? 34 : -34, font: { size: 10, color: colour },
+                       bgcolor: alpha(surface, 0.85), bordercolor: colour, borderpad: 2 });
   }
 
   const shapes: object[] = [];
@@ -176,35 +180,36 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
     }
   });
 
-  if (filters.length) {
-    // Behind the candles: where EVERY filter passed for this side.
-    const allPass = x.map((_, i) => filters.every((f) => f.passed[i] === true));
+  // Behind the candles: where EVERY filter passed for this side (side colour), and where every
+  // filter region holds (teal).
+  for (const [rows, colour] of [[filters, sideColour], [zones, zoneColour]] as const) {
+    if (!rows.length) continue;
+    const allPass = x.map((_, i) => rows.every((f) => f.passed[i] === true));
     for (const [a, b, ok] of runs(allPass)) {
       if (ok) shapes.push({ type: "rect", layer: "below", line: { width: 0 }, xref: "x", yref: "y domain",
-                            x0: edge(a, false), x1: edge(b, true), y0: 0, y1: 1, fillcolor: alpha(sideColour, 0.09) });
+                            x0: edge(a, false), x1: edge(b, true), y0: 0, y1: 1, fillcolor: alpha(colour, 0.09) });
     }
-    // The strip: one row per filter, coloured where it passed, grey where it would have blocked.
-    filters.forEach((f, row) => {
-      for (const [a, b, ok] of runs(f.passed)) {
-        if (ok === null) continue;
-        shapes.push({ type: "rect", line: { width: 0 }, xref: "x", yref: axis(stripIndex),
-                      x0: edge(a, false), x1: edge(b, true), y0: row - 0.38, y1: row + 0.38,
-                      fillcolor: ok ? alpha(sideColour, 0.75) : alpha(muted, 0.25) });
-      }
-    });
-    // Invisible points so hovering a row says what it is.
-    filters.forEach((f, row) => data.push({
+  }
+  // The strip: one row per filter / filter region, coloured where it held, grey where it didn't.
+  strip.forEach((f, row) => {
+    for (const [a, b, ok] of runs(f.passed)) {
+      if (ok === null) continue;
+      shapes.push({ type: "rect", line: { width: 0 }, xref: "x", yref: axis(stripIndex),
+                    x0: edge(a, false), x1: edge(b, true), y0: row - 0.38, y1: row + 0.38,
+                    fillcolor: ok ? alpha(f.zone ? zoneColour : sideColour, 0.75) : alpha(muted, 0.25) });
+    }
+    data.push({
       type: "scatter", mode: "markers", x, y: x.map(() => row), xaxis: "x", yaxis: axis(stripIndex),
       marker: { size: 1, opacity: 0 }, showlegend: false,
-      text: f.passed.map((p) => `${f.label} [${f.timeframe}]: ${p === null ? "no data" : p ? "passed" : "blocked"}`),
+      text: f.passed.map((p) => `${f.label} [${f.timeframe}]: ${p === null ? "no data" : p ? "holds" : "doesn't hold"}`),
       hovertemplate: "%{text}<extra></extra>",
-    }));
-  }
+    });
+  });
 
   const intraday = chart.step_minutes < 1440;
   const layout: Record<string, unknown> = {
     paper_bgcolor: surface, plot_bgcolor: surface, font: { color: text, size: 11 },
-    margin: { l: 8, r: filters.length ? 84 : 64, t: 8, b: 32 }, height: plotPx + 40,
+    margin: { l: 8, r: strip.length ? 84 : 64, t: 8, b: 32 }, height: plotPx + 40, annotations,
     showlegend: true, legend: { orientation: "h", x: 0, y: 1.0, yanchor: "bottom", font: { size: 11 } },
     hovermode: "x unified", dragmode: "pan", shapes,
     xaxis: { type: "date", anchor: axis(heights.length - 1), rangeslider: { visible: false },
@@ -221,11 +226,11 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
       ...(p.bounds ? { range: [p.bounds[0] - 5, p.bounds[1] + 5] } : {}),
     };
   });
-  if (filters.length) {
+  if (strip.length) {
     layout[axisKey(stripIndex)] = {
       domain: domains[stripIndex], anchor: "x", side: "right", fixedrange: true, showgrid: false, zeroline: false,
-      range: [filters.length - 0.5, -0.5], tickvals: filters.map((_, i) => i),
-      ticktext: filters.map((f) => `${f.label.startsWith("Currency strength") ? "strength" : "filter"} ${f.timeframe}`),
+      range: [strip.length - 0.5, -0.5], tickvals: strip.map((_, i) => i),
+      ticktext: strip.map((f) => `${f.zone ? "region" : f.label.startsWith("Currency strength") ? "strength" : "filter"} ${f.timeframe}`),
       tickfont: { size: 10, color: muted },
     };
   }

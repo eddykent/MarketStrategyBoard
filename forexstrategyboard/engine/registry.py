@@ -96,7 +96,54 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
                   p.to_dict() for p in pat.double_extremes(c["high"], c["low"], c["close"], order, tolerance, depth)]),
     Indicator("ATR", ind.atr, ("high", "low", "close"), {"n": 14}, ("value",), "neutral",
               "Wilder's Average True Range: typical candle size, including gaps"),
+    Indicator("ADX", ind.adx, ("high", "low", "close"), {"n": 14}, ("adx", "plus_di", "minus_di"), "paired",
+              "Wilder's ADX: trend strength 0-100 (adx), and which side leads (plus_di vs minus_di)",
+              bounds=(0, 100), mirror_outputs={"adx": "adx", "plus_di": "minus_di", "minus_di": "plus_di"}),
+    Indicator("WilliamsR", ind.williams_r, ("high", "low", "close"), {"n": 14}, ("value",), "oscillator",
+              "Williams %R: where the close sits in the recent range, -100 (bottom) to 0 (top)",
+              centre=-50, bounds=(-100, 0)),
+    Indicator("StochRSI", ind.stoch_rsi, ("close",), {"n": 14, "smooth": 3}, ("k", "d"), "oscillator",
+              "Stochastic RSI 0-100: the stochastic of RSI, quicker to turn than RSI", centre=50, bounds=(0, 100)),
+    Indicator("ROC", ind.roc, ("close",), {"n": 12}, ("value",), "oscillator",
+              "Rate of change: % move over the last n candles", centre=0),
+    Indicator("Donchian", ind.donchian, ("high", "low"), {"n": 20}, ("lower", "mid", "upper"), "price",
+              "Donchian channel: the n-candle high and low (use [1] for breakouts, e.g. Donchian.upper[1])",
+              mirror_outputs={"lower": "upper", "mid": "mid", "upper": "lower"}),
+    Indicator("Keltner", ind.keltner, ("high", "low", "close"), {"n": 20, "mult": 2.0, "atr_n": 10},
+              ("lower", "mid", "upper"), "price", "Keltner channel: EMA(n) +/- mult x ATR",
+              mirror_outputs={"lower": "upper", "mid": "mid", "upper": "lower"}),
+    Indicator("PSAR", ind.parabolic_sar, ("high", "low"), {"step": 0.02, "max_step": 0.2}, ("value",), "price",
+              "Parabolic SAR: a trailing stop under price in uptrends, over it in downtrends"),
+    Indicator("Supertrend", ind.supertrend, ("high", "low", "close"), {"n": 10, "mult": 3.0}, ("value",), "price",
+              "Supertrend: an ATR trailing line that flips when the close crosses it"),
+    Indicator("Ichimoku", ind.ichimoku, ("high", "low"), {"tenkan": 9, "kijun": 26, "senkou": 52},
+              ("conversion", "base", "span_a", "span_b"), "price",
+              "Ichimoku: conversion and base lines, and the cloud (span A/B), without the look-ahead lagging span"),
 ]}
+
+
+def _pattern(name, events, draw, params, description) -> Indicator:
+    """A chart pattern as a registry entry: outputs bull/bear are 1 on the confirming candle, else 0."""
+    return Indicator(name, events, ("high", "low", "close"), params, ("bull", "bear"), "paired", description,
+                     bounds=(0, 1), mirror_outputs={"bull": "bear", "bear": "bull"}, draw=draw)
+
+
+_SHAPE = {"order": pat.ORDER, "tolerance": pat.TOLERANCE, "depth": pat.DEPTH}
+_PATTERNS = [
+    _pattern("TripleExtreme", pat.shape_events("TripleExtreme"), pat.shape_draw("TripleExtreme"), _SHAPE,
+             "Triple bottom / top: three swings at the same level, confirmed by a close through the neckline"),
+    _pattern("HeadShoulders", pat.shape_events("HeadShoulders"), pat.shape_draw("HeadShoulders"), _SHAPE,
+             "Inverse head and shoulders / head and shoulders, confirmed by a close through the (sloped) neckline"),
+]
+for _key in pat.HARMONICS:
+    _label = pat.HARMONIC_NAMES.get(_key, _key)
+    _PATTERNS.append(_pattern(_key, pat.harmonic_events(_key), pat.harmonic_draw(_key), {"order": 3},
+                              f"Harmonic {_label} (XABCD, AIR's ratios): fires when D is confirmed"))
+for _cls in pat.TREND_CLASSES:
+    _PATTERNS.append(_pattern(_cls.title().replace(" ", ""), pat.trend_events(_cls), pat.trend_draw(_cls),
+                              {"order": pat.ORDER},
+                              f"{_cls}: lines through the last swings; fires on a close outside them (bull = up)"))
+INDICATORS.update({p.name.upper(): p for p in _PATTERNS})
 
 
 def get_indicator(name: str) -> Indicator:

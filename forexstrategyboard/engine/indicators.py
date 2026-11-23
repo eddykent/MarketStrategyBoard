@@ -106,3 +106,135 @@ def cci(high: Prices, low: Prices, close: Prices, n: int = 20) -> Prices:
     md = tp.rolling(n, min_periods=n).apply(lambda w: np.abs(w - w.mean()).mean(), raw=True)
     return ((tp - rm) / (0.015 * md)).mask(md == 0, 0.0)
 
+
+
+# --- more indicators (2026-11-23) ------------------------------------------------------------------------
+
+
+def _per_column(func):
+    """Run a single-series loop indicator over each column of a panel (DataFrame) too."""
+    def wrapper(*series, **kw):
+        if isinstance(series[0], pd.DataFrame):
+            outs = [func(*(s[c] for s in series), **kw) for c in series[0].columns]
+            if isinstance(outs[0], tuple):
+                return tuple(pd.concat([o[j] for o in outs], axis=1, keys=series[0].columns)
+                             for j in range(len(outs[0])))
+            return pd.concat(outs, axis=1, keys=series[0].columns)
+        return func(*series, **kw)
+    return wrapper
+
+
+def adx(high: Prices, low: Prices, close: Prices, n: int = 14) -> tuple[Prices, Prices, Prices]:
+    """Wilder's ADX (trend strength, 0..100) with +DI and -DI (which side is winning)."""
+    up, down = high.diff(), -low.diff()
+    plus_dm = up.where((up > down) & (up > 0), 0.0)
+    minus_dm = down.where((down > up) & (down > 0), 0.0)
+    tr = atr(high, low, close, n)
+    smooth = lambda x: x.ewm(alpha=1 / n, adjust=False, min_periods=n).mean()  # noqa: E731
+    plus_di = 100 * smooth(plus_dm) / tr
+    minus_di = 100 * smooth(minus_dm) / tr
+    total = plus_di + minus_di
+    dx = (100 * (plus_di - minus_di).abs() / total).where(total > 0, 0.0)
+    return smooth(dx), plus_di, minus_di
+
+
+def williams_r(high: Prices, low: Prices, close: Prices, n: int = 14) -> Prices:
+    """Williams %R, -100..0: where the close sits in the last n candles' range (0 = at the top)."""
+    hh = high.rolling(n, min_periods=n).max()
+    ll = low.rolling(n, min_periods=n).min()
+    span = hh - ll
+    return (-100 * (hh - close) / span).mask(span == 0, -50.0)
+
+
+def stoch_rsi(close: Prices, n: int = 14, smooth: int = 3) -> tuple[Prices, Prices]:
+    """Stochastic RSI, 0..100: the stochastic of RSI itself. (%K smoothed, %D = average of %K)."""
+    r = rsi(close, n)
+    lo, hi = r.rolling(n, min_periods=n).min(), r.rolling(n, min_periods=n).max()
+    raw = (100 * (r - lo) / (hi - lo)).mask(hi == lo, 50.0)
+    k = raw.rolling(smooth, min_periods=smooth).mean()
+    return k, k.rolling(smooth, min_periods=smooth).mean()
+
+
+def roc(close: Prices, n: int = 12) -> Prices:
+    """Rate of change: % move over the last n candles."""
+    return 100 * (close / close.shift(n) - 1)
+
+
+def donchian(high: Prices, low: Prices, n: int = 20) -> tuple[Prices, Prices, Prices]:
+    """Donchian channel: highest high and lowest low of the last n candles (this one included), and the middle.
+    For breakouts compare with the previous candle's channel, e.g. high crosses_above Donchian.upper[1]."""
+    upper = high.rolling(n, min_periods=n).max()
+    lower = low.rolling(n, min_periods=n).min()
+    return lower, (upper + lower) / 2, upper
+
+
+def keltner(high: Prices, low: Prices, close: Prices, n: int = 20, mult: float = 2.0,
+            atr_n: int = 10) -> tuple[Prices, Prices, Prices]:
+    """Keltner channel: EMA(n) +/- mult x ATR(atr_n)."""
+    mid = ema(close, n)
+    width = mult * atr(high, low, close, atr_n)
+    return mid - width, mid, mid + width
+
+
+@_per_column
+def parabolic_sar(high: pd.Series, low: pd.Series, step: float = 0.02, max_step: float = 0.2) -> pd.Series:
+    """Wilder's Parabolic SAR: a trailing stop that speeds up as a trend extends. Below price in an
+    uptrend, above it in a downtrend; flips when price crosses it. Only uses candles up to each one."""
+    h, lo = high.to_numpy(float), low.to_numpy(float)
+    n = len(h)
+    out = np.full(n, np.nan)
+    if n < 3:
+        return pd.Series(out, index=high.index)
+    up = h[1] >= h[0]
+    sar, ep, af = (lo[0], h[1], step) if up else (h[0], lo[1], step)
+    for t in range(1, n):
+        sar = sar + af * (ep - sar)
+        if up:
+            sar = min(sar, lo[t - 1], lo[t - 2] if t > 1 else lo[t - 1])
+            if lo[t] < sar:                      # flip to a downtrend
+                up, sar, ep, af = False, ep, lo[t], step
+            elif h[t] > ep:
+                ep, af = h[t], min(af + step, max_step)
+        else:
+            sar = max(sar, h[t - 1], h[t - 2] if t > 1 else h[t - 1])
+            if h[t] > sar:                       # flip to an uptrend
+                up, sar, ep, af = True, ep, h[t], step
+            elif lo[t] < ep:
+                ep, af = lo[t], min(af + step, max_step)
+        out[t] = sar
+    return pd.Series(out, index=high.index)
+
+
+@_per_column
+def supertrend(high: pd.Series, low: pd.Series, close: pd.Series, n: int = 10, mult: float = 3.0) -> pd.Series:
+    """Supertrend: a line mult x ATR(n) below price in an uptrend (above it in a downtrend) that only
+    tightens, and flips side when the close crosses it."""
+    a = atr(high, low, close, n).to_numpy(float)
+    h, lo, c = high.to_numpy(float), low.to_numpy(float), close.to_numpy(float)
+    mid = (h + lo) / 2
+    up_band, dn_band = mid - mult * a, mid + mult * a
+    out = np.full(len(c), np.nan)
+    trend, lower, upper = 1, np.nan, np.nan
+    for t in range(len(c)):
+        if np.isnan(a[t]):
+            continue
+        lower = up_band[t] if np.isnan(lower) or c[t - 1] < lower else max(up_band[t], lower)
+        upper = dn_band[t] if np.isnan(upper) or c[t - 1] > upper else min(dn_band[t], upper)
+        if trend > 0 and c[t] < lower:
+            trend = -1
+        elif trend < 0 and c[t] > upper:
+            trend = 1
+        out[t] = lower if trend > 0 else upper
+    return pd.Series(out, index=close.index)
+
+
+def ichimoku(high: Prices, low: Prices, tenkan: int = 9, kijun: int = 26, senkou: int = 52) -> tuple:
+    """Ichimoku: conversion (tenkan), base (kijun) and the cloud (span A, span B).
+
+    The cloud is drawn `kijun` candles ahead of the data it's made from, so the value AT each candle is
+    the one computed `kijun` candles earlier (no look-ahead). The lagging span (chikou) is left out:
+    it plots today's close in the past, which would look ahead in a backtest.
+    """
+    mid = lambda n: (high.rolling(n, min_periods=n).max() + low.rolling(n, min_periods=n).min()) / 2  # noqa: E731
+    conv, base = mid(tenkan), mid(kijun)
+    return conv, base, ((conv + base) / 2).shift(kijun), mid(senkou).shift(kijun)

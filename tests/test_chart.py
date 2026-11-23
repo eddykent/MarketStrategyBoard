@@ -27,8 +27,12 @@ def test_chart_draws_what_the_conditions_use():
     d = chart_data(BASE, "EURUSD", "1h", bars=200, conditions=CONDS)
     assert len(d["candles"]["time"]) == 200 and d["step_minutes"] == 60
     refs = {s["ref"]: s["panel"] for s in d["series"]}
-    assert refs == {"RSI(14)": "RSI(14)", "Bollinger(20,2).lower": "price", "Bollinger(20,2).upper": "price",
-                    "MACD(12,26,9).hist": "MACD(12,26,9)", "EMA(50)": "price"}   # no 'close'/'high': candles show them
+    # Every line of each indicator used (for context); no 'close'/'high': the candles show those.
+    assert refs == {"RSI(14)": "RSI(14)", "Bollinger(20,2).lower": "price", "Bollinger(20,2).mid": "price",
+                    "Bollinger(20,2).upper": "price", "MACD(12,26,9).line": "MACD(12,26,9)",
+                    "MACD(12,26,9).signal": "MACD(12,26,9)", "MACD(12,26,9).hist": "MACD(12,26,9)", "EMA(50)": "price"}
+    bold = {s["ref"] for s in d["series"] if s["emphasis"]}
+    assert bold == {"RSI(14)", "Bollinger(20,2).lower", "Bollinger(20,2).upper", "MACD(12,26,9).hist", "EMA(50)"}
     panels = {p["id"]: p for p in d["panels"]}
     assert list(panels) == ["price", "MACD(12,26,9)", "RSI(14)"]
     assert panels["RSI(14)"]["levels"] == [30, 50] and panels["RSI(14)"]["bounds"] == [0, 100]
@@ -173,3 +177,19 @@ def test_api_indicators_lists_the_registry(state):  # noqa: F811
     assert items["Bollinger"]["params"] == {"n": 20, "k": 2.0}
     assert items["Bollinger"]["outputs"] == ["lower", "mid", "upper"] and items["Bollinger"]["pattern"] is False
     assert items["DoubleExtreme"]["pattern"] is True and items["RSI"]["bounds"] == [0, 100]
+
+
+def test_zones_shade_where_a_condition_holds():
+    from forexstrategyboard.engine.indicators import ema
+    d = chart_data(BASE, "EURUSD", "1h", bars=80, zones=["close above EMA(20)", "RSI(14) below 50 @ D"])
+    same, daily = d["zones"]
+    assert (same["label"], same["timeframe"]) == ("close above EMA(20)", "1h")
+    assert daily["timeframe"] == "D" and len(daily["passed"]) == 80
+    h1 = resample(BASE, "1h", "15m")
+    times = pd.DatetimeIndex(d["candles"]["time"])
+    assert same["passed"] == (h1["close"] > ema(h1["close"], 20)).reindex(times).tolist()
+
+
+def test_bad_zone_is_a_clear_error():
+    with pytest.raises(ValueError):
+        chart_data(BASE, "EURUSD", "1h", zones=["RSI wobbles 3"])

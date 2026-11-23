@@ -13,10 +13,12 @@ interface Props {
   refs: string[];
   onChange: (refs: string[]) => void;
   defaults: string[];
+  only: "indicators" | "patterns";     // which part of the registry this picker offers
 }
 
 /** Indicators as removable badges, plus a dialog to add more from the registry. */
-export function IndicatorPicker({ refs, onChange, defaults }: Props) {
+export function IndicatorPicker({ refs, onChange, defaults, only }: Props) {
+  const noun = only === "patterns" ? "pattern" : "indicator";
   const dialog = useRef<HTMLDialogElement>(null);
   const [catalogue, setCatalogue] = useState<IndicatorInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +38,11 @@ export function IndicatorPicker({ refs, onChange, defaults }: Props) {
     dialog.current?.showModal();
     if (!catalogue) {
       api.indicators()
-        .then((r) => { setCatalogue(r.indicators); if (r.indicators.length) choose(r.indicators[0]); })
+        .then((r) => {
+          const list = r.indicators.filter((i) => i.pattern === (only === "patterns"));
+          setCatalogue(list);
+          if (list.length) choose(list[0]);
+        })
         .catch((e: Error) => setError(e.message));
     }
   };
@@ -65,7 +71,7 @@ export function IndicatorPicker({ refs, onChange, defaults }: Props) {
 
   return (
     <div className="indicator-badges">
-      <span className="muted small">Indicators</span>
+      <span className="muted small group-label">{only === "patterns" ? "Patterns" : "Indicators"}</span>
       {refs.length === 0 && <span className="muted small">none</span>}
       {refs.map((r) => (
         <span key={r} className="badge">
@@ -73,25 +79,24 @@ export function IndicatorPicker({ refs, onChange, defaults }: Props) {
           <button aria-label={`Remove ${r}`} title="Remove" onClick={() => onChange(refs.filter((x) => x !== r))}>✕</button>
         </span>
       ))}
-      <button className="badge add" onClick={open}>+ Add indicator</button>
+      <button className="badge add" onClick={open}>+ Add {noun}</button>
       {refs.join() !== defaults.join() && (
         <button className="link small" onClick={() => onChange(defaults)}>Reset</button>
       )}
 
-      <dialog ref={dialog} className="modal" aria-labelledby="picker-title">
+      <dialog ref={dialog} className="modal" aria-labelledby={`picker-title-${only}`}>
         <form method="dialog" onSubmit={(e) => { e.preventDefault(); if (paramsValid) add(); }}>
-          <h3 id="picker-title">Add an indicator</h3>
+          <h3 id={`picker-title-${only}`}>Add {only === "patterns" ? "a pattern" : "an indicator"}</h3>
           {error && <p className="banner" role="alert">{error}</p>}
           {!catalogue && !error && <p className="muted small">Loading…</p>}
           {catalogue && (
             <div className="picker">
-              <ul className="picker-list" role="listbox" aria-label="Indicators">
+              <ul className="picker-list" role="listbox" aria-label={only === "patterns" ? "Patterns" : "Indicators"}>
                 {catalogue.map((i) => (
                   <li key={i.name}>
                     <button type="button" role="option" aria-selected={i.name === name}
                             className={i.name === name ? "active" : undefined} onClick={() => choose(i)}>
-                      {i.name}
-                      {i.pattern && <span className="muted small"> · pattern</span>}
+                      {i.name.replace(/([a-z])([A-Z])/g, "$1 $2")}
                     </button>
                   </li>
                 ))}

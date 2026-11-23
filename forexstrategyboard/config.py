@@ -31,6 +31,9 @@ class Settings:
     csv_folder: Path = Path("sample_data")
     oanda_environment: str = "practice"
     oanda_token: str = ""
+    account_balance: float = 10_000.0     # [risk]: used to size positions, never sent anywhere
+    account_currency: str = "GBP"
+    risk_percent: float = 1.0             # % of the balance risked per trade
     source: Path | None = None  # which file these settings were loaded from
 
     def __post_init__(self) -> None:
@@ -42,6 +45,10 @@ class Settings:
             raise ValueError("history_days must be positive")
         if self.oanda_environment not in ("practice", "live"):
             raise ValueError("oanda.environment must be 'practice' or 'live'")
+        if self.account_balance <= 0 or not 0 < self.risk_percent <= 100:
+            raise ValueError("[risk] account_balance must be positive and risk_percent between 0 and 100")
+        if self.account_currency not in ("USD", "EUR", "GBP", "JPY", "AUD", "CAD", "CHF", "NZD"):
+            raise ValueError("[risk] account_currency must be one of the 8 major currencies")
         if self.provider == "oanda" and not self.oanda_token:
             raise ValueError(
                 "provider is 'oanda' but no token is set. Add it to settings.toml under [oanda] token = ..."
@@ -76,6 +83,7 @@ def load_settings(path: Path | str | None = None) -> Settings:
         raw = tomllib.load(f)
 
     data, csv, oanda = raw.get("data", {}), raw.get("csv", {}), raw.get("oanda", {})
+    risk = raw.get("risk", {})
     defaults = Settings()
     return Settings(
         provider=data.get("provider", defaults.provider),
@@ -85,5 +93,8 @@ def load_settings(path: Path | str | None = None) -> Settings:
         csv_folder=Path(csv.get("folder", defaults.csv_folder)),
         oanda_environment=oanda.get("environment", defaults.oanda_environment),
         oanda_token=oanda.get("token", ""),
+        account_balance=float(risk.get("account_balance", defaults.account_balance)),
+        account_currency=str(risk.get("account_currency", defaults.account_currency)).upper(),
+        risk_percent=float(risk.get("risk_percent", defaults.risk_percent)),
         source=path,
     )

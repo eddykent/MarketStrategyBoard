@@ -78,6 +78,15 @@ export interface Component {
   passed?: boolean;
 }
 
+/** Where the stop and target go (from the strategy's exits) and how big to trade (from [risk] settings). */
+export interface TradePlan {
+  entry: number; stop: number; target: number;
+  stop_pips: number; target_pips: number; reward_risk: number | null;
+  account_currency: string; risk_percent: number; balance: number;
+  risk_money: number; pip_value_per_lot: number | null; lots: number | null; reward_money: number | null;
+  warning: string | null;
+}
+
 export interface Signal {
   strategy: string;
   time: string;
@@ -96,6 +105,7 @@ export interface Signal {
   gap_htf: number | null;
   score: number | null;
   components: Component[];
+  plan?: TradePlan | null;
 }
 
 export interface Signals {
@@ -116,6 +126,7 @@ export interface ChartSeries {
   ref: string;                   // e.g. "EMA(50)", "Bollinger(20,2).lower"
   panel: string;
   kind: "oscillator" | "price" | "paired" | "neutral";
+  emphasis?: boolean;            // used by a condition / chosen by the user (drawn bold); false = context
   values: (number | null)[];
 }
 
@@ -135,13 +146,15 @@ export interface ChartFilter {
   passed: (boolean | null)[];
 }
 
-/** A confirmed chart pattern, with its quality metrics (sizes in ATR). */
+/** A confirmed chart pattern in the shared drawing format (every family uses it). Sizes in ATR. */
 export interface ChartPattern {
-  name: string;               // "Double top", "Double bottom"
+  name: string;                         // "Head and shoulders", "Bullish Gartley", "Rising wedge breakout down"
   side: 1 | -1;
-  first: string; middle: string; second: string; fired: string;
-  first_price: number; second_price: number; neckline: number; target: number;
-  height_atr: number; mismatch_atr: number; width: number; balance: number; break_atr: number;
+  fired: string;
+  points: [string, number][];           // the swing points, in order
+  lines: [[string, number], [string, number]][];   // necklines / trend lines
+  target: number | null;
+  metrics: Record<string, number | string>;
 }
 
 export interface Chart {
@@ -154,6 +167,7 @@ export interface Chart {
   signals: ChartMarker[];
   filters: ChartFilter[];
   patterns: ChartPattern[];
+  zones?: ChartFilter[];                // filter regions asked for with `zones`
 }
 
 /** One entry of the engine's indicator registry (GET /api/indicators). */
@@ -184,7 +198,7 @@ export const api = {
     request<Signals>(`/api/signals?method=${method}&bars=${bars}`),
   chart: (pair: string, tf: string, opts: { bars?: number; end?: string; conditions?: string[];
                                             side?: "BUY" | "SELL"; strategy?: string; method?: string;
-                                            refs?: string[] } = {}) => {
+                                            refs?: string[]; zones?: string[]; focus?: string } = {}) => {
     const q = new URLSearchParams({ tf, bars: String(opts.bars ?? 300) });
     if (opts.end) q.set("end", opts.end);
     if (opts.side) q.set("side", opts.side);
@@ -192,6 +206,8 @@ export const api = {
     if (opts.method) q.set("method", opts.method);
     for (const c of opts.conditions ?? []) q.append("conditions", c);
     for (const r of opts.refs ?? []) q.append("refs", r);
+    for (const z of opts.zones ?? []) q.append("zones", z);
+    if (opts.focus) q.set("focus", opts.focus);
     return request<Chart>(`/api/chart/${pair}?${q}`);
   },
   indicators: () => request<{ indicators: IndicatorInfo[] }>("/api/indicators"),

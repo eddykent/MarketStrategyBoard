@@ -27,7 +27,7 @@ import pandas as pd
 
 from forexstrategyboard.engine.conditions import Condition
 from forexstrategyboard.engine.indicators import atr
-from forexstrategyboard.engine.registry import Evaluator
+from forexstrategyboard.engine.registry import Evaluator, Ref
 from forexstrategyboard.engine.resample import bar_close
 from forexstrategyboard.engine.signals import EVENT_COLUMNS, gap_asof
 from forexstrategyboard.markets import TIMEFRAMES
@@ -132,11 +132,13 @@ class Strategy:
     description: str = ""
     timeframes: tuple[str, ...] | None = None    # None = run on every timeframe
     atr_n: int = 14                              # ATR attached to every signal, as a guide to stop size
+    exits: dict = field(default_factory=lambda: dict(DEFAULT_EXITS))
     extra: dict = field(default_factory=dict, compare=False)
 
     def __post_init__(self):
         if not self.triggers:
             raise ValueError(f"Strategy {self.id!r} has no triggers, so it could never create a signal")
+        _check_exits(self.exits)
 
     # --- files -------------------------------------------------------------------------
 
@@ -145,13 +147,15 @@ class Strategy:
         tfs = d.get("timeframes")
         return cls(d["id"], d.get("name", d["id"]), tuple(Trigger.from_dict(t) for t in d["triggers"]),
                    tuple(Filter.from_dict(f) for f in d.get("filters", [])), d.get("description", ""),
-                   tuple(tfs) if tfs else None)
+                   tuple(tfs) if tfs else None, exits={**DEFAULT_EXITS, **d.get("exits", {})})
 
     def to_dict(self) -> dict:
         d = {"id": self.id, "name": self.name, "description": self.description,
              "triggers": [t.to_dict() for t in self.triggers], "filters": [f.to_dict() for f in self.filters]}
         if self.timeframes:
             d["timeframes"] = list(self.timeframes)
+        if self.exits != DEFAULT_EXITS:
+            d["exits"] = self.exits
         return d
 
     @classmethod
@@ -217,6 +221,62 @@ class Strategy:
         out.index.name = "time"
         out["direction"] = out["direction"].astype(int)
         return out
+
+
+# --- exits: where the stop and target go -----------------------------------------------------------
+
+# Each of "stop" and "target" is one of:
+#   {"atr": 1.5}                          1.5 ATR from the entry
+#   {"pips": 20}                          20 pips from the entry
+#   {"indicator": "Bollinger(20,2).lower"} at that series' value on the signal candle (mirrored for sells)
+#   {"rr": 2}                             target only: 2x the stop distance (reward:risk 2)
+DEFAULT_EXITS = {"stop": {"atr": 1.0}, "target": {"atr": 1.0}}
+EXIT_KINDS = {"atr", "pips", "indicator", "rr"}
+
+
+def _check_exits(exits: dict) -> None:
+    for leg in ("stop", "target"):
+        spec = exits.get(leg)
+        if not isinstance(spec, dict) or len(spec) != 1 or next(iter(spec)) not in EXIT_KINDS:
+            raise ValueError(f"exits.{leg} must be one of {{'atr': n}}, {{'pips': n}}, {{'indicator': ref}}"
+                             f"{', {rr: n}' if leg == 'target' else ''}; got {spec!r}")
+        kind, value = next(iter(spec.items()))
+        if kind == "rr" and leg == "stop":
+            raise ValueError("exits.stop can't be a reward:risk multiple (it IS the risk)")
+        if kind == "indicator":
+            Ref.parse(value)
+        elif not isinstance(value, (int, float)) or value <= 0:
+            raise ValueError(f"exits.{leg}.{kind} must be a positive number")
+
+
+def exit_levels(strategy: Strategy, signals: pd.DataFrame, candles: pd.DataFrame, pair: str) -> pd.DataFrame:
+    """Add `stop` and `target` prices to one pair's signals (one timeframe), from the strategy's exits."""
+    from forexstrategyboard.engine.signals import pip_size
+
+    if signals.empty:
+        return signals.assign(stop=pd.Series(dtype=float), target=pd.Series(dtype=float))
+    entry = signals["close"].to_numpy(float)
+    side = signals["direction"].to_numpy(float)
+    ev = Evaluator(candles)
+
+    def level(spec, stop_dist=None):
+        kind, value = next(iter(spec.items()))
+        if kind == "atr":
+            return value * signals["atr"].to_numpy(float)
+        if kind == "pips":
+            return np.full(len(entry), value * pip_size(pair))
+        if kind == "rr":
+            return value * stop_dist
+        ref = Ref.parse(value)                   # an indicator level: the buy version, mirrored for sells
+        buy = ev(ref).reindex(signals.index).to_numpy(float)
+        sell = ev(ref.mirrored()).reindex(signals.index).to_numpy(float)
+        # Signed: the stop lands exactly ON the indicator's level. If that's on the wrong side of the entry
+        # (e.g. price already below the lower band), the trade plan says so rather than hiding it.
+        return side * (entry - np.where(side > 0, buy, sell))
+
+    stop_dist = level(strategy.exits["stop"])
+    target_dist = level(strategy.exits["target"], stop_dist)
+    return signals.assign(stop=entry - side * stop_dist, target=entry + side * target_dist)
 
 
 # --- helpers ----------------------------------------------------------------------------------

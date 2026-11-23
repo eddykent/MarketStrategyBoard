@@ -19,7 +19,7 @@ from forexstrategyboard.engine.conditions import Condition
 from forexstrategyboard.engine.registry import Evaluator, Ref
 from forexstrategyboard.engine.resample import bar_close, complete_bars, resample
 from forexstrategyboard.engine.signals import gap_asof, strength_gap
-from forexstrategyboard.engine.strategy import Strategy, condition_asof
+from forexstrategyboard.engine.strategy import Filter, Strategy, condition_asof
 from forexstrategyboard.markets import TIMEFRAMES, timeframes_from
 
 PRICE_PANEL = "price"
@@ -37,13 +37,18 @@ def chart_data(base_candles: pd.DataFrame, pair: str, tf: str, base: str = "15m"
                end: pd.Timestamp | None = None, conditions: list[str] | tuple = (),
                strategies: list[Strategy] | tuple = (), side: int | None = None,
                filter_strategy: Strategy | None = None, strength: dict[str, pd.DataFrame] | None = None,
-               method: str = "rsi", refs: list[str] | tuple = ()) -> dict:
+               method: str = "rsi", refs: list[str] | tuple = (), zones: list[str] | tuple = (),
+               focus: pd.Timestamp | None = None) -> dict:
     """Everything the dashboard needs to draw one chart.
 
     end: the last candle to show (open time); None = the latest. The window is the `bars`
          completed candles up to it. Indicators are computed on the full history first, so
          the first candles on screen already have proper values.
     refs: extra series to draw by reference, e.g. "EMA(50)", "RSI(14)" (no levels).
+    focus: a signal's candle (open time). Patterns that come from `conditions` are then limited to the
+         one that fired on that candle, so a signal's chart shows only its own pattern.
+    zones: filter regions to shade, as "condition" or "condition @ timeframe" (e.g. "close above EMA(200) @ D");
+         the timeframe can also be same/next/next2. Evaluated as written (not mirrored).
     side, filter_strategy, strength: when given, `filters` says for every candle on screen
          whether each filter would have passed for that side (+1 buy, -1 sell): currency
          strength on this timeframe and the next one up, then the strategy's own filters.
@@ -57,7 +62,7 @@ def chart_data(base_candles: pd.DataFrame, pair: str, tf: str, base: str = "15m"
     df = all_bars[tf]
     if df.empty:
         return {"pair": pair, "timeframe": tf, "candles": _columns(df), "panels": [], "series": [], "signals": [],
-                "filters": [], "patterns": []}
+                "filters": [], "patterns": [], "zones": []}
 
     stop = df.index.searchsorted(end, side="right") if end is not None else len(df)
     window = df.iloc[max(0, stop - bars):stop]
@@ -65,6 +70,7 @@ def chart_data(base_candles: pd.DataFrame, pair: str, tf: str, base: str = "15m"
     # The series and levels the conditions use, grouped into panels.
     parsed = [Condition.parse(c) for c in dict.fromkeys(conditions)]
     refs_by_name: dict[str, Ref] = {}
+    emphasis: set[str] = set()                  # the series a condition actually uses: drawn bold
     levels: dict[str, set[float]] = {}
     for cond in parsed:
         sides = [cond.left] + ([cond.right] if isinstance(cond.right, Ref) else [])
@@ -72,15 +78,21 @@ def chart_data(base_candles: pd.DataFrame, pair: str, tf: str, base: str = "15m"
             if r.indicator is None:
                 continue                         # open/high/low/close: the candles already show them
             r = Ref(r.name, r.params, r.output)  # draw the series itself; [1] shifts are the same line
-            refs_by_name.setdefault(str(r), r)
+            emphasis.add(str(r))
+            for out in r.indicator.outputs:      # every line of the indicator, for context
+                other = Ref(r.name, r.params, out)
+                refs_by_name.setdefault(str(other), other)
         if isinstance(cond.right, (int, float)):
             levels.setdefault(panel_of(cond.left), set()).add(float(cond.right))
 
+    chosen = set()                               # asked for directly (pair chart), not by a condition
     for text in refs:
         r = Ref.parse(text)
         if r.indicator is not None:
             r = Ref(r.name, r.params, r.output)
             refs_by_name.setdefault(str(r), r)
+            emphasis.add(str(r))
+            chosen.add(str(r))                 # chosen by the user: drawn normally, not faded
 
     # Patterns are drawn as shapes over the candles, not as a series in a panel.
     drawings = []
@@ -89,7 +101,9 @@ def chart_data(base_candles: pd.DataFrame, pair: str, tf: str, base: str = "15m"
         if spec.draw is not None:
             found = spec.draw(df, *refs_by_name[text].params)
             lo, hi = window.index[0], window.index[-1]
-            drawings += [d for d in found if lo <= pd.Timestamp(d["first"]) and pd.Timestamp(d["fired"]) <= hi]
+            if focus is not None and text not in chosen:
+                found = [d for d in found if pd.Timestamp(d["fired"]) == focus]   # only the signal's own pattern
+            drawings += [d for d in found if lo <= pd.Timestamp(d["points"][0][0]) and pd.Timestamp(d["fired"]) <= hi]
             del refs_by_name[text]
     drawings = list({(d["name"], d["fired"]): d for d in drawings}.values())   # .top and .bottom: one each
 
@@ -97,7 +111,7 @@ def chart_data(base_candles: pd.DataFrame, pair: str, tf: str, base: str = "15m"
     series = []
     for text, ref in refs_by_name.items():
         values = ev(ref).reindex(window.index)
-        series.append({"ref": text, "panel": panel_of(ref), "kind": ref.kind,
+        series.append({"ref": text, "panel": panel_of(ref), "kind": ref.kind, "emphasis": text in emphasis,
                        "values": [_num(v) for v in values]})
 
     panels = [PRICE_PANEL] + sorted({s["panel"] for s in series} - {PRICE_PANEL})
@@ -122,9 +136,32 @@ def chart_data(base_candles: pd.DataFrame, pair: str, tf: str, base: str = "15m"
     filters = filter_rows(all_bars, tf, tfs, window.index, pair, side, filter_strategy, strength, method) \
         if side in (1, -1) else []
 
+    zone_filters = [_zone(z) for z in dict.fromkeys(zones)]
+    zone_list = _check(all_bars, tf, tfs, window.index, bar_close(window.index, tf), zone_filters, 1) if zone_filters else []
+
     return {"pair": pair, "timeframe": tf, "step_minutes": TIMEFRAMES[tf],
             "candles": _columns(window), "panels": panel_info, "series": series, "signals": signals,
-            "filters": filters, "patterns": drawings}
+            "filters": filters, "patterns": drawings, "zones": zone_list}
+
+
+def _zone(text: str) -> Filter:
+    cond, _, timeframe = text.partition("@")
+    return Filter(Condition.parse(cond.strip()), timeframe.strip() or "same", mirror=False)
+
+
+def _check(all_bars, tf, tfs, index, at, filters, side) -> list[dict]:
+    """For each filter: did it hold on each candle in `index` (for `side`)? Other timeframes as-of."""
+    rows = []
+    for flt in filters:
+        cond, ftf = flt.for_side(side), flt.resolve(tf, tfs)
+        if ftf is None or all_bars.get(ftf) is None or all_bars[ftf].empty:
+            passed = [False] * len(index)
+        elif ftf == tf:
+            passed = cond.evaluate(Evaluator(all_bars[tf])).reindex(index, fill_value=False).tolist()
+        else:
+            passed = condition_asof(cond, Evaluator(all_bars[ftf]), all_bars[ftf].index, ftf, at)[0].tolist()
+        rows.append({"label": cond.describe(), "timeframe": ftf or flt.timeframe, "passed": passed})
+    return rows
 
 
 def filter_rows(all_bars: dict[str, pd.DataFrame], tf: str, tfs: list[str], index: pd.DatetimeIndex, pair: str,
@@ -148,16 +185,7 @@ def filter_rows(all_bars: dict[str, pd.DataFrame], tf: str, tfs: list[str], inde
                 gap_asof(gap, bar_close(hist.index, check_tf), at)
             rows.append({"label": f"Currency strength agrees ({method.upper()})", "timeframe": check_tf,
                          "passed": [None if np.isnan(v) or v == 0 else bool(np.sign(v) == side) for v in values]})
-    for flt in strategy.filters if strategy else ():
-        cond, ftf = flt.for_side(side), flt.resolve(tf, tfs)
-        if ftf is None or all_bars.get(ftf) is None or all_bars[ftf].empty:
-            passed = [False] * len(index)
-        elif ftf == tf:
-            passed = cond.evaluate(Evaluator(all_bars[tf])).reindex(index, fill_value=False).tolist()
-        else:
-            passed = condition_asof(cond, Evaluator(all_bars[ftf]), all_bars[ftf].index, ftf, at)[0].tolist()
-        rows.append({"label": cond.describe(), "timeframe": ftf or flt.timeframe, "passed": passed})
-    return rows
+    return rows + _check(all_bars, tf, tfs, index, at, strategy.filters if strategy else (), side)
 
 
 def _columns(df: pd.DataFrame) -> dict:

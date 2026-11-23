@@ -1,7 +1,7 @@
 {
   "id": "patterns",
   "name": "Patterns",
-  "description": "Chart patterns, confirmed by a close through the neckline. Starts with double bottoms (and, mirrored, double tops); more shapes to follow. No filters: currency strength judges every signal afterwards.",
+  "description": "Every chart pattern ForexStrategyBoard knows: double and triple tops/bottoms, head and shoulders (confirmed by a neckline break), harmonics (at D) and trend patterns (on the breakout). Each is written once for buys and mirrored for sells. No filters: currency strength judges every signal afterwards.",
   "triggers": [
     {
       "name": "Double bottom",
@@ -11,6 +11,159 @@
       "detail": "Double bottom confirmed: closed above the neckline",
       "mirror_name": "Double top",
       "mirror_detail": "Double top confirmed: closed below the neckline"
+    },
+    {
+      "name": "Triple bottom",
+      "when": "TripleExtreme(5,0.5,1.5).bull crosses_above 0.5",
+      "side": "buy",
+      "style": "reversal",
+      "detail": "Triple bottom confirmed: closed above the neckline",
+      "mirror_name": "Triple top",
+      "mirror_detail": "Triple top confirmed: closed below the neckline"
+    },
+    {
+      "name": "Inverse head and shoulders",
+      "when": "HeadShoulders(5,0.5,1.5).bull crosses_above 0.5",
+      "side": "buy",
+      "style": "reversal",
+      "detail": "Inverse head and shoulders confirmed: closed above the neckline",
+      "mirror_name": "Head and shoulders",
+      "mirror_detail": "Head and shoulders confirmed: closed below the neckline"
+    },
+    {
+      "name": "Bullish Gartley",
+      "when": "Gartley(3).bull crosses_above 0.5",
+      "side": "buy",
+      "style": "reversal",
+      "detail": "Bullish Gartley completed at D (a potential turning point)",
+      "mirror_name": "Bearish Gartley",
+      "mirror_detail": "Bearish Gartley completed at D (a potential turning point)"
+    },
+    {
+      "name": "Bullish Bat",
+      "when": "Bat(3).bull crosses_above 0.5",
+      "side": "buy",
+      "style": "reversal",
+      "detail": "Bullish Bat completed at D (a potential turning point)",
+      "mirror_name": "Bearish Bat",
+      "mirror_detail": "Bearish Bat completed at D (a potential turning point)"
+    },
+    {
+      "name": "Bullish Butterfly",
+      "when": "Butterfly(3).bull crosses_above 0.5",
+      "side": "buy",
+      "style": "reversal",
+      "detail": "Bullish Butterfly completed at D (a potential turning point)",
+      "mirror_name": "Bearish Butterfly",
+      "mirror_detail": "Bearish Butterfly completed at D (a potential turning point)"
+    },
+    {
+      "name": "Bullish Crab",
+      "when": "Crab(3).bull crosses_above 0.5",
+      "side": "buy",
+      "style": "reversal",
+      "detail": "Bullish Crab completed at D (a potential turning point)",
+      "mirror_name": "Bearish Crab",
+      "mirror_detail": "Bearish Crab completed at D (a potential turning point)"
+    },
+    {
+      "name": "Bullish Deep Crab",
+      "when": "DeepCrab(3).bull crosses_above 0.5",
+      "side": "buy",
+      "style": "reversal",
+      "detail": "Bullish Deep Crab completed at D (a potential turning point)",
+      "mirror_name": "Bearish Deep Crab",
+      "mirror_detail": "Bearish Deep Crab completed at D (a potential turning point)"
+    },
+    {
+      "name": "Bullish Cypher",
+      "when": "Cypher(3).bull crosses_above 0.5",
+      "side": "buy",
+      "style": "reversal",
+      "detail": "Bullish Cypher completed at D (a potential turning point)",
+      "mirror_name": "Bearish Cypher",
+      "mirror_detail": "Bearish Cypher completed at D (a potential turning point)"
+    },
+    {
+      "name": "Ascending triangle breakout up",
+      "when": "AscendingTriangle(5).bull crosses_above 0.5",
+      "side": "buy",
+      "style": "momentum",
+      "detail": "Closed above the upper line of a ascending triangle",
+      "mirror_name": "Ascending triangle breakout down",
+      "mirror_detail": "Closed below the lower line of a ascending triangle"
+    },
+    {
+      "name": "Descending triangle breakout up",
+      "when": "DescendingTriangle(5).bull crosses_above 0.5",
+      "side": "buy",
+      "style": "momentum",
+      "detail": "Closed above the upper line of a descending triangle",
+      "mirror_name": "Descending triangle breakout down",
+      "mirror_detail": "Closed below the lower line of a descending triangle"
+    },
+    {
+      "name": "Symmetrical triangle breakout up",
+      "when": "SymmetricalTriangle(5).bull crosses_above 0.5",
+      "side": "buy",
+      "style": "momentum",
+      "detail": "Closed above the upper line of a symmetrical triangle",
+      "mirror_name": "Symmetrical triangle breakout down",
+      "mirror_detail": "Closed below the lower line of a symmetrical triangle"
+    },
+    {
+      "name": "Rising wedge breakout up",
+      "when": "RisingWedge(5).bull crosses_above 0.5",
+      "side": "buy",
+      "style": "momentum",
+      "detail": "Closed above the upper line of a rising wedge",
+      "mirror_name": "Rising wedge breakout down",
+      "mirror_detail": "Closed below the lower line of a rising wedge"
+    },
+    {
+      "name": "Falling wedge breakout up",
+      "when": "FallingWedge(5).bull crosses_above 0.5",
+      "side": "buy",
+      "style": "momentum",
+      "detail": "Closed above the upper line of a falling wedge",
+      "mirror_name": "Falling wedge breakout down",
+      "mirror_detail": "Closed below the lower line of a falling wedge"
+    },
+    {
+      "name": "Rising channel breakout up",
+      "when": "RisingChannel(5).bull crosses_above 0.5",
+      "side": "buy",
+      "style": "momentum",
+      "detail": "Closed above the upper line of a rising channel",
+      "mirror_name": "Rising channel breakout down",
+      "mirror_detail": "Closed below the lower line of a rising channel"
+    },
+    {
+      "name": "Falling channel breakout up",
+      "when": "FallingChannel(5).bull crosses_above 0.5",
+      "side": "buy",
+      "style": "momentum",
+      "detail": "Closed above the upper line of a falling channel",
+      "mirror_name": "Falling channel breakout down",
+      "mirror_detail": "Closed below the lower line of a falling channel"
+    },
+    {
+      "name": "Rectangle breakout up",
+      "when": "Rectangle(5).bull crosses_above 0.5",
+      "side": "buy",
+      "style": "momentum",
+      "detail": "Closed above the upper line of a rectangle",
+      "mirror_name": "Rectangle breakout down",
+      "mirror_detail": "Closed below the lower line of a rectangle"
+    },
+    {
+      "name": "Broadening formation breakout up",
+      "when": "BroadeningFormation(5).bull crosses_above 0.5",
+      "side": "buy",
+      "style": "momentum",
+      "detail": "Closed above the upper line of a broadening formation",
+      "mirror_name": "Broadening formation breakout down",
+      "mirror_detail": "Closed below the lower line of a broadening formation"
     }
   ],
   "filters": []

@@ -27,6 +27,7 @@ from forexstrategyboard.engine.strategy import builtin
 from forexstrategyboard.engine.resample import bar_close, resample
 from forexstrategyboard.markets import PAIRS, TIMEFRAMES, timeframes_from
 from forexstrategyboard.plugins import LoadedPlugins, discover, register_all
+from forexstrategyboard.risk import latest_prices, plan
 
 log = logging.getLogger(__name__)
 Method = Literal["rsi", "stoch"]
@@ -121,6 +122,7 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
     @app.get("/api/signals")
     def signals(method: Method = "rsi", bars: int = Query(1, ge=1, le=50), agree: bool = False):
         sig = state.signals(method, bars)
+        prices, cfg = latest_prices(state.candles), state.settings
         if agree and not sig.empty:
             sig = sig[sig["verdict"].isin(["trend agrees", "pullback in trend"])]
         rows = []
@@ -135,6 +137,9 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
                 "close": _num(s.close), "atr_pips": _num(s.atr_pips, 1),
                 "gap": _num(s.gap, 1), "gap_htf": _num(s.gap_htf, 1), "score": _num(s.score, 1),
                 "components": s.components,
+                "plan": plan(s.pair, int(s.direction), float(s.close), float(s.stop), float(s.target), prices,
+                             cfg.account_balance, cfg.risk_percent, cfg.account_currency)
+                if pd.notna(s.stop) and pd.notna(s.target) and pd.notna(s.close) else None,
             })
         return {"method": method, "bars": bars, "as_of": _iso(state.data_until), "count": len(rows),
                 "signals": rows}
@@ -158,7 +163,8 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
     @app.get("/api/chart/{pair}")
     def chart(pair: str, tf: str = "1h", bars: int = Query(300, ge=10, le=3000), end: str | None = None,
               conditions: list[str] = Query([]), side: Literal["BUY", "SELL"] | None = None,
-              strategy: str = "core", method: Method = "rsi", refs: list[str] = Query([])):
+              strategy: str = "core", method: Method = "rsi", refs: list[str] = Query([]),
+              zones: list[str] = Query([]), focus: str | None = None):
         """Candles + the series a signal's conditions use + signal markers. See forexstrategyboard/chart.py."""
         pair = pair.upper()
         if pair not in PAIRS:
@@ -174,7 +180,7 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
             return chart_data(base, pair, tf, state.settings.base_timeframe, bars, utc(end) if end else None,
                               conditions, [strat], side={"BUY": 1, "SELL": -1}.get(side or ""),
                               filter_strategy=strat, strength=state.strength_history(method), method=method,
-                              refs=refs)
+                              refs=refs, zones=zones, focus=utc(focus) if focus else None)
         except ValueError as e:
             raise HTTPException(422, str(e))
 

@@ -24,3 +24,11 @@ folder = "sample_data"
 environment = "practice"
 # Your personal API token from OANDA > Manage API Access.
 token = ""
+
+[risk]
+# Used only on this computer, to size positions for each signal (never sent anywhere).
+account_balance = 10000
+# One of USD, EUR, GBP, JPY, AUD, CAD, CHF, NZD.
+account_currency = "GBP"
+# How much of the balance to risk on one trade, in percent.
+risk_percent = 1.0

@@ -3,9 +3,10 @@ import { api, type Chart } from "../api";
 import { usePlot } from "../chartFigure";
 import { useStored } from "../useStored";
 import { IndicatorPicker } from "./IndicatorPicker";
+import { ZonePicker } from "./ZonePicker";
 
-const DEFAULT_INDICATORS = ["EMA(50)", "Bollinger(20,2).upper", "Bollinger(20,2).lower", "RSI(14)",
-                            "DoubleExtreme(5,0.5,1.5).top"];
+const DEFAULT_INDICATORS = ["EMA(50)", "Bollinger(20,2).upper", "Bollinger(20,2).lower", "RSI(14)"];
+const DEFAULT_PATTERNS = ["DoubleExtreme(5,0.5,1.5).top", "HeadShoulders(5,0.5,1.5).bull"];
 
 interface Props {
   pairs: string[];
@@ -17,7 +18,9 @@ interface Props {
 export function PairChart({ pairs, timeframes, version }: Props) {
   const [pair, setPair] = useStored("forexstrategyboard.chart.pair", "EURUSD");
   const [tf, setTf] = useStored("forexstrategyboard.chart.tf", "1h");
-  const [indicators, setIndicators] = useStored<string[]>("forexstrategyboard.chart.indicators.v3", DEFAULT_INDICATORS);
+  const [indicators, setIndicators] = useStored<string[]>("forexstrategyboard.chart.indicators.v4", DEFAULT_INDICATORS);
+  const [patterns, setPatterns] = useStored<string[]>("forexstrategyboard.chart.patterns", DEFAULT_PATTERNS);
+  const [zones, setZones] = useStored<string[]>("forexstrategyboard.chart.zones", []);
   const [chart, setChart] = useState<Chart | null>(null);
   const [error, setError] = useState<string | null>(null);
   const el = useRef<HTMLDivElement>(null);
@@ -26,11 +29,11 @@ export function PairChart({ pairs, timeframes, version }: Props) {
     if (!version) return;
     let alive = true;
     setError(null);
-    api.chart(pair, tf, { bars: 300, refs: indicators })
+    api.chart(pair, tf, { bars: 300, refs: [...indicators, ...patterns], zones })
       .then((c) => alive && setChart(c))
       .catch((e: Error) => alive && setError(e.message));
     return () => { alive = false; };
-  }, [pair, tf, indicators, version]);
+  }, [pair, tf, indicators, patterns, zones, version]);
 
   usePlot(el, chart);
 
@@ -54,10 +57,12 @@ export function PairChart({ pairs, timeframes, version }: Props) {
           </div>
         </div>
       </div>
-      <IndicatorPicker refs={indicators} onChange={setIndicators} defaults={DEFAULT_INDICATORS} />
+      <IndicatorPicker only="indicators" refs={indicators} onChange={setIndicators} defaults={DEFAULT_INDICATORS} />
+      <IndicatorPicker only="patterns" refs={patterns} onChange={setPatterns} defaults={DEFAULT_PATTERNS} />
+      <ZonePicker zones={zones} onChange={setZones} timeframes={timeframes} />
       <p className="muted small">
-        Price-type indicators are drawn over the candles, the rest in their own panels; patterns as shapes (hover one
-        for its quality). Triangles: signals from <strong>core</strong>. Drag to pan, scroll to zoom, double-click to
+        Price-type indicators are drawn over the candles, the rest in their own panels; patterns as labelled shapes
+        (hover one for its quality); filter regions shaded teal where they hold. Triangles: signals from <strong>core</strong>. Drag to pan, scroll to zoom, double-click to
         reset.
       </p>
       {error && <p className="banner" role="alert">{error}</p>}
