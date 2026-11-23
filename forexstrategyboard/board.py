@@ -101,54 +101,52 @@ def scan(base_candles: dict[str, pd.DataFrame], base: str = "15m", method: Metho
     if not found:
         return pd.DataFrame(columns=SIGNAL_COLUMNS)
     out = pd.concat(found)
-    out["score"], out["verdict"] = judge(out)
     out["components"] = _with_filters(out, method)
+    out["score"], out["verdict"] = judge(out["components"])
     return out[SIGNAL_COLUMNS].sort_values("score", ascending=False)
 
 
 def _with_filters(ev: pd.DataFrame, method: str) -> list[list[dict]]:
-    """Each signal's indicator inputs plus the currency-strength checks made on it.
+    """Each signal's components plus the currency-strength checks made on it, as filters.
 
-    `passed` = strength points the signal's way on that timeframe (the agree/agree_htf flags).
+    `passed` = strength points the signal's way on that timeframe. For a REVERSAL signal the check on
+    its own timeframe is shown but not counted (`counts: False`): reversals fire after a move against
+    them, so their own timeframe's strength is against them by design. The higher timeframe decides.
     """
     out = []
-    for comps, tf, gap, higher, htf, agree, agree_htf in zip(
-            ev["components"], ev["timeframe"], ev["gap"], ev["htf"], ev["gap_htf"], ev["agree"], ev["agree_htf"]):
+    for comps, tf, gap, higher, htf, agree, agree_htf, style in zip(
+            ev["components"], ev["timeframe"], ev["gap"], ev["htf"], ev["gap_htf"], ev["agree"], ev["agree_htf"],
+            ev["style"]):
         comps = list(comps)
-        checks = [(tf, gap, agree)]
+        checks = [(tf, gap, agree, style != "reversal")]
         if higher is not None and not pd.isna(htf):
-            checks.append((higher, htf, agree_htf))
-        for check_tf, value, passed in checks:
-            comps.append({"kind": "filter", "name": "currency strength", "method": method, "timeframe": check_tf,
-                          "value": None if pd.isna(value) else round(float(value), 2), "passed": bool(passed)})
+            checks.append((higher, htf, agree_htf, True))
+        for check_tf, value, passed, counts in checks:
+            c = {"kind": "filter", "name": "currency strength", "method": method, "timeframe": check_tf,
+                 "value": None if pd.isna(value) else round(float(value), 2), "passed": bool(passed)}
+            if not counts:
+                c["counts"] = False
+                c["note"] = "a reversal fights its own timeframe's strength by design: shown, not counted"
+            comps.append(c)
         out.append(comps)
     return out
 
 
-def judge(ev: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
-    """Score and label each signal by how currency strength backs it.
+VERDICTS = ("filters agree", "mixed", "filters against", "no filters")
 
-    Momentum signals want strength on BOTH timeframes in their direction.
-    Reversal signals (oversold/overbought, band breaks) only fire after a move AGAINST
-    them, so their own-timeframe strength is against them by construction. They're
-    judged on the higher timeframe: agreeing there = a pullback within a trend;
-    disagreeing = trading against the trend.
+
+def judge(components) -> tuple[pd.Series, pd.Series]:
+    """Score and label each signal by its filters: the strategy's own filters and the currency-strength
+    checks alike (nothing forex-specific). Score = % of counted filters that passed (0-100).
+
+    filters agree: all passed · mixed: at least half · filters against: fewer than half · no filters.
     """
-    d = ev["direction"]
-    gap, htf = ev["gap"].fillna(0), ev["gap_htf"].fillna(0)
-    momentum = ev["style"] == "momentum"
-    no_htf = ev["gap_htf"].isna()
-
-    score = np.where(momentum, d * (gap + htf), 2 * d * htf)
-    verdict = np.select(
-        [momentum & ev["agree"] & ev["agree_htf"],
-         momentum & no_htf & ev["agree"],
-         momentum & (ev["agree"] | ev["agree_htf"]),
-         momentum,
-         no_htf,
-         ev["agree_htf"]],
-        ["trend agrees", "trend agrees", "mixed", "against trend",
-         "no higher tf", "pullback in trend"],
-        default="counter-trend",
-    )
-    return pd.Series(score, index=ev.index), pd.Series(verdict, index=ev.index)
+    scores, verdicts = [], []
+    for comps in components:
+        counted = [c for c in comps if c.get("kind") == "filter" and c.get("counts", True)]
+        n, p = len(counted), sum(bool(c.get("passed")) for c in counted)
+        scores.append(100.0 * p / n if n else 0.0)
+        verdicts.append("no filters" if n == 0 else "filters agree" if p == n else
+                        "mixed" if 2 * p >= n else "filters against")
+    index = components.index if isinstance(components, pd.Series) else None
+    return pd.Series(scores, index=index), pd.Series(verdicts, index=index)

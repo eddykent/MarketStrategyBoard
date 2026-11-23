@@ -63,7 +63,7 @@ def test_signals(client):
     scores = [s["score"] for s in body["signals"]]
     assert scores == sorted(scores, reverse=True)
     agreed = client.get("/api/signals?bars=5&agree=true").json()["signals"]
-    assert all(s["verdict"] in ("trend agrees", "pullback in trend") for s in agreed)
+    assert agreed and all(s["verdict"] == "filters agree" for s in agreed)
 
 
 def test_signals_json_has_no_nan(client):

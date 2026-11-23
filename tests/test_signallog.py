@@ -23,7 +23,7 @@ def sig(pair="EURUSD", tf="15m", time="2026-11-23 08:45", name="RSI oversold", d
     return pd.DataFrame({
         "pair": [pair], "timeframe": [tf], "signal": [name], "direction": [direction], "style": ["reversal"],
         "detail": ["RSI(14) fell below 30 to 28.1"], "close": [1.0850], "atr": [0.0012],
-        "verdict": ["pullback in trend"], "score": [12.5],
+        "verdict": ["filters agree"], "score": [12.5],
         "components": [[{"kind": "indicator", "name": "RSI", "params": {"n": 14}, "value": 28.1,
                          "rule": "crossed below 30"},
                         {"kind": "filter", "name": "currency strength", "timeframe": "1h", "value": 8.0,

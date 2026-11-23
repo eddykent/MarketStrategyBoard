@@ -12,7 +12,7 @@ export const DEFAULT_SORT: Sort = { key: "time", desc: true };   // newest first
 
 const TF_ORDER: Record<string, number> = { "5m": 0, "10m": 1, "15m": 2, "1h": 3, "4h": 4, D: 5, W: 6 };
 const VERDICT_ORDER: Record<Verdict, number> = {
-  "trend agrees": 5, "pullback in trend": 4, mixed: 3, "no higher tf": 2, "against trend": 1, "counter-trend": 0,
+  "filters agree": 3, mixed: 2, "no filters": 1, "filters against": 0,
 };
 
 function sortValue(s: Signal, key: SortKey): number | string | null {
@@ -47,7 +47,7 @@ const COLUMNS: { key: SortKey; label: string; num?: boolean; title?: string; fir
   { key: "verdict", label: "Verdict", firstDesc: true },
   { key: "filters", label: "Filters", num: true, title: "How many of the signal's filters passed", firstDesc: true },
   { key: "atr_pips", label: "ATR (pips)", num: true, firstDesc: true },
-  { key: "score", label: "Score", num: true, title: "How strongly currency strength backs the signal", firstDesc: true },
+  { key: "score", label: "Score", num: true, title: "% of the signal's filters that passed", firstDesc: true },
 ];
 
 interface Props {
@@ -88,7 +88,7 @@ export function SignalList({ sort, onSort, signals: unsorted, total, bars, onBar
           </label>
           <label className="check">
             <input type="checkbox" checked={agreeOnly} onChange={(e) => onAgreeOnly(e.target.checked)} />
-            Backed by strength only
+            All filters pass only
           </label>
           {focus && (
             <button className="chip" onClick={onClearFocus} title="Clear currency filter">

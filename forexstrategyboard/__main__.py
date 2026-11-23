@@ -81,7 +81,7 @@ def cmd_signals(args, settings) -> int:
         return 1
     sig = scan(candles, settings.base_timeframe, args.method, recent_bars=args.bars)
     if args.agree:
-        sig = sig[sig["verdict"].isin(["trend agrees", "pullback in trend"])]
+        sig = sig[sig["verdict"] == "filters agree"]
     print(f"{len(sig)} signal(s) on the last {args.bars} completed candle(s) of each timeframe, "
           f"best backed by currency strength ({args.method.upper()}) first.")
     print("gap = base minus quote strength on the signal's timeframe; htf = the next timeframe up.\n")
@@ -165,7 +165,7 @@ def main(argv=None) -> int:
     p.add_argument("--bars", type=int, default=1, help="look at the last N completed candles (default 1)")
     p.add_argument("--top", type=int, default=25, help="how many to show (default 25)")
     p.add_argument("--agree", action="store_true",
-                   help="only 'trend agrees' (momentum) and 'pullback in trend' (reversal) signals")
+                   help="only signals whose filters all passed")
     p.add_argument("--method", choices=["rsi", "stoch"], default="rsi")
     p = sub.add_parser("serve", help="run the local API for the dashboard")
     p.add_argument("--port", type=int, default=8000)

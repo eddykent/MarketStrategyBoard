@@ -3,24 +3,17 @@ import type { Component, Signal, Verdict } from "./api";
 import { signed } from "./format";
 
 export const VERDICT_TONE: Record<Verdict, "good" | "neutral" | "warn"> = {
-  "trend agrees": "good",
-  "pullback in trend": "good",
+  "filters agree": "good",
   mixed: "neutral",
-  "no higher tf": "neutral",
-  "against trend": "warn",
-  "counter-trend": "warn",
+  "filters against": "warn",
+  "no filters": "neutral",
 };
 
 export const VERDICT_WHY: Record<Verdict, string> = {
-  "trend agrees":
-    "A momentum signal, and currency strength points the same way on this timeframe and the next one up.",
-  "pullback in trend":
-    "A reversal signal against the short-term move, but the higher timeframe's strength backs it: a dip within a trend.",
-  mixed: "Currency strength agrees on one timeframe but not the other.",
-  "no higher tf": "A weekly signal: there's no higher timeframe to check it against.",
-  "against trend": "A momentum signal while currency strength points the other way on both timeframes.",
-  "counter-trend":
-    "A reversal signal with the higher timeframe also against it: trying to catch a turn against the trend.",
+  "filters agree": "Every filter that counts passed.",
+  mixed: "At least half of the filters that count passed.",
+  "filters against": "Fewer than half of the filters that count passed.",
+  "no filters": "Nothing to check it against.",
 };
 
 /** A stable key for a signal (the same fields as the signal log's unique key). */
@@ -48,6 +41,6 @@ export function filterValue(c: Component): string {
 }
 
 export function passedCount(s: Signal): [number, number] {
-  const f = filtersOf(s);
+  const f = filtersOf(s).filter((c) => c.counts !== false);   // shown-only checks don't count
   return [f.filter((c) => c.passed).length, f.length];
 }

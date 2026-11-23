@@ -9,7 +9,7 @@ import { signalKey } from "./signalInfo";
 import { useStored } from "./useStored";
 
 const POLL_MS = 10_000;
-const GOOD = new Set(["trend agrees", "pullback in trend"]);
+const GOOD = new Set(["filters agree"]);
 
 export default function App() {
   const [method, setMethod] = useStored<Method>("forexstrategyboard.method", "rsi");

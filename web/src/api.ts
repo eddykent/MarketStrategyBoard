@@ -59,12 +59,10 @@ export interface Strength {
 }
 
 export type Verdict =
-  | "trend agrees"
-  | "pullback in trend"
+  | "filters agree"
   | "mixed"
-  | "no higher tf"
-  | "against trend"
-  | "counter-trend";
+  | "filters against"
+  | "no filters";
 
 /** One part of what produced a signal: its trigger, or a filter it was checked against. */
 export interface Component {
@@ -76,6 +74,8 @@ export interface Component {
   right?: number | null;
   value?: number | null;
   passed?: boolean;
+  counts?: boolean;                     // false: shown for information, not counted in the verdict
+  note?: string;
   pattern?: {                           // pattern triggers: the pattern that fired
     name: string;
     metrics: Record<string, number | string>;

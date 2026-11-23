@@ -94,19 +94,24 @@ def test_scan_returns_ranked_signals():
     assert all(("GBP" == p[:3]) == (d > 0) for p, d in zip(top["pair"], top["direction"]) if "GBP" in p)
 
 
-def test_judge_momentum_and_reversal_differently():
+def test_judge_counts_filters():
     from forexstrategyboard.board import judge
-    ev = pd.DataFrame({
-        "direction": [1, 1, 1, 1, -1],
-        "style": ["momentum", "momentum", "reversal", "reversal", "reversal"],
-        "gap":     [20.0, -20.0, -30.0, -30.0, 10.0],
-        "gap_htf": [15.0, -15.0, 25.0, -25.0, np.nan],
-    })
-    ev["agree"] = np.sign(ev["gap"]) == ev["direction"]
-    ev["agree_htf"] = np.sign(ev["gap_htf"]) == ev["direction"]
-    score, verdict = judge(ev)
-    assert list(verdict) == ["trend agrees", "against trend", "pullback in trend", "counter-trend", "no higher tf"]
-    assert score[0] == 35 and score[2] == 50 and score[3] == -50 and score[4] == 0
+    f = lambda passed, counts=True: {"kind": "filter", "passed": passed, **({} if counts else {"counts": False})}  # noqa: E731
+    comps = pd.Series([[f(True), f(True)], [f(True), f(False)], [f(False), f(False), f(True)], [],
+                       [f(False, counts=False), f(True)]])
+    score, verdict = judge(comps)
+    assert list(verdict) == ["filters agree", "mixed", "filters against", "no filters", "filters agree"]
+    assert list(score.round(1)) == [100.0, 50.0, 33.3, 0.0, 100.0]
+
+
+def test_reversal_own_timeframe_strength_is_shown_not_counted():
+    sig = scan(all_pairs(periods=4 * 24 * 20, strong="GBP"), recent_bars=None)
+    rev = sig[sig["style"] == "reversal"].iloc[0]
+    own = next(c for c in rev.components if c.get("name") == "currency strength" and c["timeframe"] == rev.timeframe)
+    assert own["counts"] is False
+    mom = sig[sig["style"] == "momentum"].iloc[0]
+    assert all(c.get("counts", True) for c in mom.components if c.get("kind") == "filter")
+
 
 
 def test_scan_recent_only_looks_at_last_completed_bar():

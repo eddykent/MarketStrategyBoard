@@ -124,7 +124,7 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
         sig = state.signals(method, bars)
         prices, cfg = latest_prices(state.candles), state.settings
         if agree and not sig.empty:
-            sig = sig[sig["verdict"].isin(["trend agrees", "pullback in trend"])]
+            sig = sig[sig["verdict"] == "filters agree"]
         rows = []
         for t, s in sig.iterrows():
             rows.append({
