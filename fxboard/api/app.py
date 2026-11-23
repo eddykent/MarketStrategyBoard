@@ -25,6 +25,7 @@ from fxboard.data.base import utc
 from fxboard.engine.strategy import builtin
 from fxboard.engine.resample import bar_close, resample
 from fxboard.markets import PAIRS, TIMEFRAMES, timeframes_from
+from fxboard.plugins import LoadedPlugins, discover, register_all
 
 log = logging.getLogger(__name__)
 Method = Literal["rsi", "stoch"]
@@ -60,7 +61,9 @@ async def _auto_refresh(state: BoardState) -> None:
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"  # built by `npm run build` in web/
 
 
-def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | None = STATIC_DIR) -> FastAPI:
+def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | None = STATIC_DIR,
+               plugins: LoadedPlugins | None = None) -> FastAPI:
+    """plugins: add-ons to load (default: whatever is installed; see fxboard/plugins.py)."""
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         task = asyncio.create_task(_auto_refresh(state)) if auto_refresh else None
@@ -73,6 +76,8 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
     app = FastAPI(title="FXBoard", version=__version__, lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=DEV_ORIGINS, allow_methods=["GET", "POST"])
     app.state.board = state
+    plugins = plugins if plugins is not None else discover()
+    app.state.plugins = plugins
 
     @app.get("/api/status")
     def status():
@@ -89,6 +94,7 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
             "refreshing": state.refreshing,
             "last_error": state.last_error,
             "failed_pairs": state.failed_pairs,
+            "plugins": plugins.describe(),
         }
 
     @app.post("/api/refresh", status_code=HTTP_202_ACCEPTED)
@@ -186,6 +192,18 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
         return {"pair": pair, "timeframe": tf, "candles": [
             {"time": _iso(t), "open": r.open, "high": r.high, "low": r.low, "close": r.close,
              "volume": int(r.volume)} for t, r in df.iterrows()]}
+
+    @app.get("/api/strategy-stats")
+    def strategy_stats(strategy: str = "core", pair: str | None = None, timeframe: str | None = None,
+                       signal: str | None = None):
+        """The free teaser: how many signals a strategy has logged. Accuracy needs the Backtest add-on."""
+        logged = state.signal_log.count(strategy, pair.upper() if pair else None, timeframe, signal) \
+            if state.signal_log is not None else 0
+        return {"strategy": strategy, "logged": logged,
+                "track_record": "available" if plugins.has("track_record") else "locked"}
+
+    # Add-ons add their own routes (under /api/plugins/<name>/) before the dashboard is mounted.
+    register_all(plugins, app, state)
 
     # The dashboard itself. Mounted last so the /api routes above take priority.
     if static_dir is not None and (static_dir / "index.html").is_file():

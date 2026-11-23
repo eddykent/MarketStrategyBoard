@@ -2,6 +2,7 @@ import { Fragment, useMemo, useState } from "react";
 import type { Component, Signal, Verdict } from "../api";
 import { signed, when } from "../format";
 import { SignalChart } from "./SignalChart";
+import { TrackRecord } from "./TrackRecord";
 
 const VERDICT_TONE: Record<Verdict, "good" | "neutral" | "warn"> = {
   "trend agrees": "good",
@@ -235,6 +236,7 @@ export function SignalList({ sort, onSort, signals: unsorted, total, bars, onBar
                               </p>
                               <p className="muted">Score {signed(s.score, 1)}</p>
                             </div>
+                            <TrackRecord signal={s} />
                           </div>
                           <SignalChart signal={s} timeframes={timeframes} method={method} />
                         </td>

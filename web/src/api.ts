@@ -15,7 +15,23 @@ export interface Status {
   refreshing: boolean;
   last_error: string | null;
   failed_pairs: string[];
+  plugins: { name: string; version: string; features: string[] }[];
 }
+
+/** The free teaser: how many live signals a strategy has logged, and whether the add-on is installed. */
+export interface StrategyStats {
+  strategy: string;
+  logged: number;
+  track_record: "locked" | "available";
+}
+
+/** What the FXBoard Backtest add-on returns (GET /api/plugins/backtest/track-record). */
+export interface TrackRecordResult {
+  summary: string;
+  [more: string]: unknown;
+}
+
+type StatsQuery = { strategy: string; pair: string; timeframe: string; signal: string };
 
 export interface StrengthRow {
   currency: string;
@@ -138,5 +154,8 @@ export const api = {
     for (const c of opts.conditions ?? []) q.append("conditions", c);
     return request<Chart>(`/api/chart/${pair}?${q}`);
   },
+  strategyStats: (q: StatsQuery) => request<StrategyStats>(`/api/strategy-stats?${new URLSearchParams(q)}`),
+  trackRecord: (q: StatsQuery) =>
+    request<TrackRecordResult>(`/api/plugins/backtest/track-record?${new URLSearchParams(q)}`),
   refresh: () => request<{ refreshing: boolean }>("/api/refresh", { method: "POST" }),
 };

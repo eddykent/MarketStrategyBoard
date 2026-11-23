@@ -176,6 +176,18 @@ class SignalLog:
         df["components"] = [json.loads(x) if x else [] for x in df["components"]]
         return df
 
+    def count(self, strategy: str | None = None, pair: str | None = None, timeframe: str | None = None,
+              signal: str | None = None, source: Source | None = "live") -> int:
+        """How many signals match (live ones by default: a backfill isn't evidence)."""
+        where, args = [], []
+        for col, val in (("strategy", strategy), ("pair", pair), ("timeframe", timeframe), ("signal", signal),
+                         ("source", source)):
+            if val is not None:
+                where.append(f"{col} = ?"), args.append(val)
+        sql = "SELECT COUNT(*) FROM signals" + (f" WHERE {' AND '.join(where)}" if where else "")
+        with closing(self._connect()) as con:
+            return con.execute(sql, args).fetchone()[0]
+
     def counts(self) -> dict[str, int]:
         with closing(self._connect()) as con:
             rows = dict(con.execute("SELECT source, COUNT(*) FROM signals GROUP BY source").fetchall())
