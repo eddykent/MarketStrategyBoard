@@ -3,6 +3,7 @@ import { api, type Method, type Signal, type Signals, type Status, type Strength
 import { DEFAULT_SORT, SignalList, type Sort } from "./components/SignalList";
 import { StatusBar } from "./components/StatusBar";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { FormingList } from "./components/FormingList";
 import { PairChart } from "./components/PairChart";
 import { SignalDetail } from "./components/SignalDetail";
 import { SignalModal } from "./components/SignalModal";
@@ -100,6 +101,7 @@ export default function App() {
             </ErrorBoundary>
           )}
         </SignalModal>
+        <section className="card wide forming-card"><FormingList version={version} /></section>
         <ErrorBoundary label="the chart">
           <PairChart pairs={status?.pairs ?? []} timeframes={status?.timeframes ?? []} version={version} />
         </ErrorBoundary>

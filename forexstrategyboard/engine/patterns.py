@@ -454,7 +454,8 @@ def trend_patterns(high, low, close, order=ORDER, swings=5, flat=0.5, fit=0.6, m
         par = ~conv & ~widen
         cls = np.select(
             [conv & fu & (dn > 0), conv & fd & (up < 0), conv & (up < 0) & (dn > 0),
-             conv & (up > 0) & (dn > 0), conv & (up < 0) & (dn < 0), widen,
+             conv & (up > 0) & (dn > 0), conv & (up < 0) & (dn < 0),
+             widen & (up >= flat) & (dn <= -flat),            # a true megaphone: top rising AND bottom falling
              par & fu & fd, par & (up > 0) & (dn > 0), par & (up < 0) & (dn < 0)],
             ["Ascending triangle", "Descending triangle", "Symmetrical triangle", "Rising wedge",
              "Falling wedge", "Broadening formation", "Rectangle", "Rising channel", "Falling channel"],
