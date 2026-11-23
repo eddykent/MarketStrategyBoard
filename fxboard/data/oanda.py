@@ -75,6 +75,15 @@ class OandaSource:
                 raise OandaError(f"Could not reach OANDA: {e.reason}") from None
         raise AssertionError("unreachable")
 
+    def quote(self, pair: str) -> tuple[float, float] | None:
+        """Latest (bid, ask), from the newest 5-second candle (no account ID needed). None if unavailable."""
+        base, quote = split_pair(pair)
+        candles = self._get(f"/v3/instruments/{base}_{quote}/candles",
+                            {"granularity": "S5", "price": "BA", "count": 1}).get("candles", [])
+        if not candles or "bid" not in candles[-1] or "ask" not in candles[-1]:
+            return None
+        return float(candles[-1]["bid"]["c"]), float(candles[-1]["ask"]["c"])
+
     def fetch(self, pair: str, timeframe: str, start, end=None) -> pd.DataFrame:
         if timeframe not in GRANULARITY:
             raise ValueError(f"OANDA does not support timeframe {timeframe!r}")

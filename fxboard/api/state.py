@@ -15,17 +15,29 @@ import pandas as pd
 from fxboard.board import load_all, scan, strength_by_timeframe, strength_snapshot
 from fxboard.config import Settings
 from fxboard.data import CandleCache, DataSource, make_cache, make_source
+from fxboard.engine.resample import bar_close
 from fxboard.markets import TIMEFRAMES
+from fxboard.signallog import SignalLog
 
 log = logging.getLogger(__name__)
 
 
 class BoardState:
-    def __init__(self, settings: Settings, source: DataSource | None = None, cache: CandleCache | None = None):
+    def __init__(self, settings: Settings, source: DataSource | None = None, cache: CandleCache | None = None,
+                 signal_log: SignalLog | None = None, max_log_lag: pd.Timedelta | None = None):
         self.settings = settings
         self.source = source or make_source(settings)
         self.cache = cache or make_cache(settings)
         self.step = pd.Timedelta(minutes=TIMEFRAMES[settings.base_timeframe])
+        # Only a real market feed writes the live log; offline CSV data isn't "live".
+        if signal_log is None and settings.provider == "oanda":
+            signal_log = SignalLog(self.cache.folder / "signals.sqlite")
+        self.signal_log = signal_log
+        # A signal only counts as a LIVE sighting if its candle closed this recently. Older ones
+        # (e.g. Friday's daily candle seen on Monday, or anything that closed while FXBoard was
+        # off) would pair an old signal with today's price; they're left for backfill instead.
+        self.max_log_lag = max_log_lag if max_log_lag is not None else 2 * self.step
+        self.last_logged = 0
 
         self._refresh_lock = threading.Lock()   # one refresh at a time
         self._results_lock = threading.Lock()   # protects the computed results
@@ -53,13 +65,51 @@ class BoardState:
             with self._results_lock:
                 self.candles, self._results = candles, {}
             self.last_refresh = datetime.now(timezone.utc)
-            self.signals("rsi", 1)  # warm the default view so the first request is quick
+            latest = self.signals("rsi", 1)  # also warms the default view so the first request is quick
+            if download:
+                self._log_live(latest)
         except Exception as e:  # keep serving the old results
             log.exception("Refresh failed")
             self.last_error = f"{type(e).__name__}: {e}"
         finally:
             self.refreshing = False
             self._refresh_lock.release()
+
+    def _log_live(self, latest: pd.DataFrame) -> None:
+        """Write the newest signals to the live log, with the bid/ask at this moment.
+
+        Only after a download: a scan of old cached candles isn't a live sighting.
+        Pairs whose download failed are skipped, so a stale candle is never logged as new.
+        Candles that closed more than `max_log_lag` ago are skipped too (see __init__).
+        """
+        self.last_logged = 0
+        if self.signal_log is None or latest.empty:
+            return
+        seen = self._now()
+        fresh = latest[~latest["pair"].isin(self.failed_pairs)]
+        if not fresh.empty:
+            closes = pd.Series(pd.NaT, index=range(len(fresh)), dtype="datetime64[ns, UTC]")
+            for tf in fresh["timeframe"].unique():
+                rows = (fresh["timeframe"] == tf).to_numpy()
+                closes[rows] = bar_close(pd.DatetimeIndex(fresh.index[rows]), tf)
+            fresh = fresh[(closes >= seen - self.max_log_lag).to_numpy()]
+        new = self.signal_log.unlogged(fresh)
+        if new.empty:
+            return
+        quotes = {}
+        if hasattr(self.source, "quote"):
+            for pair in new["pair"].unique():
+                try:
+                    if (q := self.source.quote(pair)) is not None:
+                        quotes[pair] = q
+                except Exception:  # a missing quote shouldn't lose the signal
+                    log.warning("No quote for %s", pair, exc_info=True)
+        self.last_logged = self.signal_log.record(new, "live", first_seen=seen.to_pydatetime(), quotes=quotes)
+        log.info("Logged %d new signal(s)", self.last_logged)
+
+    @staticmethod
+    def _now() -> pd.Timestamp:
+        return pd.Timestamp.now(tz="UTC")  # a method so tests can freeze the clock
 
     @property
     def data_until(self) -> pd.Timestamp | None:

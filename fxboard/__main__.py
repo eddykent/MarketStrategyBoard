@@ -6,7 +6,8 @@
     python -m fxboard strength          currency strength heatmap (--method rsi|stoch)
     python -m fxboard signals           latest signals ranked by strength (--bars N, --agree)
     python -m fxboard serve             run the local API for the dashboard (http://127.0.0.1:8000)
-    python -m fxboard info              show settings (token hidden) and cache status
+    python -m fxboard log [EURUSD]      the signal log, newest first (written while serve runs)
+    python -m fxboard info             show settings (token hidden) and cache status
 """
 
 from __future__ import annotations
@@ -115,6 +116,32 @@ def cmd_serve(args, settings) -> int:
     return 0
 
 
+def cmd_log(args, settings) -> int:
+    from fxboard.engine.signals import pip_size
+    from fxboard.signallog import SignalLog
+
+    path = make_cache(settings).folder / "signals.sqlite"
+    if not path.is_file():
+        print(f"No signal log yet ({path}). It's written while `python -m fxboard serve` runs.")
+        return 1
+    slog = SignalLog(path)
+    counts = slog.counts()
+    df = slog.read(args.n, args.pair.upper() if args.pair else None)
+    print(f"Signal log: {counts['live']} live, {counts['backfill']} backfill  ({path})\n")
+    if df.empty:
+        return 0
+    print(f"  {'first seen (UTC)':<16} {'candle (UTC)':<16} {'pair':<6} {'tf':<3} {'side':<4} {'signal':<22} "
+          f"{'bid':>9} {'ask':>9} {'spread':>6}  {'code':<8} verdict")
+    for _, r in df.iterrows():
+        has_q = r.bid == r.bid and r.ask == r.ask  # not NaN
+        bid, ask = (f"{r.bid:9.5g}", f"{r.ask:9.5g}") if has_q else ("        -", "        -")
+        spread = f"{(r.ask - r.bid) / pip_size(r.pair):6.1f}" if has_q else "     -"
+        print(f"  {_fmt(r.first_seen):<16} {_fmt(r.candle_time):<16} {r.pair:<6} {r.timeframe:<3} "
+              f"{'BUY' if r.direction > 0 else 'SELL':<4} {r.signal:<22} {bid} {ask} {spread}  "
+              f"{r.code_version:<8} {r.verdict}")
+    return 0
+
+
 def cmd_info(args, settings) -> int:
     print(repr(settings))
     cache = make_cache(settings)
@@ -144,6 +171,9 @@ def main(argv=None) -> int:
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--no-refresh", action="store_true", help="serve cached data only, never download")
     p.add_argument("--no-browser", action="store_true", help="don't open the dashboard in a browser")
+    p = sub.add_parser("log", help="the signal log: every signal, recorded when first seen")
+    p.add_argument("pair", nargs="?", help="only this pair")
+    p.add_argument("-n", type=int, default=30, help="how many rows, newest first (default 30)")
     sub.add_parser("info", help="settings and cache status")
     args = parser.parse_args(argv)
 
@@ -153,7 +183,7 @@ def main(argv=None) -> int:
         print(f"Settings problem: {e}", file=sys.stderr)
         return 2
     commands = {"update": cmd_update, "show": cmd_show, "strength": cmd_strength, "signals": cmd_signals,
-                "serve": cmd_serve, "info": cmd_info}
+                "serve": cmd_serve, "log": cmd_log, "info": cmd_info}
     return commands[args.command](args, settings)
 
 

@@ -36,7 +36,7 @@ def strength_snapshot(by_tf: dict[str, pd.DataFrame]) -> pd.DataFrame:
 
 
 SIGNAL_COLUMNS = ["pair", "timeframe", "signal", "direction", "style", "detail", "close", "atr", "atr_pips",
-                  "gap", "gap_htf", "agree", "agree_htf", "score", "verdict"]
+                  "gap", "gap_htf", "agree", "agree_htf", "score", "verdict", "components"]
 
 
 def scan(base_candles: dict[str, pd.DataFrame], base: str = "15m", method: Method = "rsi",
@@ -70,7 +70,7 @@ def scan(base_candles: dict[str, pd.DataFrame], base: str = "15m", method: Metho
             if ev.empty:
                 continue
             ev = ev.copy()
-            ev["pair"], ev["timeframe"] = pair, tf
+            ev["pair"], ev["timeframe"], ev["htf"] = pair, tf, higher
             ev["atr_pips"] = ev["atr"] / pip_size(pair)
             ev["gap"] = strength_gap(strength[tf], pair).reindex(ev.index).to_numpy()
             if higher:
@@ -87,7 +87,27 @@ def scan(base_candles: dict[str, pd.DataFrame], base: str = "15m", method: Metho
         return pd.DataFrame(columns=SIGNAL_COLUMNS)
     out = pd.concat(found)
     out["score"], out["verdict"] = judge(out)
+    out["components"] = _with_filters(out, method)
     return out[SIGNAL_COLUMNS].sort_values("score", ascending=False)
+
+
+def _with_filters(ev: pd.DataFrame, method: str) -> list[list[dict]]:
+    """Each signal's indicator inputs plus the currency-strength checks made on it.
+
+    `passed` = strength points the signal's way on that timeframe (the agree/agree_htf flags).
+    """
+    out = []
+    for comps, tf, gap, higher, htf, agree, agree_htf in zip(
+            ev["components"], ev["timeframe"], ev["gap"], ev["htf"], ev["gap_htf"], ev["agree"], ev["agree_htf"]):
+        comps = list(comps)
+        checks = [(tf, gap, agree)]
+        if higher is not None and not pd.isna(htf):
+            checks.append((higher, htf, agree_htf))
+        for check_tf, value, passed in checks:
+            comps.append({"kind": "filter", "name": "currency strength", "method": method, "timeframe": check_tf,
+                          "value": None if pd.isna(value) else round(float(value), 2), "passed": bool(passed)})
+        out.append(comps)
+    return out
 
 
 def judge(ev: pd.DataFrame) -> tuple[pd.Series, pd.Series]:

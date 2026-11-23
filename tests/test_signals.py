@@ -118,3 +118,22 @@ def test_scan_recent_only_looks_at_last_completed_bar():
 
 def test_scan_empty():
     assert scan({}).empty
+
+
+def test_signals_carry_structured_components():
+    """Each signal lists its indicator input, then the strength filters checked on it."""
+    candles = all_pairs(periods=4 * 24 * 20, strong="GBP")
+    sig = scan(candles, recent_bars=None)
+    assert not sig.empty
+    for (_, s) in sig.head(200).iterrows():
+        ind, *filters = s.components
+        assert ind["kind"] == "indicator" and ind["rule"] and isinstance(ind["params"], dict)
+        assert filters and all(f["kind"] == "filter" and f["name"] == "currency strength" for f in filters)
+        assert filters[0]["timeframe"] == s.timeframe and filters[0]["passed"] == bool(s.agree)
+        if len(filters) == 2:
+            assert filters[1]["passed"] == bool(s.agree_htf)
+    w = sig[sig.timeframe == "W"]
+    assert all(len(c) == 2 for c in w.components)  # no timeframe above weekly to check
+    rsi = sig[sig.signal == "RSI oversold"]
+    if not rsi.empty:
+        assert rsi.components.iloc[0][0]["value"] < 30

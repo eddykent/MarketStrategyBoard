@@ -123,9 +123,26 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
                 "style": s.style, "detail": s.detail, "verdict": s.verdict,
                 "close": _num(s.close), "atr_pips": _num(s.atr_pips, 1),
                 "gap": _num(s.gap, 1), "gap_htf": _num(s.gap_htf, 1), "score": _num(s.score, 1),
+                "components": s.components,
             })
         return {"method": method, "bars": bars, "as_of": _iso(state.data_until), "count": len(rows),
                 "signals": rows}
+
+    @app.get("/api/log")
+    def signal_log(limit: int = Query(100, ge=1, le=5000), pair: str | None = None,
+                   source: Literal["live", "backfill"] | None = None):
+        """The signal log, newest first. Facts only: accuracy belongs to the paid add-on."""
+        if state.signal_log is None:
+            return {"enabled": False, "counts": {"live": 0, "backfill": 0}, "rows": []}
+        df = state.signal_log.read(limit, pair.upper() if pair else None, source)
+        return {"enabled": True, "counts": state.signal_log.counts(), "rows": [{
+            "strategy": r.strategy, "pair": r.pair, "timeframe": r.timeframe, "time": _iso(r.candle_time),
+            "signal": r.signal,
+            "side": "BUY" if r.direction > 0 else "SELL", "style": r["style"], "verdict": r.verdict,
+            "detail": r.detail, "components": r.components, "close": _num(r.close),
+            "first_seen": _iso(r.first_seen),
+            "bid": _num(r.bid), "ask": _num(r.ask), "code_version": r.code_version, "source": r.source,
+        } for _, r in df.iterrows()]}
 
     @app.get("/api/candles/{pair}")
     def candles(pair: str, tf: str = "1h", bars: int = Query(200, ge=1, le=5000)):

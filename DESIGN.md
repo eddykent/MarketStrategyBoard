@@ -108,6 +108,14 @@ Rules that check the **same pair on another timeframe** when a signal fires, usi
 - **Unique key:** pair, timeframe, candle time, signal.
 - **Fields:** pair, timeframe, candle time, signal, direction, style, verdict, detail, ATR, **first seen** (wall-clock time the scan found it), **bid/ask at that moment**, **code version** (git commit hash, so you can always tell which rules produced a signal), and **source** (`live` or `backfill`).
 - **Records only while FXBoard is running.** Gaps are expected.
+- **Built 2026-11-23** (`fxboard/signallog.py`). Also logged per row (Edward's idea, 2026-11-23):
+  - **`strategy`**: what fired it. `"core"` = the built-in `detect()` rules; saved filter sets get their own ids later. Part of the unique key, so two strategies can log the same event.
+  - **`detail`**: one human sentence ("RSI(14) fell below 30 to 28.1").
+  - **`components`**: a structured JSON list of everything that produced the signal: `{"kind": "indicator", name, params, value, rule}` and `{"kind": "filter", name, method, timeframe, value, passed}`; chart patterns will add `{"kind": "pattern", ...}`. A new kind never needs a schema change, and SQLite's `json_each()` can query inside it (e.g. "every signal whose 1h strength filter passed").
+  - The file carries a schema version (`PRAGMA user_version`); a newer file is refused rather than misread.
+- **Live means seen promptly:** a signal is only logged as `live` if its candle closed within **30 minutes** (two base candles) of being seen. Otherwise, e.g. Friday's daily candle first seen on Monday, the log would pair an old signal with Monday's price. Those are left for backfill. Pairs whose download failed are skipped too.
+- **Bid/ask** come from OANDA's newest 5-second `BA` candle (no account ID needed), fetched only for pairs with a new signal.
+- View it with `python -m fxboard log [PAIR]` or `GET /api/log`.
 
 **Backfill and reproducibility.** `detect()` only uses completed candles and never looks ahead (tested), so past signals can be regenerated exactly from candles **for a given code version**. The backtest uses this to fill gaps, but backfilled rows are labelled `source = backfill` and never mixed into the live record. What a backfill can't recover:
 - the exact moment it would have been seen (it uses candle close + the usual refresh delay instead)
