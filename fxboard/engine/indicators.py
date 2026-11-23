@@ -96,3 +96,13 @@ def aroon(high: Prices, low: Prices, n: int = 25) -> tuple[Prices, Prices]:
     return aroon_up, aroon_down
 
 
+def cci(high: Prices, low: Prices, close: Prices, n: int = 20) -> Prices:
+    """Commodity Channel Index: how far the typical price is from its n-candle average,
+    in units of mean deviation (scaled by 0.015 so most values land within +/-100).
+    Signed: below -100 is the classic oversold, above +100 overbought. 0 when flat."""
+    tp = (high + low + close) / 3
+    rm = sma(tp, n)
+    # Mean deviation: the average distance of each TP in the window from THAT window's mean.
+    md = tp.rolling(n, min_periods=n).apply(lambda w: np.abs(w - w.mean()).mean(), raw=True)
+    return ((tp - rm) / (0.015 * md)).mask(md == 0, 0.0)
+

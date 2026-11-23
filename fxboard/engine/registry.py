@@ -81,6 +81,9 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
     Indicator("Aroon", ind.aroon, ("high", "low"), {"n": 25}, ("up", "down"), "paired",
               "Aroon: how recently the n-candle high (up) and low (down) were made", bounds=(0, 100),
               mirror_outputs={"up": "down", "down": "up"}),
+    Indicator("CCI", ind.cci, ("high", "low", "close"), {"n": 20}, ("value",), "oscillator",
+              "Commodity Channel Index: distance of the typical price from its average, in mean deviations",
+              centre=0),
     Indicator("ATR", ind.atr, ("high", "low", "close"), {"n": 14}, ("value",), "neutral",
               "Wilder's Average True Range: typical candle size, including gaps"),
 ]}
