@@ -230,6 +230,16 @@ The engine should run every indicator, condition and pattern over **all instrume
 
 **Priority (changed 2026-11-23):** the quality metrics **are part of v0.3**, shown in the free app. They describe the pattern itself and are interesting in their own right ("interesting to the user, and to me"). What stays paid is how well a *strategy* using them performs: accuracy, hit rate and backtest results.
 
+**Built 2026-11-23: double tops and bottoms** (`engine/patterns.py`), after AIR's shape patterns:
+- **Swing points** (vectorised rolling max/min): a swing high is the highest of the `order` (5) candles either side, and is only *known* `order` candles later. Consecutive swings of the same kind keep the more extreme one, so highs and lows alternate.
+- **Shape:** high, low, high with the two highs within `tolerance` (0.5) ATR, the low at least `depth` (1.5) ATR below, 8-150 candles wide. Bottoms are the mirror image.
+- **Fires on confirmation:** the first close through the neckline after the shape is known, within 40 candles, unless price makes a new extreme first. (Firing at the second peak is earlier but mostly catches tops that become new highs.)
+- **Quality metrics (free, in ATR):** `height_atr`, `mismatch_atr` (peaks apart), `width`, `balance` (left/right symmetry), `break_atr` (how decisive the break was), plus the measured-move `target`.
+- **In the vocabulary:** registered as `DoubleExtreme(order,tolerance,depth)` with outputs `bottom`/`top` (1 on the confirming candle), a *paired* kind, so `DoubleExtreme.bottom crosses_above 0.5` mirrors to `.top`. Registry entries can have a `draw` hook: patterns are drawn as shapes on the candles (peaks-trough line, dashed neckline, dotted target; bottoms blue, tops red, metrics on hover), not as a panel.
+- **Built-in strategy `patterns`** (`strategies/patterns.json`) runs live alongside `core` and is logged. Live scan with both: about 5 s; a year of history: about 6 s (about 8,200 pattern signals across 28 pairs × 5 timeframes).
+- Tests: hand-built price paths with known answers, failure cases, panels, and no look-ahead on random data.
+- **To refine:** overlapping patterns (three near-equal peaks give two tops); which quality metrics predict follow-through (a job for the track record).
+
 **Reuse from AIR:** harmonics (Butterfly, Gartley, Bat, Crab, Deep Crab, Cypher) and shapes (double/triple tops and bottoms, head and shoulders) are fine to port. **Trend patterns** (triangles, wedges, channels, rectangle) need rewriting. Everything runs vectorised across instruments.
 
 **Possible trend-pattern rewrite:** one pipeline instead of 7 classes:

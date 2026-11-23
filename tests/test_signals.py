@@ -129,7 +129,7 @@ def test_signals_carry_structured_components():
         trig, *filters = s.components
         assert trig["kind"] == "trigger" and trig["name"] == s.signal and trig["timeframe"] == s.timeframe
         assert trig["condition"] and trig["left"] is not None
-        assert s.strategy == "core"
+        assert s.strategy in ("core", "patterns")
         assert filters and all(f["kind"] == "filter" and f["name"] == "currency strength" for f in filters)
         assert filters[0]["timeframe"] == s.timeframe and filters[0]["passed"] == bool(s.agree)
         if len(filters) == 2:

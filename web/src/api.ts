@@ -123,6 +123,15 @@ export interface ChartFilter {
   passed: (boolean | null)[];
 }
 
+/** A confirmed chart pattern, with its quality metrics (sizes in ATR). */
+export interface ChartPattern {
+  name: string;               // "Double top", "Double bottom"
+  side: 1 | -1;
+  first: string; middle: string; second: string; fired: string;
+  first_price: number; second_price: number; neckline: number; target: number;
+  height_atr: number; mismatch_atr: number; width: number; balance: number; break_atr: number;
+}
+
 export interface Chart {
   pair: string;
   timeframe: string;
@@ -132,6 +141,7 @@ export interface Chart {
   series: ChartSeries[];
   signals: ChartMarker[];
   filters: ChartFilter[];
+  patterns: ChartPattern[];
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {

@@ -124,6 +124,43 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
     }
   }
 
+  // Chart patterns: a line through the two peaks/troughs and the swing between them, a dashed
+  // neckline up to the candle that confirmed it, and a dotted line at the measured-move target.
+  // Bottoms (buy ideas) in blue, tops in red, like the signals.
+  for (const side of [1, -1] as const) {
+    const ps = (chart.patterns ?? []).filter((p) => p.side === side);
+    if (!ps.length) continue;
+    const colour = side === 1 ? css("--buy") : css("--sell");
+    const label = side === 1 ? "Double bottoms" : "Double tops";
+    const hover = (p: (typeof ps)[number]) =>
+      `<b>${p.name}</b><br>height ${p.height_atr.toFixed(1)} ATR · peaks ${p.mismatch_atr.toFixed(2)} ATR apart` +
+      `<br>${p.width} candles wide · balance ${p.balance.toFixed(2)} · broke by ${p.break_atr.toFixed(2)} ATR` +
+      `<br>neckline ${p.neckline.toPrecision(6)} · target ${p.target.toPrecision(6)}`;
+    const shape = ps.flatMap((p) => [[p.first, p.first_price], [p.middle, p.neckline], [p.second, p.second_price],
+                                     [null, null]]);
+    data.push({
+      type: "scatter", mode: "lines+markers", name: label, xaxis: "x", yaxis: "y",
+      x: shape.map((q) => q[0]), y: shape.map((q) => q[1]), connectgaps: false,
+      line: { color: colour, width: 2 }, marker: { size: 5, color: colour },
+      fill: "none", text: ps.flatMap((p) => [hover(p), hover(p), hover(p), ""]),
+      hovertemplate: "%{text}<extra></extra>",
+    });
+    const neck = ps.flatMap((p) => [[p.middle, p.neckline], [p.fired, p.neckline], [null, null]]);
+    data.push({
+      type: "scatter", mode: "lines", name: `${label}: neckline`, xaxis: "x", yaxis: "y", showlegend: false,
+      x: neck.map((q) => q[0]), y: neck.map((q) => q[1]), line: { color: colour, width: 1.5, dash: "dash" },
+      hoverinfo: "skip",
+    });
+    const target = ps.flatMap((p) => [[p.fired, p.target],
+                                       [new Date(Date.parse(p.fired) + 12 * step).toISOString(), p.target],
+                                       [null, null]]);
+    data.push({
+      type: "scatter", mode: "lines", name: `${label}: target`, xaxis: "x", yaxis: "y", showlegend: false,
+      x: target.map((q) => q[0]), y: target.map((q) => q[1]), line: { color: alpha(colour, 0.7), width: 1.5, dash: "dot" },
+      text: ps.map(() => "measured-move target").flatMap((t) => [t, t, ""]), hovertemplate: "%{text}<extra></extra>",
+    });
+  }
+
   const shapes: object[] = [];
   if (signal) {
     // The candle this signal fired on.

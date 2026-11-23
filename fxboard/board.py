@@ -11,7 +11,7 @@ import pandas as pd
 from fxboard.data import CandleCache
 from fxboard.engine.resample import bar_close, complete_bars, resample
 from fxboard.engine.signals import gap_asof, pip_size, strength_gap
-from fxboard.engine.strategy import Strategy, builtin
+from fxboard.engine.strategy import Strategy, live_strategies
 from fxboard.engine.strength import Method, currency_strength, pair_scores
 from fxboard.markets import PAIRS, TIMEFRAMES, timeframes_from
 
@@ -44,7 +44,7 @@ def scan(base_candles: dict[str, pd.DataFrame], base: str = "15m", method: Metho
          recent_bars: int | None = 1, strategies: list[Strategy] | None = None) -> pd.DataFrame:
     """Run strategies on every pair and timeframe, and check each signal against currency strength.
 
-    strategies: which strategies to run (default: the built-in `core`).
+    strategies: which strategies to run (default: the built-in live ones, `core` and `patterns`).
 
     recent_bars: only keep signals on the last N completed bars of each timeframe
                  (None = the whole history, e.g. for research and backtests).
@@ -53,7 +53,7 @@ def scan(base_candles: dict[str, pd.DataFrame], base: str = "15m", method: Metho
     """
     if not base_candles:
         return pd.DataFrame(columns=SIGNAL_COLUMNS)
-    strategies = strategies if strategies is not None else [builtin("core")]
+    strategies = strategies if strategies is not None else live_strategies()
     step = pd.Timedelta(minutes=TIMEFRAMES[base])
     data_until = max(df.index[-1] for df in base_candles.values()) + step
     tfs = timeframes_from(base)

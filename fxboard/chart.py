@@ -57,7 +57,7 @@ def chart_data(base_candles: pd.DataFrame, pair: str, tf: str, base: str = "15m"
     df = all_bars[tf]
     if df.empty:
         return {"pair": pair, "timeframe": tf, "candles": _columns(df), "panels": [], "series": [], "signals": [],
-                "filters": []}
+                "filters": [], "patterns": []}
 
     stop = df.index.searchsorted(end, side="right") if end is not None else len(df)
     window = df.iloc[max(0, stop - bars):stop]
@@ -81,6 +81,17 @@ def chart_data(base_candles: pd.DataFrame, pair: str, tf: str, base: str = "15m"
         if r.indicator is not None:
             r = Ref(r.name, r.params, r.output)
             refs_by_name.setdefault(str(r), r)
+
+    # Patterns are drawn as shapes over the candles, not as a series in a panel.
+    drawings = []
+    for text in list(refs_by_name):
+        spec = refs_by_name[text].indicator
+        if spec.draw is not None:
+            found = spec.draw(df, *refs_by_name[text].params)
+            lo, hi = window.index[0], window.index[-1]
+            drawings += [d for d in found if lo <= pd.Timestamp(d["first"]) and pd.Timestamp(d["fired"]) <= hi]
+            del refs_by_name[text]
+    drawings = list({(d["name"], d["fired"]): d for d in drawings}.values())   # .top and .bottom: one each
 
     ev = Evaluator(df)
     series = []
@@ -113,7 +124,7 @@ def chart_data(base_candles: pd.DataFrame, pair: str, tf: str, base: str = "15m"
 
     return {"pair": pair, "timeframe": tf, "step_minutes": TIMEFRAMES[tf],
             "candles": _columns(window), "panels": panel_info, "series": series, "signals": signals,
-            "filters": filters}
+            "filters": filters, "patterns": drawings}
 
 
 def filter_rows(all_bars: dict[str, pd.DataFrame], tf: str, tfs: list[str], index: pd.DatetimeIndex, pair: str,

@@ -3,7 +3,7 @@ import { api, type Chart } from "../api";
 import { usePlot } from "../chartFigure";
 import { useStored } from "../useStored";
 
-const DEFAULT_INDICATORS = "EMA(50), Bollinger(20,2).upper, Bollinger(20,2).lower, RSI(14)";
+const DEFAULT_INDICATORS = "EMA(50), Bollinger(20,2).upper, Bollinger(20,2).lower, RSI(14), DoubleExtreme.top";
 
 /** Split "EMA(50), MACD(12,26,9).hist" on the commas between references, not those inside brackets. */
 export function splitRefs(text: string): string[] {
@@ -28,7 +28,7 @@ interface Props {
 export function PairChart({ pairs, timeframes, version }: Props) {
   const [pair, setPair] = useStored("fxboard.chart.pair", "EURUSD");
   const [tf, setTf] = useStored("fxboard.chart.tf", "1h");
-  const [indicators, setIndicators] = useStored("fxboard.chart.indicators", DEFAULT_INDICATORS);
+  const [indicators, setIndicators] = useStored("fxboard.chart.indicators.v2", DEFAULT_INDICATORS);
   const [draft, setDraft] = useState(indicators);
   const [chart, setChart] = useState<Chart | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -76,7 +76,8 @@ export function PairChart({ pairs, timeframes, version }: Props) {
       </form>
       <p className="muted small">
         Any indicator FXBoard knows, comma-separated: e.g. <code>EMA(200)</code>, <code>CCI(20)</code>,{" "}
-        <code>MACD(12,26,9).hist</code>, <code>Aroon(25).up</code>. Triangles: signals from <strong>core</strong>.
+        <code>MACD(12,26,9).hist</code>, <code>Aroon(25).up</code>. <code>DoubleExtreme.top</code> draws double tops
+        and bottoms (hover one for its quality). Triangles: signals from <strong>core</strong>.
         Drag to pan, scroll to zoom, double-click to reset.
       </p>
       {error && <p className="banner" role="alert">{error}</p>}

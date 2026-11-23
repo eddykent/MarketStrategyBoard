@@ -1,0 +1,17 @@
+{
+  "id": "patterns",
+  "name": "Patterns",
+  "description": "Chart patterns, confirmed by a close through the neckline. Starts with double bottoms (and, mirrored, double tops); more shapes to follow. No filters: currency strength judges every signal afterwards.",
+  "triggers": [
+    {
+      "name": "Double bottom",
+      "when": "DoubleExtreme(5,0.5,1.5).bottom crosses_above 0.5",
+      "side": "buy",
+      "style": "reversal",
+      "detail": "Double bottom confirmed: closed above the neckline",
+      "mirror_name": "Double top",
+      "mirror_detail": "Double top confirmed: closed below the neckline"
+    }
+  ],
+  "filters": []
+}

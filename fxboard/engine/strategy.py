@@ -269,6 +269,14 @@ def _empty() -> pd.DataFrame:
 
 # --- built-in strategies -----------------------------------------------------------------------
 
+# The built-in strategies the live scan runs (and logs) by default.
+LIVE = ("core", "patterns")
+
+
+def live_strategies() -> list[Strategy]:
+    return [builtin(s) for s in LIVE]
+
+
 @lru_cache(maxsize=None)
 def builtin(strategy_id: str) -> Strategy:
     """A strategy shipped with FXBoard (fxboard/strategies/<id>.json). Loaded once.

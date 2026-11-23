@@ -25,6 +25,7 @@ from typing import Callable, Literal, Mapping
 import pandas as pd
 
 from fxboard.engine import indicators as ind
+from fxboard.engine import patterns as pat
 
 Prices = pd.Series | pd.DataFrame
 
@@ -51,6 +52,9 @@ class Indicator:
     centre: float | None = None          # oscillators: the level that means "neutral"
     bounds: tuple[float, float] | None = None
     mirror_outputs: dict[str, str] = field(default_factory=dict)
+    # Patterns: drawn as shapes on the candles rather than as a line. Called with the candles and
+    # parameters; returns a list of drawable patterns (see engine/patterns.py, Pattern.to_dict).
+    draw: Callable | None = None
 
     def __post_init__(self):
         if self.kind == "oscillator" and self.centre is None:
@@ -84,6 +88,12 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
     Indicator("CCI", ind.cci, ("high", "low", "close"), {"n": 20}, ("value",), "oscillator",
               "Commodity Channel Index: distance of the typical price from its average, in mean deviations",
               centre=0),
+    Indicator("DoubleExtreme", pat.double_extreme_events, ("high", "low", "close"),
+              {"order": pat.ORDER, "tolerance": pat.TOLERANCE, "depth": pat.DEPTH}, ("bottom", "top"), "paired",
+              "Double bottom / double top, confirmed by a close through the neckline: 1 on that candle, else 0",
+              bounds=(0, 1), mirror_outputs={"bottom": "top", "top": "bottom"},
+              draw=lambda c, order, tolerance, depth: [
+                  p.to_dict() for p in pat.double_extremes(c["high"], c["low"], c["close"], order, tolerance, depth)]),
     Indicator("ATR", ind.atr, ("high", "low", "close"), {"n": 14}, ("value",), "neutral",
               "Wilder's Average True Range: typical candle size, including gaps"),
 ]}
