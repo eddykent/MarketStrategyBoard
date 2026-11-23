@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from "react";
-import type { Signal, Verdict } from "../api";
+import type { Component, Signal, Verdict } from "../api";
 import { signed, when } from "../format";
 import { SignalChart } from "./SignalChart";
 
@@ -24,12 +24,39 @@ const VERDICT_WHY: Record<Verdict, string> = {
     "A reversal signal with the higher timeframe also against it: trying to catch a turn against the trend.",
 };
 
+// --- filters -----------------------------------------------------------------------
+// Everything a signal was checked against, in one list. Currency strength is just one kind of
+// filter, so nothing here is specific to forex (ready for stocks later).
+
+function filtersOf(s: Signal): Component[] {
+  return s.components.filter((c) => c.kind === "filter");
+}
+
+function filterLabel(c: Component, pair: string): string {
+  if (c.name === "currency strength") {
+    return `Currency strength agrees (${pair.slice(0, 3)} vs ${pair.slice(3)})`;
+  }
+  return c.condition ?? c.name ?? "filter";
+}
+
+function filterValue(c: Component): string {
+  if (c.name === "currency strength") return c.value == null ? "no data" : `gap ${signed(c.value, 1)}`;
+  if (c.left == null) return "no data";
+  const fmt = (v: number) => (Math.abs(v) >= 1000 || Math.abs(v) < 0.01 ? v.toPrecision(5) : String(+v.toFixed(5)));
+  return c.right == null ? fmt(c.left) : `${fmt(c.left)} vs ${fmt(c.right)}`;
+}
+
+function passedCount(s: Signal): [number, number] {
+  const f = filtersOf(s);
+  return [f.filter((c) => c.passed).length, f.length];
+}
+
 // --- sorting ---------------------------------------------------------------------
 
 export type SortKey =
-  | "time" | "pair" | "timeframe" | "side" | "signal" | "verdict" | "gap" | "gap_htf" | "atr_pips" | "score";
+  | "time" | "pair" | "timeframe" | "side" | "signal" | "verdict" | "filters" | "atr_pips" | "score";
 export interface Sort { key: SortKey; desc: boolean }
-export const DEFAULT_SORT: Sort = { key: "score", desc: true };
+export const DEFAULT_SORT: Sort = { key: "time", desc: true };   // newest first
 
 const TF_ORDER: Record<string, number> = { "5m": 0, "10m": 1, "15m": 2, "1h": 3, "4h": 4, D: 5, W: 6 };
 const VERDICT_ORDER: Record<Verdict, number> = {
@@ -38,9 +65,11 @@ const VERDICT_ORDER: Record<Verdict, number> = {
 
 function sortValue(s: Signal, key: SortKey): number | string | null {
   switch (key) {
+    case "time": return Date.parse(s.close_time);   // when it could first be seen
     case "timeframe": return TF_ORDER[s.timeframe] ?? 99;
     case "verdict": return VERDICT_ORDER[s.verdict];
     case "side": return s.direction;
+    case "filters": { const [p, n] = passedCount(s); return n ? p / n + p * 1e-3 : null; }
     default: return s[key];
   }
 }
@@ -53,19 +82,18 @@ export function sortSignals(list: Signal[], sort: Sort): Signal[] {
     if (x === null) return 1; // blanks always last
     if (y === null) return -1;
     const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y));
-    return c !== 0 ? c * dir : (b.score ?? 0) - (a.score ?? 0); // ties: best backed first
+    return c !== 0 ? c * dir : Date.parse(b.close_time) - Date.parse(a.close_time); // ties: newest first
   });
 }
 
 const COLUMNS: { key: SortKey; label: string; num?: boolean; title?: string; firstDesc?: boolean }[] = [
-  { key: "time", label: "Candle", firstDesc: true },
+  { key: "time", label: "Closed", firstDesc: true, title: "When the signal's candle closed: the first moment it could be seen" },
   { key: "pair", label: "Pair" },
   { key: "timeframe", label: "TF" },
   { key: "side", label: "Side" },
   { key: "signal", label: "Signal" },
   { key: "verdict", label: "Verdict", firstDesc: true },
-  { key: "gap", label: "Gap", num: true, title: "Base minus quote strength, signal timeframe", firstDesc: true },
-  { key: "gap_htf", label: "HTF gap", num: true, title: "Same, next timeframe up", firstDesc: true },
+  { key: "filters", label: "Filters", num: true, title: "How many of the signal's filters passed", firstDesc: true },
   { key: "atr_pips", label: "ATR (pips)", num: true, firstDesc: true },
   { key: "score", label: "Score", num: true, title: "How strongly currency strength backs the signal", firstDesc: true },
 ];
@@ -123,7 +151,7 @@ export function SignalList({ sort, onSort, signals: unsorted, total, bars, onBar
       <p className="muted small">
         Showing {signals.length} of {total}. Click a column to sort, a row for the reasons and its chart.
         {(sort.key !== DEFAULT_SORT.key || sort.desc !== DEFAULT_SORT.desc) && (
-          <> <button className="link small" onClick={() => onSort(DEFAULT_SORT)}>Reset to best backed first</button></>
+          <> <button className="link small" onClick={() => onSort(DEFAULT_SORT)}>Reset to newest first</button></>
         )}
       </p>
 
@@ -156,14 +184,13 @@ export function SignalList({ sort, onSort, signals: unsorted, total, bars, onBar
                   <Fragment key={k}>
                     <tr className={`row ${isOpen ? "open" : ""}`} onClick={() => setOpen(isOpen ? null : k)}
                         aria-expanded={isOpen}>
-                      <td>{when(s.time)}</td>
+                      <td>{when(s.close_time)}</td>
                       <td className="pair">{s.pair.slice(0, 3)}/{s.pair.slice(3)}</td>
                       <td>{s.timeframe}</td>
                       <td><span className={`side ${s.side.toLowerCase()}`}>{s.side}</span></td>
                       <td>{s.signal}</td>
                       <td><span className={`pill ${VERDICT_TONE[s.verdict]}`}>{s.verdict}</span></td>
-                      <td className="num">{signed(s.gap)}</td>
-                      <td className="num">{signed(s.gap_htf)}</td>
+                      <td className="num">{(() => { const [p, n] = passedCount(s); return n ? `${p}/${n}` : "–"; })()}</td>
                       <td className="num">{s.atr_pips?.toFixed(1) ?? "–"}</td>
                       <td className="num strong">{signed(s.score)}</td>
                     </tr>
@@ -182,12 +209,23 @@ export function SignalList({ sort, onSort, signals: unsorted, total, bars, onBar
                               </p>
                             </div>
                             <div>
-                              <h3>Currency strength</h3>
-                              <p>{VERDICT_WHY[s.verdict]}</p>
-                              <p className="muted">
-                                {s.pair.slice(0, 3)} minus {s.pair.slice(3)}: {signed(s.gap, 1)} on {s.timeframe},{" "}
-                                {s.gap_htf === null ? "no higher timeframe" : `${signed(s.gap_htf, 1)} on the next timeframe up`}.
-                              </p>
+                              <h3>Filters</h3>
+                              {filtersOf(s).length === 0 ? (
+                                <p className="muted">This strategy has no filters.</p>
+                              ) : (
+                                <ul className="filters-list">
+                                  {filtersOf(s).map((c, i) => (
+                                    <li key={i} className={c.passed ? "pass" : "fail"}>
+                                      <span className="mark" aria-label={c.passed ? "passed" : "blocked"}>
+                                        {c.passed ? "✓" : "✗"}
+                                      </span>
+                                      <span>{filterLabel(c, s.pair)} <span className="muted">[{c.timeframe}]</span></span>
+                                      <span className="muted mono">{filterValue(c)}</span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                              <p className="muted">Verdict: {VERDICT_WHY[s.verdict]}</p>
                             </div>
                             <div>
                               <h3>Size it up</h3>

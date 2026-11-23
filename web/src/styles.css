@@ -187,3 +187,10 @@ footer { margin-top: 20px; text-align: center; }
 .chart-tfs button.active { background: var(--buy); border-color: var(--buy); color: #fff; }
 .chart { width: 100%; min-height: 320px; }
 .chart-note { margin-top: 4px; }
+
+/* --- filters in a signal's reasons ------------------------------------------------- */
+.filters-list { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; }
+.filters-list li { display: grid; grid-template-columns: 16px 1fr auto; gap: 6px; align-items: baseline; }
+.filters-list .mark { font-weight: 700; }
+.filters-list li.pass .mark { color: var(--buy); }
+.filters-list li.fail .mark { color: var(--muted); }

@@ -31,7 +31,7 @@ export default function App() {
   const [method, setMethod] = useStored<Method>("fxboard.method", "rsi");
   const [bars, setBars] = useStored<number>("fxboard.bars", 1);
   const [agreeOnly, setAgreeOnly] = useStored<boolean>("fxboard.agreeOnly", false);
-  const [sort, setSort] = useStored<Sort>("fxboard.sort", DEFAULT_SORT);
+  const [sort, setSort] = useStored<Sort>("fxboard.sort.v2", DEFAULT_SORT);
   const [focus, setFocus] = useState<string | null>(null);
 
   const [status, setStatus] = useState<Status | null>(null);
