@@ -98,6 +98,43 @@ Rules that check the **same pair on another timeframe** when a signal fires, usi
   - *Currency strength* (already exists as `gap` / `gap_htf`, to be moved under the same interface).
   - *News* (with v0.4): e.g. "no high-impact event for either currency in the next N hours", "central bank tone agrees with direction". Each news filter must cite the article/event in the signal's reasons.
 - The engine side must keep the no-look-ahead rule for every source. For news, that means only items published before the signal's candle closed (this matters for backtests).
+- **Timing changed 2026-11-23:** pulled forward to come next (see the next section). Every week the log runs with only the built-in rules is a week without evidence for the strategies Edward actually wants to test.
+
+## Indicators, conditions and strategies (decided 2026-11-23)
+
+Edward's idea: lots of indicators, with strategies built from **several** indicators, not one. Some indicators act as **filters**, often on a higher timeframe (e.g. "don't buy if 4h RSI > 70").
+
+**1. Indicators only compute.** Each takes candles + parameters and returns named output series (e.g. `RSI(14) → value`; `MACD → line, signal, hist`; `Bollinger → lower, mid, upper`). They're registered with metadata: name, default parameters, outputs, whether they're bounded (0–100). Adding an indicator = the maths + one registry entry. Vectorised across instruments like everything else.
+
+**2. Conditions are one shared vocabulary**, the same for every indicator:
+- `above` / `below` a level or another output (`RSI < 70`, `close > EMA(200)`)
+- `crosses_above` / `crosses_below`
+- `rising` / `falling` over N bars
+- later: `between`, percentile ("ATR in its lowest 20%")
+
+**3. Trigger vs filter is a role, not a kind of indicator.** The same condition can be either:
+- **Trigger:** the moment a condition becomes true (the event; fires once). This is what the log's `signal` field names, which stays as it is.
+- **Filter:** whether a condition holds at that moment, on any timeframe (`same`, `next up`, `two up`, or fixed like `D`), using only higher-timeframe bars that had already closed (the same as-of logic as `gap_htf`).
+- **Mirrored:** one rule covers both directions; "don't buy if RSI > 70" also means "don't sell if RSI < 30".
+- Currency strength becomes just another filter under the same interface.
+
+**4. A strategy is a saved recipe (JSON):** one trigger plus any number of filters, with an id (the log's `strategy` field). Example:
+```
+trigger:  RSI(14) crosses below 30            [same tf]   → buy idea
+filters:  RSI(14) not above 70                [next up]
+          close > EMA(200)                    [D]
+          ADX(14) > 20                        [same]
+          currency strength agrees            [next up]
+```
+Each part goes into the signal's `components` list with its value and pass/fail.
+- **Start with one trigger + filters.** Two events landing on the very same candle is rare; "trigger B within N bars of trigger A" can come later.
+
+**5. Proof it works:** rewrite today's six built-in rules as a strategy file `core`, and test that it produces exactly the same signals as the current `detect()`. Then swap the engine underneath without breaking anything.
+
+**Indicators to add:** SMA and EMA (Edward, test-first), ADX/DMI, CCI, Williams %R, Stochastic RSI, Rate of Change, Donchian channels, Keltner channels, Parabolic SAR, Supertrend, Ichimoku. Register the existing Aroon and Stochastic.
+- **No volume indicators for now:** FX "volume" is only a tick count. Add them if/when the app is adapted for stocks.
+
+**Build order:** SMA/EMA → registry + conditions → `core` as a strategy (identical output) → filters on other timeframes → more indicators → strategy files in the log → UI ("Add filter" chips) later.
 
 ## Signal log and track record (decided 2026-11-22)
 
