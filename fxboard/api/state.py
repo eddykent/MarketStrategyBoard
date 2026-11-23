@@ -137,9 +137,14 @@ class BoardState:
                 self._results[key] = value
         return value
 
+    def strength_history(self, method: str = "rsi") -> dict[str, pd.DataFrame]:
+        """Currency strength over time, per timeframe (currencies as columns)."""
+        return self._cached(("strength_history", method), lambda c: strength_by_timeframe(
+            c, self.settings.base_timeframe, method) if c else {})
+
     def strength(self, method: str = "rsi") -> pd.DataFrame:
-        return self._cached(("strength", method), lambda c: strength_snapshot(
-            strength_by_timeframe(c, self.settings.base_timeframe, method)) if c else pd.DataFrame())
+        hist = self.strength_history(method)
+        return strength_snapshot(hist) if hist else pd.DataFrame()
 
     def signals(self, method: str = "rsi", bars: int = 1) -> pd.DataFrame:
         return self._cached(("signals", method, bars),

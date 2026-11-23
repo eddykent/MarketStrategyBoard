@@ -82,12 +82,13 @@ interface Props {
   focus: string | null;
   onClearFocus: () => void;
   timeframes: string[];
+  method: string;
 }
 
 const key = (s: Signal) => `${s.strategy}|${s.time}|${s.pair}|${s.timeframe}|${s.signal}`;
 
 export function SignalList({ sort, onSort, signals: unsorted, total, bars, onBars, agreeOnly, onAgreeOnly, focus,
-                             onClearFocus, timeframes }: Props) {
+                             onClearFocus, timeframes, method }: Props) {
   const [open, setOpen] = useState<string | null>(null);
   const signals = useMemo(() => sortSignals(unsorted, sort), [unsorted, sort]);
   const clickHeader = (key: SortKey, firstDesc = false) =>
@@ -197,7 +198,7 @@ export function SignalList({ sort, onSort, signals: unsorted, total, bars, onBar
                               <p className="muted">Score {signed(s.score, 1)}</p>
                             </div>
                           </div>
-                          <SignalChart signal={s} timeframes={timeframes} />
+                          <SignalChart signal={s} timeframes={timeframes} method={method} />
                         </td>
                       </tr>
                     )}

@@ -80,3 +80,57 @@ def test_api_chart(state):  # noqa: F811
         assert c.get("/api/chart/EURUSD", params={"conditions": "RSI(14) wobbles 3"}).status_code == 422
         assert c.get("/api/chart/EURUSD", params={"tf": "2h"}).status_code == 422
         assert c.get("/api/chart/XXXYYY").status_code == 404
+
+
+# --- filter rows (the strip under the chart) ---------------------------------------------------
+
+def _strength():
+    from fxboard.board import strength_by_timeframe
+    from tests.test_engine import all_pairs
+    pairs = all_pairs(periods=4 * 24 * 20, strong="GBP")
+    return pairs, strength_by_timeframe(pairs)
+
+
+def test_filter_rows_strength_matches_the_gap_sign():
+    from fxboard.engine.signals import strength_gap
+    pairs, strength = _strength()
+    for side in (1, -1):
+        d = chart_data(pairs["GBPUSD"], "GBPUSD", "15m", bars=100, side=side, strength=strength)
+        own, htf = d["filters"]
+        assert own["timeframe"] == "15m" and htf["timeframe"] == "1h"
+        gap = strength_gap(strength["15m"], "GBPUSD").reindex(pd.DatetimeIndex(d["candles"]["time"]))
+        expected = [None if pd.isna(g) or g == 0 else (g > 0) == (side > 0) for g in gap]
+        assert own["passed"] == expected
+    assert sum(own["passed"]) < sum(chart_data(pairs["GBPUSD"], "GBPUSD", "15m", bars=100, side=1,
+                                               strength=strength)["filters"][0]["passed"])  # GBP rising: buys agree more
+
+
+def test_filter_rows_include_the_strategys_filters_mirrored_for_sells():
+    from fxboard.engine.strategy import Strategy
+    strat = Strategy.from_dict({"id": "t", "triggers": [{"name": "a", "mirror_name": "b", "style": "reversal",
+                                                          "when": "RSI(14) crosses_below 30"}],
+                                "filters": [{"when": "close above EMA(50)"}, {"when": "RSI(14) below 70",
+                                                                               "timeframe": "next"}]})
+    buy = chart_data(BASE, "EURUSD", "15m", bars=100, side=1, filter_strategy=strat)["filters"]
+    sell = chart_data(BASE, "EURUSD", "15m", bars=100, side=-1, filter_strategy=strat)["filters"]
+    assert [(f["label"], f["timeframe"]) for f in buy] == [("close above EMA(50)", "15m"), ("RSI(14) below 70", "1h")]
+    assert [f["label"] for f in sell] == ["close below EMA(50)", "RSI(14) above 30"]
+    # Same timeframe: exactly the condition on each candle.
+    h = resample(BASE, "15m", "15m")
+    times = pd.DatetimeIndex(chart_data(BASE, "EURUSD", "15m", bars=100)["candles"]["time"])
+    assert buy[0]["passed"] == (h["close"] > ema(h["close"], 50)).reindex(times).tolist()
+    assert all(a != b for a, b in zip(buy[0]["passed"], sell[0]["passed"]))  # close is either above or below
+
+
+def test_no_side_means_no_filter_rows():
+    assert chart_data(BASE, "EURUSD", "1h", bars=50)["filters"] == []
+
+
+def test_api_chart_filters_and_strategy_ids(state):  # noqa: F811
+    with TestClient(create_app(state, auto_refresh=False, static_dir=None)) as c:
+        body = c.get("/api/chart/GBPUSD", params={"tf": "15m", "bars": 50, "side": "BUY"}).json()
+        assert [f["timeframe"] for f in body["filters"]] == ["15m", "1h"]
+        assert len(body["filters"][0]["passed"]) == 50
+        assert c.get("/api/chart/GBPUSD", params={"strategy": "../../settings"}).status_code == 404
+        assert c.get("/api/chart/GBPUSD", params={"strategy": "nope"}).status_code == 404
+        assert c.get("/api/chart/GBPUSD", params={"side": "UP"}).status_code == 422

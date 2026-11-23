@@ -12,12 +12,14 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
 import pandas as pd
 
 from fxboard.engine.conditions import Condition
 from fxboard.engine.registry import Evaluator, Ref
-from fxboard.engine.resample import complete_bars, resample
-from fxboard.engine.strategy import Strategy
+from fxboard.engine.resample import bar_close, complete_bars, resample
+from fxboard.engine.signals import gap_asof, strength_gap
+from fxboard.engine.strategy import Strategy, condition_asof
 from fxboard.markets import TIMEFRAMES, timeframes_from
 
 PRICE_PANEL = "price"
@@ -33,12 +35,17 @@ def panel_of(ref: Ref) -> str:
 
 def chart_data(base_candles: pd.DataFrame, pair: str, tf: str, base: str = "15m", bars: int = 300,
                end: pd.Timestamp | None = None, conditions: list[str] | tuple = (),
-               strategies: list[Strategy] | tuple = ()) -> dict:
+               strategies: list[Strategy] | tuple = (), side: int | None = None,
+               filter_strategy: Strategy | None = None, strength: dict[str, pd.DataFrame] | None = None,
+               method: str = "rsi") -> dict:
     """Everything the dashboard needs to draw one chart.
 
     end: the last candle to show (open time); None = the latest. The window is the `bars`
          completed candles up to it. Indicators are computed on the full history first, so
          the first candles on screen already have proper values.
+    side, filter_strategy, strength: when given, `filters` says for every candle on screen
+         whether each filter would have passed for that side (+1 buy, -1 sell): currency
+         strength on this timeframe and the next one up, then the strategy's own filters.
     """
     tfs = timeframes_from(base)
     if tf not in tfs:
@@ -48,7 +55,8 @@ def chart_data(base_candles: pd.DataFrame, pair: str, tf: str, base: str = "15m"
     all_bars = {t: complete_bars(resample(base_candles, t, base), t, until) for t in tfs}
     df = all_bars[tf]
     if df.empty:
-        return {"pair": pair, "timeframe": tf, "candles": _columns(df), "panels": [], "series": [], "signals": []}
+        return {"pair": pair, "timeframe": tf, "candles": _columns(df), "panels": [], "series": [], "signals": [],
+                "filters": []}
 
     stop = df.index.searchsorted(end, side="right") if end is not None else len(df)
     window = df.iloc[max(0, stop - bars):stop]
@@ -93,8 +101,45 @@ def chart_data(base_candles: pd.DataFrame, pair: str, tf: str, base: str = "15m"
                             "side": "BUY" if s.direction > 0 else "SELL", "detail": s.detail,
                             "price": _num(window.at[t, "low"] if s.direction > 0 else window.at[t, "high"])})
 
+    filters = filter_rows(all_bars, tf, tfs, window.index, pair, side, filter_strategy, strength, method) \
+        if side in (1, -1) else []
+
     return {"pair": pair, "timeframe": tf, "step_minutes": TIMEFRAMES[tf],
-            "candles": _columns(window), "panels": panel_info, "series": series, "signals": signals}
+            "candles": _columns(window), "panels": panel_info, "series": series, "signals": signals,
+            "filters": filters}
+
+
+def filter_rows(all_bars: dict[str, pd.DataFrame], tf: str, tfs: list[str], index: pd.DatetimeIndex, pair: str,
+                side: int, strategy: Strategy | None, strength: dict[str, pd.DataFrame] | None,
+                method: str = "rsi") -> list[dict]:
+    """For each candle in `index`: would each filter have passed for a signal on this side?
+
+    Each row: {label, timeframe, passed: [True/False/None per candle]} (None = not enough data).
+    Other timeframes use only bars that had closed by each candle's close, as the engine does.
+    """
+    at = bar_close(index, tf)
+    rows = []
+    if strength:
+        i = tfs.index(tf)
+        for check_tf in tfs[i:i + 2]:
+            hist = strength.get(check_tf)
+            if hist is None or hist.empty:
+                continue
+            gap = strength_gap(hist, pair)
+            values = gap.reindex(index).to_numpy(dtype=float) if check_tf == tf else \
+                gap_asof(gap, bar_close(hist.index, check_tf), at)
+            rows.append({"label": f"Currency strength agrees ({method.upper()})", "timeframe": check_tf,
+                         "passed": [None if np.isnan(v) or v == 0 else bool(np.sign(v) == side) for v in values]})
+    for flt in strategy.filters if strategy else ():
+        cond, ftf = flt.for_side(side), flt.resolve(tf, tfs)
+        if ftf is None or all_bars.get(ftf) is None or all_bars[ftf].empty:
+            passed = [False] * len(index)
+        elif ftf == tf:
+            passed = cond.evaluate(Evaluator(all_bars[tf])).reindex(index, fill_value=False).tolist()
+        else:
+            passed = condition_asof(cond, Evaluator(all_bars[ftf]), all_bars[ftf].index, ftf, at)[0].tolist()
+        rows.append({"label": cond.describe(), "timeframe": ftf or flt.timeframe, "passed": passed})
+    return rows
 
 
 def _columns(df: pd.DataFrame) -> dict:

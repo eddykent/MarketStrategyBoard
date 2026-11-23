@@ -99,6 +99,7 @@ export default function App() {
           focus={focus}
           onClearFocus={() => setFocus(null)}
           timeframes={status?.timeframes ?? []}
+          method={method}
         />
       </main>
       <footer className="muted small">

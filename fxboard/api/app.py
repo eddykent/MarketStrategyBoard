@@ -149,7 +149,8 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
 
     @app.get("/api/chart/{pair}")
     def chart(pair: str, tf: str = "1h", bars: int = Query(300, ge=10, le=3000), end: str | None = None,
-              conditions: list[str] = Query([])):
+              conditions: list[str] = Query([]), side: Literal["BUY", "SELL"] | None = None,
+              strategy: str = "core", method: Method = "rsi"):
         """Candles + the series a signal's conditions use + signal markers. See fxboard/chart.py."""
         pair = pair.upper()
         if pair not in PAIRS:
@@ -158,8 +159,13 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
         if base is None:
             raise HTTPException(404, f"No data for {pair} yet")
         try:
+            strat = builtin(strategy)
+        except FileNotFoundError:
+            raise HTTPException(404, f"Unknown strategy {strategy!r}")
+        try:
             return chart_data(base, pair, tf, state.settings.base_timeframe, bars, utc(end) if end else None,
-                              conditions, [builtin("core")])
+                              conditions, [strat], side={"BUY": 1, "SELL": -1}.get(side or ""),
+                              filter_strategy=strat, strength=state.strength_history(method), method=method)
         except ValueError as e:
             raise HTTPException(422, str(e))
 

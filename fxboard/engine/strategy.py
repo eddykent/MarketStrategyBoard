@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -193,7 +194,7 @@ class Strategy:
                     fl, fr = _values(fcond, evaluators[tf], idx)
                 else:
                     fev = evaluators.setdefault(ftf, Evaluator(bars[ftf]))
-                    passed, fl, fr = _asof(fcond, fev, bars[ftf].index, ftf, bar_close(idx, tf))
+                    passed, fl, fr = condition_asof(fcond, fev, bars[ftf].index, ftf, bar_close(idx, tf))
                 keep &= passed
                 for c, p, lv, rv in zip(comps, passed, fl, fr):
                     c.append({"kind": "filter", "condition": str(fcond), "timeframe": ftf or flt.timeframe,
@@ -236,7 +237,7 @@ def _values(cond: Condition, ev: Evaluator, idx: pd.DatetimeIndex) -> tuple[np.n
     return left, right
 
 
-def _asof(cond: Condition, ev: Evaluator, index: pd.DatetimeIndex, tf: str, at: pd.DatetimeIndex):
+def condition_asof(cond: Condition, ev: Evaluator, index: pd.DatetimeIndex, tf: str, at: pd.DatetimeIndex):
     """Check a condition on another timeframe, using the latest bar that had CLOSED by each time in `at`."""
     closes = bar_close(index, tf)
     passed = gap_asof(cond.evaluate(ev).astype(float), closes, at)
@@ -270,5 +271,10 @@ def _empty() -> pd.DataFrame:
 
 @lru_cache(maxsize=None)
 def builtin(strategy_id: str) -> Strategy:
-    """A strategy shipped with FXBoard (fxboard/strategies/<id>.json). Loaded once."""
+    """A strategy shipped with FXBoard (fxboard/strategies/<id>.json). Loaded once.
+
+    Ids are plain names only (letters, digits, - and _), so a request can't reach other files.
+    """
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", strategy_id):
+        raise FileNotFoundError(f"Not a strategy id: {strategy_id!r}")
     return Strategy.load(STRATEGY_DIR / f"{strategy_id}.json")

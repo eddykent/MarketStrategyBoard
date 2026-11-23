@@ -276,6 +276,17 @@ If the backtest ever needs to be separate (a hosted version, heavy strategy-find
 - **Realistic about piracy:** Python is readable, and a determined person can share a wheel. The aim is to keep honest people honest, not DRM. Don't spend weeks on protection.
 - **Portfolio tension:** employers can't see private paid code. Show it through a public demo notebook and screenshots, or walk through it in interviews.
 
+## Charts (v0.2, built 2026-11-23)
+
+**Plotly.js** (finance bundle, MIT, no on-screen attribution; Edward's choice over Lightweight Charts and matplotlib). AIR used Plotly too, so the look carries over.
+- **Click a signal row** → its reasons plus a chart of that pair, centred on the signal, with timeframe buttons.
+- **The chart draws what the signal is made of:** `GET /api/chart/{pair}?tf=&conditions=...` takes the signal's condition strings and returns the candles, every series they use (price-like ones over the candles, oscillators in their own panels) and their levels. Any registered indicator charts with no chart code of its own.
+- **Markers:** the signal's own trigger as large triangles, the strategy's other signals small and faint. Buy = blue under the candle, sell = red over it.
+- **Filter strip (the v0.2 "filter zones"):** one row per filter (currency strength on the signal's timeframe and the next one up, then the strategy's own filters), coloured in the side's colour where it would pass, grey where it would block. Candles where every filter passed get a faint background. Other timeframes use only closed bars, as in the engine.
+- **Colours (Edward, 2026-11-23): buy is BLUE** (his favourite colour) across the whole dashboard, sell red. Candles use AIR's palette: bullish `rgba(0,100,255)`, bearish `rgba(255,70,70)`; the signal candle is highlighted amber.
+- Plotly loads only when a chart first opens, so the dashboard itself stays small.
+- **Still to do:** a chart for any pair without picking a signal first.
+
 ## API (v0.1, built 2026-11-22)
 
 `python -m fxboard serve` runs FastAPI on `127.0.0.1:8000` (this computer only). Interactive docs are at `/docs`.

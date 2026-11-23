@@ -99,6 +99,13 @@ export interface ChartMarker {
   price: number | null;
 }
 
+/** For each candle on screen: would this filter have passed for the signal's side? (null = no data) */
+export interface ChartFilter {
+  label: string;
+  timeframe: string;
+  passed: (boolean | null)[];
+}
+
 export interface Chart {
   pair: string;
   timeframe: string;
@@ -107,6 +114,7 @@ export interface Chart {
   panels: ChartPanel[];
   series: ChartSeries[];
   signals: ChartMarker[];
+  filters: ChartFilter[];
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -120,9 +128,13 @@ export const api = {
   strength: (method: Method) => request<Strength>(`/api/strength?method=${method}`),
   signals: (method: Method, bars: number) =>
     request<Signals>(`/api/signals?method=${method}&bars=${bars}`),
-  chart: (pair: string, tf: string, opts: { bars?: number; end?: string; conditions?: string[] } = {}) => {
+  chart: (pair: string, tf: string, opts: { bars?: number; end?: string; conditions?: string[];
+                                            side?: "BUY" | "SELL"; strategy?: string; method?: string } = {}) => {
     const q = new URLSearchParams({ tf, bars: String(opts.bars ?? 300) });
     if (opts.end) q.set("end", opts.end);
+    if (opts.side) q.set("side", opts.side);
+    if (opts.strategy) q.set("strategy", opts.strategy);
+    if (opts.method) q.set("method", opts.method);
     for (const c of opts.conditions ?? []) q.append("conditions", c);
     return request<Chart>(`/api/chart/${pair}?${q}`);
   },
