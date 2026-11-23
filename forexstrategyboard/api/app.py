@@ -254,6 +254,19 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
         state.strategies_changed()
         return {"deleted": strategy_id}
 
+    @app.get("/api/forming/now")
+    def forming_current():
+        """Patterns forming right now (shape known, near their line, not confirmed), with when each was
+        first seen if it's in the log."""
+        seen = {}
+        if state.signal_log is not None:
+            for r in state.signal_log.read_forming(limit=5000):
+                seen.setdefault((r["pattern"], r["pair"], r["timeframe"], pd.Timestamp(r["known_time"])), r["first_seen"])
+        items = getattr(state, "forming_current", []) or []
+        return {"forming": [{k: v for k, v in it.items() if k != "drawing"}
+                            | {"first_seen": seen.get((it["pattern"], it["pair"], it["timeframe"], pd.Timestamp(it["known_time"])))}
+                            for it in items]}
+
     @app.get("/api/forming")
     def forming_patterns(limit: int = Query(100, ge=1, le=2000), pair: str | None = None):
         """Patterns logged while forming (shape known, not yet confirmed), newest first."""
@@ -269,6 +282,16 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
             "params": spec.params, "outputs": list(spec.outputs),
             "bounds": list(spec.bounds) if spec.bounds else None, "pattern": spec.draw is not None,
         } for spec in INDICATORS.values()]}
+
+    @app.get("/api/conditions/check")
+    def check_condition(text: str = Query(..., max_length=300)):
+        """Does the engine understand this condition? For the builder's condition dialog."""
+        from forexstrategyboard.engine.conditions import Condition
+        try:
+            c = Condition.parse(text)
+            return {"ok": True, "text": str(c), "describe": c.describe(), "mirrored": str(c.mirrored())}
+        except Exception as e:                 # parse errors are the answer, not a server error
+            return {"ok": False, "error": str(e)}
 
     @app.get("/api/strategy-stats")
     def strategy_stats(strategy: str = "core", pair: str | None = None, timeframe: str | None = None,

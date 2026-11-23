@@ -286,3 +286,26 @@ def test_pattern_signals_carry_grouped_quality():
     out = builtin("patterns").run({"15m": df}, "15m", ["15m"])
     q = out.components.iloc[0][0]["pattern"]["quality"]
     assert "accuracy" in q and "projection" in q and "state" not in q
+
+
+
+def test_forming_needs_price_near_the_line():
+    from forexstrategyboard.engine.patterns import forming
+    near = path_candles((20, STEP), (10, -STEP), (10, STEP), (10, -STEP))   # last close ~0.2 ATR above the neckline
+    far = path_candles((20, STEP), (10, -STEP), (10, STEP), (4, -STEP))     # still ~4 ATR above it
+    (f,) = forming(near.high, near.low, near.close)
+    assert f["pattern"] == "Double top (forming)" and f["side"] == -1 and f["distance_atr"] <= 1.0
+    assert forming(far.high, far.low, far.close) == []
+
+
+
+def test_pattern_signals_get_percentiles_within_their_type_and_timeframe():
+    from forexstrategyboard.board import scan
+    from tests.test_engine import all_pairs
+    sig = scan(all_pairs(periods=4 * 24 * 40), recent_bars=None)
+    pats = [c[0]["pattern"] for c in sig[sig.strategy == "patterns"].components if c and c[0].get("pattern")]
+    with_pct = [p for p in pats if p.get("percentiles")]
+    assert with_pct, "some pattern types should have enough examples to rank"
+    for p in with_pct:
+        assert all(0 <= v <= 100 for v in p["percentiles"].values())
+        assert p["percentile_of"].endswith("all pairs")

@@ -83,6 +83,8 @@ export interface Component {
     metrics: Record<string, number | string>;
     target: number | null;
     quality?: Record<string, Record<string, number | string | null>>;   // grouped: accuracy, clarity, ...
+    percentiles?: Record<string, number>;   // 0-100 vs the same pattern type on the same timeframe, all pairs
+    percentile_of?: string;
   };
 }
 

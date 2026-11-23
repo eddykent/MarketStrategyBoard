@@ -102,6 +102,7 @@ def scan(base_candles: dict[str, pd.DataFrame], base: str = "15m", method: Metho
         return pd.DataFrame(columns=SIGNAL_COLUMNS)
     out = pd.concat(found)
     out["components"] = _with_filters(out, method)
+    _add_percentiles(out, bars)
     out["score"], out["verdict"] = judge(out["components"])
     return out[SIGNAL_COLUMNS].sort_values("score", ascending=False)
 
@@ -169,3 +170,45 @@ def forming_now(base_candles: dict[str, pd.DataFrame], base: str = "15m") -> lis
             for item in forming(bars["high"], bars["low"], bars["close"]):
                 out.append({**item, "pair": pair, "timeframe": tf})
     return out
+
+
+def _add_percentiles(signals: pd.DataFrame, bars: dict) -> None:
+    """Rank each pattern signal's metrics against every pattern of the SAME TYPE on the SAME TIMEFRAME
+    across all pairs (Edward, 2026-11-23): "this head and shoulders is taller than 82% of 4h ones".
+    Adds pattern["percentiles"] = {metric: 0-100}. Uses the pattern searches the scan already ran."""
+    from forexstrategyboard.engine.conditions import Condition
+    cache: dict = {}
+    for comps, tf in zip(signals["components"], signals["timeframe"]):
+        trig = comps[0] if comps else {}
+        pat = trig.get("pattern")
+        if not pat or not trig.get("condition"):
+            continue
+        ref = Condition.parse(trig["condition"]).left
+        spec = ref.indicator
+        family = pat["name"].replace("Bullish ", "").replace("Bearish ", "").replace(" breakout up", "") \
+            .replace(" breakout down", "")
+        key = (spec.name, ref.params, tf)
+        if key not in cache:
+            values: dict = {}
+            for df in bars.get(tf, {}).values():
+                if df is None or len(df) < 20:
+                    continue
+                for d in spec.draw(df, *ref.params):
+                    fam = d["name"].replace("Bullish ", "").replace("Bearish ", "").replace(" breakout up", "") \
+                        .replace(" breakout down", "")
+                    for k, v in d.get("metrics", {}).items():
+                        if isinstance(v, (int, float)) and not isinstance(v, bool):
+                            values.setdefault((fam, k), []).append(float(v))
+            cache[key] = {k: np.sort(np.asarray(v)) for k, v in values.items()}
+        dist = cache[key]
+        pct = {}
+        for k, v in pat.get("metrics", {}).items():
+            arr = dist.get((family, k))
+            if arr is None or len(arr) < 10 or not isinstance(v, (int, float)):
+                continue
+            below = np.searchsorted(arr, v, side="left")
+            equal = np.searchsorted(arr, v, side="right") - below
+            pct[k] = round(100.0 * (below + 0.5 * equal) / len(arr), 1)
+        if pct:
+            pat["percentiles"] = pct
+            pat["percentile_of"] = f"{family} on {tf}, all pairs"

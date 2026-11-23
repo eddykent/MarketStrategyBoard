@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, type Method, type Signal, type Signals, type Status, type Strength } from "./api";
-import { DEFAULT_SORT, SignalList, type Sort } from "./components/SignalList";
+import { DEFAULT_SORT, type Forming, SignalList, type Sort } from "./components/SignalList";
 import { StatusBar } from "./components/StatusBar";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { FormingList } from "./components/FormingList";
 import { PairChart } from "./components/PairChart";
 import { SignalDetail } from "./components/SignalDetail";
 import { SignalModal } from "./components/SignalModal";
@@ -59,6 +58,15 @@ export default function App() {
     return () => { alive = false; };
   }, [version, method, bars, strategiesVersion]);
 
+  const [forming, setForming] = useState<Forming[]>([]);
+  const [showForming, setShowForming] = useStored("showForming", true);
+  useEffect(() => {
+    if (!version) return;
+    fetch("/api/forming/now").then((r) => r.json()).then((d) => setForming(d.forming ?? [])).catch(() => setForming([]));
+  }, [version]);
+  const formingShown = useMemo(() => forming.filter((f) => !focus || f.pair.includes(focus))
+    .sort((a, b) => a.distance_atr - b.distance_atr), [forming, focus]);
+
   const shown = useMemo(() => {
     let list = signals?.signals ?? [];
     if (agreeOnly) list = list.filter((s) => GOOD.has(s.verdict));
@@ -79,6 +87,9 @@ export default function App() {
       <main className="grid">
         <StrengthHeatmap strength={strength} focus={focus} onFocus={setFocus} method={method} onMethod={setMethod} />
         <SignalList
+          forming={formingShown}
+          showForming={showForming}
+          onShowForming={setShowForming}
           sort={sort}
           onSort={setSort}
           signals={shown}
@@ -101,7 +112,6 @@ export default function App() {
             </ErrorBoundary>
           )}
         </SignalModal>
-        <section className="card wide forming-card"><FormingList version={version} /></section>
         <ErrorBoundary label="the chart">
           <PairChart pairs={status?.pairs ?? []} timeframes={status?.timeframes ?? []} version={version} />
         </ErrorBoundary>

@@ -698,21 +698,49 @@ def _pending(h, lo, c, start, side, invalid, max_wait) -> bool:
     return True
 
 
+# How strict "forming" is (Edward, 2026-11-23: it was much too sensitive). A forming pattern must be
+# close to confirming, fresh, and substantial.
+FORMING_NEAR_ATR = 1.0          # last close within this many ATR of the line it must close through
+FORMING_NEAR_LINE_ATR = 0.5     # trend patterns: within this of either line
+FORMING_MAX_AGE = MAX_WAIT // 2  # shape became known at most this many candles ago
+FORMING_MIN_HEIGHT_ATR = 2.0    # shapes at least this tall
+
+
 def forming(high, low, close, order: int = ORDER) -> list[dict]:
-    """Every pattern whose shape is known but which hasn't confirmed yet, as of the last candle.
+    """Patterns whose shape is known but which haven't confirmed yet, as of the last candle, and are
+    worth watching: near their line, fresh and substantial (see the FORMING_* settings).
 
     Same searches as the confirmed patterns (memoised, so no extra work after a scan). Harmonics are
-    complete at D, so they never "form". Trend patterns don't know their direction until they break:
-    side 0. Each item: {pattern, side, known_time, level, drawing}.
+    complete at D, so they never "form"; broadening formations widen rather than coil, so they're left
+    out. Trend patterns don't know their direction until they break: side 0.
+    Each item: {pattern, side, known_time, level, distance_atr, drawing}.
     """
-    out = []
+    if len(close) < 20:
+        return []
     double_extremes(high, low, close, order)
     items = list(_FORMING_DOUBLE) + _five_forming(high, low, close, order) + _trend_forming(high, low, close, order)
-    for f in items:
-        d = f.to_dict()
-        level = f.metrics.get("level")
+    a = atr(high, low, close).to_numpy(float)
+    scale, last_close, last = a[-1], float(close.iloc[-1]), len(close) - 1
+    if not np.isfinite(scale) or scale <= 0:
+        return []
+    known_pos = close.index.get_indexer(pd.DatetimeIndex([f.fired for f in items])) if items else []
+    out = []
+    for f, kp in zip(items, known_pos):
+        m = f.metrics
+        if kp < 0 or last - kp > FORMING_MAX_AGE or m.get("class") == "Broadening formation":
+            continue
+        if "level" in m:                                   # shapes: near the neckline, tall enough
+            distance = abs(last_close - m["level"]) / scale
+            if distance > FORMING_NEAR_ATR or m.get("height_atr", 0) < FORMING_MIN_HEIGHT_ATR:
+                continue
+        else:                                              # trend patterns: coiling near one of its lines
+            distance = min(abs(last_close - m["upper"]), abs(last_close - m["lower"])) / scale
+            if distance > FORMING_NEAR_LINE_ATR or not (m["lower"] < last_close < m["upper"]):
+                continue
+        level = m.get("level")
         out.append({"pattern": f.name, "side": f.side, "known_time": f.fired.isoformat(),
-                    "level": None if level is None else float(level), "drawing": d})
+                    "level": None if level is None else float(level), "distance_atr": round(float(distance), 3),
+                    "drawing": f.to_dict()})
     return out
 
 

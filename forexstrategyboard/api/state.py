@@ -42,6 +42,7 @@ class BoardState:
         self.max_log_lag = max_log_lag if max_log_lag is not None else 2 * self.step
         self.last_logged = 0
         self.last_forming = 0
+        self.forming_current: list[dict] = []
 
         self._refresh_lock = threading.Lock()   # one refresh at a time
         self._results_lock = threading.Lock()   # protects the computed results
@@ -70,6 +71,7 @@ class BoardState:
                 self.candles, self._results = candles, {}
             self.last_refresh = datetime.now(timezone.utc)
             latest = self.signals("rsi", 1)  # also warms the default view so the first request is quick
+            self._find_forming()
             if download:
                 self._log_live(latest)
                 self._log_forming()
@@ -88,7 +90,6 @@ class BoardState:
         Candles that closed more than `max_log_lag` ago are skipped too (see __init__).
         """
         self.last_logged = 0
-        self.last_forming = 0
         if self.signal_log is None or latest.empty:
             return
         seen = self._now()
@@ -113,6 +114,15 @@ class BoardState:
         self.last_logged = self.signal_log.record(new, "live", first_seen=seen.to_pydatetime(), quotes=quotes)
         log.info("Logged %d new signal(s)", self.last_logged)
 
+    def _find_forming(self) -> None:
+        """What's forming right now, on every pair and timeframe (shown in the signal list)."""
+        try:
+            self.forming_current = [it for it in forming_now(self.candles, self.settings.base_timeframe)
+                                    if it["pair"] not in self.failed_pairs]
+        except Exception:
+            log.exception("Couldn't find forming patterns")
+            self.forming_current = []
+
     def _log_forming(self) -> None:
         """Log patterns that are forming (shape known, not yet confirmed) the first time they're seen,
         with the bid/ask at that moment: as useful as a signal's first_seen."""
@@ -120,8 +130,7 @@ class BoardState:
         if self.signal_log is None:
             return
         try:
-            items = [it for it in forming_now(self.candles, self.settings.base_timeframe)
-                     if it["pair"] not in self.failed_pairs]
+            items = self.forming_current
             new = self.signal_log.unlogged_forming(items)
             quotes = {}
             if new and hasattr(self.source, "quote"):

@@ -83,62 +83,165 @@ export function BacktestPanel({ strategyId }: { strategyId: string }) {
 
 interface Find {
   name: string; trigger: string; filters: number[]; exit: number;
-  design: { trades: number; expectancy_r: number | null; win_rate: number | null };
+  design: { trades: number; expectancy_r: number | null; win_rate: number | null; max_drawdown_r?: number };
   test: { trades: number; expectancy_r: number | null; win_rate: number | null };
   strategy: StrategyFile;
 }
 
-/** The strategy finder: searches combinations, ranks on older data, shows newer (unseen) results too. */
+interface Progress {
+  stage?: string; done?: number; total?: number; trigger?: string; when?: string; timeframe?: string;
+  events?: number; exits?: number; filters?: number;
+}
+
+type Risk = "cautious" | "balanced" | "bold";
+interface Preset { stops: number[]; targets: number[]; min_trades: number; max_drawdown_r: number | null }
+
+const RISK_TEXT: Record<Risk, string> = {
+  cautious: "Wider stops, modest targets, needs lots of trades, small drawdowns only.",
+  balanced: "A spread of stops and targets; moderate drawdown limit.",
+  bold: "Tight stops, big targets (2-3x the risk): fewer wins, bigger ones, no drawdown limit.",
+};
+const ALL_TFS = ["15m", "1h", "4h", "D", "W"];
+const STOP_CHOICES = [0.5, 1, 1.5, 2, 3];
+const TARGET_CHOICES = [1, 1.5, 2, 3, 4];
+
+function toggle<T>(list: T[], v: T): T[] {
+  return list.includes(v) ? list.filter((x) => x !== v) : [...list, v].sort((a, b) => (a as number) - (b as number));
+}
+
+/** Words for where the finder has got to: what it's caching, how much so far. */
+function describe(p: Progress | undefined): string {
+  if (!p || !p.stage || p.stage === "starting") return "Starting: loading the full history…";
+  if (p.stage === "searching") return `Searching combinations over ${p.events?.toLocaleString()} cached trades…`;
+  const pctDone = p.total ? Math.round((100 * (p.done ?? 0)) / p.total) : 0;
+  return `Caching ${p.trigger} (${p.when}) on ${p.timeframe}: ${p.events?.toLocaleString()} trades found so far, ` +
+    `each scored with ${p.exits} exit choices and checked against ${p.filters} filters. Step ${p.done}/${p.total} (${pctDone}%).`;
+}
+
+/** The strategy finder: risk choices first, then a search that ranks on older data and tests on newer. */
 export function FinderPanel({ onSaved }: { onSaved: () => void }) {
-  const [status, setStatus] = useState<{ state: string; progress: string; error: string | null;
-    result: { tried: number; design_test_correlation: number | null; cutoff: string | null; best: Find[]; how: string } | null } | null>(null);
+  const [status, setStatus] = useState<{ state: string; progress: Progress; error: string | null;
+    result: { tried: number; ranked: number; design_test_correlation: number | null; cutoff: string | null;
+              best: Find[]; how: string } | null } | null>(null);
+  const [presets, setPresets] = useState<Record<Risk, Preset> | null>(null);
+  const [risk, setRisk] = useState<Risk>("balanced");
+  const [stops, setStops] = useState<number[]>([1, 1.5, 2]);
+  const [targets, setTargets] = useState<number[]>([1, 1.5, 2]);
+  const [tfs, setTfs] = useState<string[]>(ALL_TFS);
+  const [minTrades, setMinTrades] = useState(60);
+  const [maxDd, setMaxDd] = useState<string>("60");
+  const [n, setN] = useState(300);
   const [saved, setSaved] = useState<Record<string, string>>({});
 
+  const choosePreset = (r: Risk, all = presets) => {
+    setRisk(r);
+    const p = all?.[r];
+    if (!p) return;
+    setStops(p.stops); setTargets(p.targets); setMinTrades(p.min_trades);
+    setMaxDd(p.max_drawdown_r == null ? "" : String(p.max_drawdown_r));
+  };
+
   const poll = () => fetch("/api/plugins/backtest/finder/status").then((r) => r.json()).then(setStatus).catch(() => {});
-  useEffect(() => { poll(); }, []);
+  useEffect(() => {
+    poll();
+    fetch("/api/plugins/backtest/finder/presets").then((r) => r.json())
+      .then((d) => { setPresets(d.presets); choosePreset("balanced", d.presets); }).catch(() => {});
+  }, []);
   useEffect(() => {
     if (status?.state !== "running") return;
-    const id = setInterval(poll, 2000);
+    const id = setInterval(poll, 1000);
     return () => clearInterval(id);
   }, [status?.state]);
 
-  const start = () => fetch("/api/plugins/backtest/finder/start", { method: "POST", headers: { "Content-Type": "application/json" },
-                                                                    body: JSON.stringify({ n: 300 }) })
+  const start = () => fetch("/api/plugins/backtest/finder/start", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ risk, stops, targets, timeframes: tfs, min_trades: minTrades,
+                           max_drawdown_r: maxDd === "" ? null : Number(maxDd), n }) })
     .then((r) => r.json()).then(setStatus);
 
   const save = (f: Find) => api.saveStrategy({ strategy: f.strategy, keep_both: true })
     .then((s) => { setSaved({ ...saved, [f.name]: `saved as "${s.name}" (off)` }); onSaved(); })
     .catch((e: Error) => setSaved({ ...saved, [f.name]: e.message }));
 
+  const running = status?.state === "running";
   const res = status?.result;
+  const p = status?.progress;
+  const combos = stops.length * targets.length;
   return (
     <div className="finder">
-      <div className="row-between">
-        <h4>Strategy finder <span className="muted small">tries trigger + filter + exit combinations</span></h4>
-        <button className="small-btn primary" onClick={start} disabled={status?.state === "running"}>
-          {status?.state === "running" ? "Searching…" : res ? "Search again" : "Find strategies"}</button>
-      </div>
-      {status?.state === "running" && <p className="muted small">Preparing (about a minute the first time): {status.progress}</p>}
+      <h4>Strategy finder <span className="muted small">tries trigger + filter + exit combinations</span></h4>
+
+      <fieldset className="finder-opts" disabled={running}>
+        <div className="opt-row">
+          <span className="opt-label">Risk</span>
+          <div className="segmented">
+            {(["cautious", "balanced", "bold"] as Risk[]).map((r) => (
+              <button key={r} className={risk === r ? "active" : undefined} onClick={() => choosePreset(r)}>
+                {r[0].toUpperCase() + r.slice(1)}</button>))}
+          </div>
+          <span className="muted small">{RISK_TEXT[risk]}</span>
+        </div>
+        <div className="opt-row">
+          <span className="opt-label" title="How far away the stop-loss goes, in ATR (the pair's typical candle size)">Stop losses</span>
+          {STOP_CHOICES.map((v) => (
+            <label key={v} className="chip-check"><input type="checkbox" checked={stops.includes(v)}
+              onChange={() => setStops(toggle(stops, v))} />{v} ATR</label>))}
+        </div>
+        <div className="opt-row">
+          <span className="opt-label" title="Target as a multiple of the stop distance (reward:risk)">Targets</span>
+          {TARGET_CHOICES.map((v) => (
+            <label key={v} className="chip-check"><input type="checkbox" checked={targets.includes(v)}
+              onChange={() => setTargets(toggle(targets, v))} />{v}× risk</label>))}
+        </div>
+        <div className="opt-row">
+          <span className="opt-label">Timeframes</span>
+          {ALL_TFS.map((v) => (
+            <label key={v} className="chip-check"><input type="checkbox" checked={tfs.includes(v)}
+              onChange={() => setTfs(tfs.includes(v) ? tfs.filter((x) => x !== v) : ALL_TFS.filter((x) => x === v || tfs.includes(x)))} />{v}</label>))}
+        </div>
+        <div className="opt-row">
+          <label>Min trades <input type="number" min={10} max={5000} value={minTrades}
+            onChange={(e) => setMinTrades(Number(e.target.value))} className="num-input" /></label>
+          <label title="Leave empty for no limit">Max drawdown <input type="number" min={0} value={maxDd}
+            onChange={(e) => setMaxDd(e.target.value)} className="num-input" placeholder="none" /> R</label>
+          <label>Combinations to try <input type="number" min={20} max={2000} step={50} value={n}
+            onChange={(e) => setN(Number(e.target.value))} className="num-input" /></label>
+          <span className="muted small">{combos} exit choice{combos === 1 ? "" : "s"}</span>
+          <button className="small-btn primary" onClick={start} disabled={running || !stops.length || !targets.length || !tfs.length}>
+            {running ? "Searching…" : res ? "Search again" : "Find strategies"}</button>
+        </div>
+      </fieldset>
+
+      {running && (
+        <div className="finder-progress" role="status">
+          <progress value={p?.stage === "searching" ? 1 : p?.done ?? 0} max={p?.stage === "searching" ? 1 : p?.total || 1} />
+          <p className="small">{describe(p)}</p>
+        </div>
+      )}
       {status?.error && <p className="banner small">{status.error}</p>}
-      {res && (
+      {res && !running && (
         <>
-          <p className="small">Tried {res.tried} combinations. Ranked on history before{" "}
+          <p className="small">Tried {res.tried} combinations; {res.ranked} met your trade and drawdown limits. Ranked on history before{" "}
             {res.cutoff ? new Date(res.cutoff).toLocaleDateString() : "–"} (<strong>design</strong>); <strong>test</strong> is
             after it, unseen while choosing. Design/test correlation: <strong>{res.design_test_correlation ?? "–"}</strong>.</p>
+          {res.best.length === 0 && <p className="muted">Nothing met the limits. Try a lower minimum trades or a looser drawdown.</p>}
+          {res.best.length > 0 && (
           <table className="track-record">
-            <thead><tr><th>Name</th><th>Trigger · filters · exits</th><th className="num">Design</th><th className="num">Test (unseen)</th><th /></tr></thead>
+            <thead><tr><th>Name</th><th>Trigger · filters · exits</th><th className="num">Design</th>
+              <th className="num">Drawdown</th><th className="num">Test (unseen)</th><th /></tr></thead>
             <tbody>{res.best.map((f) => (
               <tr key={f.name}>
                 <th scope="row">{f.name}</th>
                 <td className="small">{f.trigger} · {f.strategy.filters.map((x) => `${x.when} [${x.timeframe}]`).join(", ") || "no filters"} ·{" "}
                   {Object.entries(f.strategy.exits).map(([k, v]) => `${k} ${Object.entries(v)[0].join(" ")}`).join(", ")}</td>
                 <td className="num">{r2(f.design.expectancy_r)} <span className="muted small">{f.design.trades}</span></td>
+                <td className="num">{f.design.max_drawdown_r != null ? `${f.design.max_drawdown_r.toFixed(1)}R` : "–"}</td>
                 <td className={`num ${(f.test.expectancy_r ?? -1) > 0 ? "good-text" : ""}`}>{r2(f.test.expectancy_r)}{" "}
                   <span className="muted small">{f.test.trades}</span></td>
                 <td>{saved[f.name] ? <span className="muted small">{saved[f.name]}</span>
                      : <button className="link small" onClick={() => save(f)}>Save</button>}</td>
               </tr>))}</tbody>
-          </table>
+          </table>)}
           <p className="muted small">{res.how}</p>
         </>
       )}

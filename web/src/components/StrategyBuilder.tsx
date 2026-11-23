@@ -2,11 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, type StrategyFile, type StrategyInfo } from "../api";
 import { BacktestPanel, FinderPanel } from "./BacktestPanels";
+import { ConditionField } from "./ConditionDialog";
 import { ErrorBoundary } from "./ErrorBoundary";
 
 type Exit = Record<string, number | string>;
 const EXIT_KINDS: Record<string, string> = { atr: "ATR", pips: "pips", indicator: "indicator", rr: "x the stop" };
-const TIMEFRAMES = ["same", "next", "next2", "15m", "1h", "4h", "D", "W"];
+const TIMEFRAMES: [string, string][] = [
+  ["same", "the signal's own timeframe"], ["next", "one timeframe up"], ["next2", "two timeframes up"],
+  ["15m", "15 minutes"], ["1h", "1 hour"], ["4h", "4 hours"], ["D", "daily"], ["W", "weekly"],
+];
 
 function blank(name: string, id: string): StrategyFile {
   return {
@@ -114,7 +118,10 @@ export function StrategyBuilder({ onChanged, features = [] }: { onChanged: () =>
       <label key={leg}>
         {leg === "stop" ? "Stop" : "Target"}
         <span className="row">
-          <input value={String(value)} disabled={readOnly} onChange={(e) => setExit(leg, kind, e.target.value)} />
+          {kind === "indicator"
+            ? <ConditionField mode="series" value={String(value)} disabled={readOnly} onChange={(t) => setExit(leg, kind, t)} />
+            : <input type="number" step="any" min={0} value={String(value)} disabled={readOnly}
+                     onChange={(e) => setExit(leg, kind, e.target.value)} />}
           <select value={kind} disabled={readOnly} onChange={(e) => setExit(leg, e.target.value, e.target.value === "indicator" ? "Bollinger(20,2).lower" : "1")}>
             {Object.entries(EXIT_KINDS).filter(([k]) => leg === "target" || k !== "rr").map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
@@ -154,8 +161,9 @@ export function StrategyBuilder({ onChanged, features = [] }: { onChanged: () =>
           <div className="builder-form"><ErrorBoundary label="the strategy editor">
             {message && <p className={message.bad ? "banner" : "muted small"} role={message.bad ? "alert" : undefined}>{message.text}</p>}
             {finding && !draft && <FinderPanel onSaved={() => { reload(); onChanged(); }} />}
-            {!draft && !finding && <p className="muted">Choose a strategy, or make a new one. Conditions use the same words as
-              filter regions, e.g. <code>RSI(14) crosses_below 30</code>, <code>close above EMA(200)</code>.</p>}
+            {!draft && !finding && <p className="muted">Choose a strategy, or make a new one. A strategy is <strong>triggers</strong>
+              (any of them makes a signal), <strong>filters</strong> (all must agree) and <strong>exits</strong> (where the stop and target go).
+              Click any condition to change it.</p>}
             {draft && (
               <>
                 {readOnly && <p className="muted small">Built-in strategies can't be changed. <button className="link" onClick={duplicate}>Duplicate to edit</button></p>}
@@ -168,33 +176,44 @@ export function StrategyBuilder({ onChanged, features = [] }: { onChanged: () =>
 
                 <h4>Triggers <span className="muted small">any of them can create a signal; written for buys, mirrored for sells</span></h4>
                 {draft.triggers.map((t, i) => (
-                  <div key={i} className="builder-row">
-                    <input placeholder="Name" value={String(t.name ?? "")} disabled={readOnly} onChange={(e) => setTrigger(i, { name: e.target.value })} />
-                    <input className="grow mono" placeholder="RSI(14) crosses_below 30" value={String(t.when ?? "")} disabled={readOnly}
-                           onChange={(e) => setTrigger(i, { when: e.target.value })} />
-                    <select value={String(t.side ?? "buy")} disabled={readOnly} onChange={(e) => setTrigger(i, { side: e.target.value })}>
-                      <option value="buy">buy</option><option value="sell">sell</option></select>
-                    <select value={String(t.style ?? "reversal")} disabled={readOnly} onChange={(e) => setTrigger(i, { style: e.target.value })}>
-                      <option value="reversal">reversal</option><option value="momentum">momentum</option></select>
-                    <input placeholder="Mirrored name" value={String(t.mirror_name ?? "")} disabled={readOnly}
-                           onChange={(e) => setTrigger(i, { mirror_name: e.target.value })} />
-                    {!readOnly && draft.triggers.length > 1 &&
-                      <button className="link" aria-label="Remove trigger" onClick={() => set({ triggers: draft.triggers.filter((_, j) => j !== i) })}>✕</button>}
+                  <div key={i} className="builder-card">
+                    <div className="builder-row">
+                      <span className="row-label">{t.side === "sell" ? "Sell" : "Buy"} when</span>
+                      <ConditionField value={String(t.when ?? "")} disabled={readOnly} placeholder="Choose what triggers it…"
+                                      onChange={(when) => setTrigger(i, { when })} />
+                      {!readOnly && draft.triggers.length > 1 &&
+                        <button className="link" aria-label="Remove trigger" onClick={() => set({ triggers: draft.triggers.filter((_, j) => j !== i) })}>✕</button>}
+                    </div>
+                    <div className="builder-row small">
+                      <label>Called <input placeholder="e.g. RSI oversold" value={String(t.name ?? "")} disabled={readOnly}
+                                           onChange={(e) => setTrigger(i, { name: e.target.value })} /></label>
+                      <label>and for {t.side === "sell" ? "buys" : "sells"} <input placeholder="e.g. RSI overbought" value={String(t.mirror_name ?? "")}
+                                           disabled={readOnly} onChange={(e) => setTrigger(i, { mirror_name: e.target.value })} /></label>
+                      <label>Written for
+                        <select value={String(t.side ?? "buy")} disabled={readOnly} onChange={(e) => setTrigger(i, { side: e.target.value })}>
+                          <option value="buy">buys (mirrored for sells)</option><option value="sell">sells (mirrored for buys)</option></select></label>
+                      <label title="Reversal: expects price to turn. Momentum: expects it to carry on. Decides how the currency strength check reads it.">Type
+                        <select value={String(t.style ?? "reversal")} disabled={readOnly} onChange={(e) => setTrigger(i, { style: e.target.value })}>
+                          <option value="reversal">reversal (price should turn)</option><option value="momentum">momentum (price should carry on)</option></select></label>
+                    </div>
                   </div>
                 ))}
-                {!readOnly && <button className="link small" onClick={() => set({ triggers: [...draft.triggers, { name: "", when: "", side: "buy", style: "momentum", mirror_name: "" }] })}>+ trigger</button>}
+                {!readOnly && <button className="link small" onClick={() => set({ triggers: [...draft.triggers, { name: "", when: "", side: "buy", style: "momentum", mirror_name: "" }] })}>+ add a trigger</button>}
 
                 <h4>Filters <span className="muted small">all must hold; other timeframes use closed candles only</span></h4>
+                {draft.filters.length === 0 && <p className="muted small">No filters: every trigger becomes a signal (currency strength still judges it).</p>}
                 {draft.filters.map((f, i) => (
-                  <div key={i} className="builder-row">
-                    <input className="grow mono" placeholder="close above EMA(200)" value={String(f.when ?? "")} disabled={readOnly}
-                           onChange={(e) => setFilter(i, { when: e.target.value })} />
-                    <select value={String(f.timeframe ?? "same")} disabled={readOnly} onChange={(e) => setFilter(i, { timeframe: e.target.value })}>
-                      {TIMEFRAMES.map((t) => <option key={t} value={t}>{t}</option>)}</select>
+                  <div key={i} className="builder-row builder-card">
+                    <span className="row-label">Only if</span>
+                    <ConditionField value={String(f.when ?? "")} disabled={readOnly} allowPatterns={false}
+                                    placeholder="Choose a condition…" onChange={(when) => setFilter(i, { when })} />
+                    <label className="small">on
+                      <select value={String(f.timeframe ?? "same")} disabled={readOnly} onChange={(e) => setFilter(i, { timeframe: e.target.value })}>
+                        {TIMEFRAMES.map(([t, l]) => <option key={t} value={t}>{l}</option>)}</select></label>
                     {!readOnly && <button className="link" aria-label="Remove filter" onClick={() => set({ filters: draft.filters.filter((_, j) => j !== i) })}>✕</button>}
                   </div>
                 ))}
-                {!readOnly && <button className="link small" onClick={() => set({ filters: [...draft.filters, { when: "", timeframe: "same" }] })}>+ filter</button>}
+                {!readOnly && <button className="link small" onClick={() => set({ filters: [...draft.filters, { when: "", timeframe: "same" }] })}>+ add a filter</button>}
 
                 <h4>Exits</h4>
                 <div className="builder-exits">{exitRow("stop")}{exitRow("target")}</div>

@@ -50,7 +50,15 @@ const COLUMNS: { key: SortKey; label: string; num?: boolean; title?: string; fir
   { key: "score", label: "Score", num: true, title: "% of the signal's filters that passed", firstDesc: true },
 ];
 
+export interface Forming {
+  pattern: string; pair: string; timeframe: string; side: number; level: number | null;
+  known_time: string; first_seen: string | null; distance_atr: number;
+}
+
 interface Props {
+  forming: Forming[];
+  showForming: boolean;
+  onShowForming: (v: boolean) => void;
   sort: Sort;
   onSort: (s: Sort) => void;
   signals: Signal[];
@@ -66,7 +74,7 @@ interface Props {
   onSelect: (s: Signal | null) => void;
 }
 
-export function SignalList({ sort, onSort, signals: unsorted, total, bars, onBars, agreeOnly, onAgreeOnly, focus,
+export function SignalList({ forming, showForming, onShowForming, sort, onSort, signals: unsorted, total, bars, onBars, agreeOnly, onAgreeOnly, focus,
                              onClearFocus, selected, onSelect, signalIO }: Props) {
   const [ioMessage, setIoMessage] = useState<string | null>(null);
   const importLog = (file: File) => file.text().then((text) => {
@@ -99,6 +107,10 @@ export function SignalList({ sort, onSort, signals: unsorted, total, bars, onBar
             <input type="checkbox" checked={agreeOnly} onChange={(e) => onAgreeOnly(e.target.checked)} />
             All filters pass only
           </label>
+          <label className="check" title="Patterns whose shape is known and price is near the line they must close through">
+            <input type="checkbox" checked={showForming} onChange={(e) => onShowForming(e.target.checked)} />
+            Show forming ({forming.length})
+          </label>
           {signalIO && (
             <span className="log-io">
               <a className="link small" href="/api/plugins/backtest/signals/export" download>Export log (JSON)</a>{" · "}
@@ -123,7 +135,7 @@ export function SignalList({ sort, onSort, signals: unsorted, total, bars, onBar
         )}
       </p>
 
-      {signals.length === 0 ? (
+      {signals.length === 0 && !(showForming && forming.length) ? (
         <p className="empty">No signals match. Try more candles or turn off the filters.</p>
       ) : (
         <div className="table-wrap">
@@ -145,6 +157,22 @@ export function SignalList({ sort, onSort, signals: unsorted, total, bars, onBar
               </tr>
             </thead>
             <tbody>
+              {showForming && forming.map((f) => (
+                <tr key={`f|${f.pattern}|${f.pair}|${f.timeframe}|${f.known_time}`} className="row forming-row"
+                    title={`Not a signal yet: confirms if price closes through ${f.level == null ? "one of its lines"
+                      : +f.level.toPrecision(6)} (now ${f.distance_atr.toFixed(2)} ATR away)`}>
+                  <td>{f.first_seen ? when(f.first_seen) : "now"}</td>
+                  <td className="pair">{f.pair.slice(0, 3)}/{f.pair.slice(3)}</td>
+                  <td>{f.timeframe}</td>
+                  <td>{f.side > 0 ? <span className="side buy">BUY?</span> : f.side < 0 ? <span className="side sell">SELL?</span>
+                       : <span className="muted">either</span>}</td>
+                  <td>{f.pattern.replace(" (forming)", "")}</td>
+                  <td><span className="pill forming">forming</span></td>
+                  <td className="num">–</td>
+                  <td className="num">{f.distance_atr.toFixed(1)} away</td>
+                  <td className="num">–</td>
+                </tr>
+              ))}
               {signals.map((s) => {
                 const k = signalKey(s);
                 const isOpen = selected === k;

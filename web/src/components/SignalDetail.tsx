@@ -83,7 +83,8 @@ function PatternMetrics({ signal }: { signal: Signal }) {
   const quality = pat.quality ?? { accuracy: pat.metrics };
   return (
     <div className="pattern-metrics">
-      <p className="small"><strong>{pat.name}</strong> quality (sizes in ATR, so they compare across pairs):</p>
+      <p className="small"><strong>{pat.name}</strong> quality. The bar is its <strong>percentile</strong>
+        {pat.percentile_of ? <> among every {pat.percentile_of}</> : null}: 50% is typical, 90% is bigger than 9 in 10.</p>
       {GROUPS.filter(([g]) => quality[g] && Object.keys(quality[g]).length).map(([g, title, hint]) => (
         <details key={g} open={g !== "shape"}>
           <summary><strong>{title}</strong> <span className="muted small">· {hint}</span></summary>
@@ -95,6 +96,11 @@ function PatternMetrics({ signal }: { signal: Signal }) {
                   <tr key={k}>
                     <th scope="row">{label}</th>
                     <td className="mono">{show(k, v)}</td>
+                    <td className="pct-cell">{pat.percentiles?.[k] != null && (
+                      <span className="pct" title={`Higher than ${pat.percentiles[k]}% of them`}>
+                        <span className="pct-bar" style={{ width: `${pat.percentiles[k]}%` }} />
+                        <span className="pct-num">{Math.round(pat.percentiles[k])}%</span>
+                      </span>)}</td>
                     <td className="muted small">{tip}</td>
                   </tr>
                 );

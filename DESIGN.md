@@ -347,9 +347,23 @@ All go through the same plugin socket (`forexstrategyboard.plugins`), so none of
 - **Overfitting view:** ranked on the older 70% of history only; the newer 30% is the unseen test. Results show both, plus the design/test correlation across all candidates (high can just mean costs hit everyone alike; near zero means the ranking is luck). First run: the top find made +0.11R on design and -0.25R on test. Each find gets a random name and can be saved as a strategy (switched off).
 - **Next:** position limits / overlap handling in backtests; strength filters and pattern triggers in the finder; walk-forward (several rolling design/test splits) rather than one split.
 
-## Pattern metrics as percentages (Edward's question, 2026-11-23: proposed)
+## Pattern metrics as percentiles (Edward, 2026-11-23: built)
 
 Make metrics comparable by showing each as a **percentile**: "this double top's height is in the 82nd percentile of all double tops found on 1h over the last year". Every metric then reads 0-100% the same way, across metrics and families, with the raw value on hover. Distributions come from the full-history pattern searches (per family and timeframe), recomputed with each refresh. (Showing ATR sizes as % of ATR would only be cosmetic.)
+
+Built: each pattern signal's numeric metrics get `pattern.percentiles` (0-100, ties counted half) against every pattern of the same type (bullish/bearish and breakout direction merged) on the same timeframe across all pairs, within the live scan window; shown as bars beside the raw values. A metric needs 10+ examples to get a percentile.
+
+## Forming patterns: stricter, and in the signal list (Edward, 2026-11-23)
+
+"Much too sensitive" (~60 at a time). A forming pattern now has to be worth watching: the last close within 1 ATR of the line it must close through (trend patterns: within 0.5 ATR of either line and still inside them), the shape known within the last `MAX_WAIT // 2` candles, at least 2 ATR tall; broadening formations are left out (they widen rather than coil). Typically ~5 now. They're computed on every refresh, logged on downloads as before, and shown at the top of the signal list (dashed "forming" pill, BUY?/SELL?, distance from the line) with a **Show forming** checkbox. `GET /api/forming/now`.
+
+## Friendlier strategy builder (Edward, 2026-11-23)
+
+Conditions are built in a dialog instead of typed: (1) choose price, an indicator or a pattern, with its settings, line and "candles ago"; (2) the comparison (crosses above/below, is above/below, rising/falling); (3) a number (quick levels from the indicator's range) or price/another indicator. Patterns just "confirm". The engine checks the text as you build (`GET /api/conditions/check`) and shows what it becomes for sells. "Type it instead" keeps the expert route; the saved text is unchanged. Triggers are labelled cards ("Buy when …", names, type explained); filter timeframes are in words; indicator-based stops use the same line picker.
+
+## Strategy finder: risk choices and live status (Edward, 2026-11-23)
+
+Before searching: a risk preset (**Cautious** wide stops 1.5-2 ATR, targets 1-1.5x, 100+ trades, drawdown <= 30R; **Balanced** 1-2 ATR, 1-2x, 60+, <= 60R; **Bold** 1 ATR, 2-3x, 40+, no limit), each fine-tunable: which stop distances and targets to try, timeframes, minimum trades, maximum design drawdown, combinations to try. While it runs, the status says which trigger and timeframe it's caching, trades found so far, and how many exits and filters each is checked against.
 
 ## ML layer plugin (Edward's idea, 2026-11-23: much later)
 

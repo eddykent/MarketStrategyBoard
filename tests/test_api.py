@@ -101,3 +101,11 @@ def test_next_refresh_is_just_after_a_candle_close(state):
     assert at == pd.Timestamp("2026-11-23 10:15:20", tz="UTC")
     at = state.next_refresh(pd.Timestamp("2026-11-23 10:15:05", tz="UTC"))
     assert at == pd.Timestamp("2026-11-23 10:15:20", tz="UTC")
+
+
+
+def test_condition_check(client):
+    ok = client.get("/api/conditions/check", params={"text": "RSI(14) crosses_below 30"}).json()
+    assert ok["ok"] and ok["describe"] == "RSI(14) crosses below 30" and "70" in ok["mirrored"]
+    bad = client.get("/api/conditions/check", params={"text": "RSI(14) sideways 30"}).json()
+    assert not bad["ok"] and bad["error"]
