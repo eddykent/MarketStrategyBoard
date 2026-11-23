@@ -140,3 +140,23 @@ def test_signals_carry_structured_components():
     if not rsi.empty:
         first = rsi.components.iloc[0][0]
         assert first["condition"] == "RSI(14) crosses_below 30" and first["left"] < 30 and first["right"] == 30
+
+
+
+@pytest.mark.parametrize("k", [1, 8])
+def test_live_window_changes_nothing(monkeypatch, k):
+    """A live scan only looks at the last LIVE_HISTORY candles per timeframe. Running the same live scan
+    with no window at all must give exactly the same signals, levels and verdicts."""
+    import forexstrategyboard.board as board
+    candles = all_pairs(periods=board.LIVE_HISTORY + 1500, strong="GBP")
+    windowed = scan(candles, recent_bars=k)
+    monkeypatch.setattr(board, "LIVE_HISTORY", 10 ** 9)
+    unlimited = scan(candles, recent_bars=k)
+    order = ["time", "strategy", "pair", "timeframe", "signal"]
+    a = windowed.reset_index().sort_values(order).reset_index(drop=True)
+    b = unlimited.reset_index().sort_values(order).reset_index(drop=True)
+    assert len(a) > 0
+    text = ["time", "strategy", "pair", "timeframe", "signal", "direction", "detail", "verdict"]
+    pd.testing.assert_frame_equal(a[text], b[text])
+    num = ["close", "atr", "score", "stop", "target"]
+    np.testing.assert_allclose(a[num].to_numpy(float), b[num].to_numpy(float), rtol=1e-9, atol=1e-9)

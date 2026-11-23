@@ -377,10 +377,22 @@ TREND_CLASSES = ("Ascending triangle", "Descending triangle", "Symmetrical trian
                  "Falling wedge", "Rising channel", "Falling channel", "Rectangle", "Broadening formation")
 
 
-def _line(pos, price):
-    """Least-squares line through a few swing points: (slope, intercept, worst miss)."""
-    s, b = np.polyfit(pos, price, 1)
-    return s, b, float(np.max(np.abs(price - (s * pos + b))))
+def _masked_lines(x, y, mask):
+    """Least-squares lines for many windows at once: row i fits y[i] against x[i] using only mask[i].
+
+    Closed form (no loop over windows): slope = (n*Sxy - Sx*Sy) / (n*Sxx - Sx^2). Returns
+    (slope, intercept, worst miss) per row. x is relative to each window's start for precision.
+    """
+    m = mask.astype(float)
+    n = m.sum(1)
+    sx, sy = (m * x).sum(1), (m * y).sum(1)
+    sxx, sxy = (m * x * x).sum(1), (m * x * y).sum(1)
+    denom = n * sxx - sx * sx
+    with np.errstate(divide="ignore", invalid="ignore"):
+        slope = np.where(denom != 0, (n * sxy - sx * sy) / denom, 0.0)
+        intercept = (sy - slope * sx) / n
+    miss = np.where(mask, np.abs(y - (slope[:, None] * x + intercept[:, None])), 0.0).max(1)
+    return slope, intercept, miss
 
 
 def trend_patterns(high, low, close, order=ORDER, swings=5, flat=0.5, fit=0.6, max_width=MAX_WIDTH,
@@ -390,66 +402,63 @@ def trend_patterns(high, low, close, order=ORDER, swings=5, flat=0.5, fit=0.6, m
 
     The slope classifier (DESIGN.md, "Possible trend-pattern rewrite") replaces AIR's seven classes:
     lines converging = triangle or wedge, parallel = channel or rectangle, widening = broadening.
+    Vectorised: every window of `swings` swing points is fitted and classified at once; only the
+    (few) real candidates are then followed forward to their breakout.
     """
     def compute():
         piv, a, (pos, kind, price, conf) = _setup(high, low, close, order)
         if len(piv) < swings:
             return []
         h, lo, c, idx = high.to_numpy(float), low.to_numpy(float), close.to_numpy(float), close.index
-        found = []
-        for i in range(len(piv) - swings + 1):
-            p, k, v = pos[i:i + swings], kind[i:i + swings], price[i:i + swings].astype(float)
-            width = p[-1] - p[0]
-            if width > max_width or width < 2 * MIN_WIDTH:
-                continue
-            scale = a[p[-1]]
-            if not np.isfinite(scale) or scale <= 0:
-                continue
-            hi_m, lo_m = k > 0, k < 0
-            if hi_m.sum() < 2 or lo_m.sum() < 2:
-                continue
-            sh, bh, mh = _line(p[hi_m].astype(float), v[hi_m])
-            sl, bl, ml = _line(p[lo_m].astype(float), v[lo_m])
-            if max(mh, ml) > fit * scale:
-                continue                                 # the swings don't sit on two lines
+        win = np.lib.stride_tricks.sliding_window_view
+        P, K, V, C = win(pos, swings), win(kind, swings), win(price.astype(float), swings), win(conf, swings)
+        start = P[:, :1].astype(float)
+        X = P - start                                   # positions relative to each window's first swing
+        width = X[:, -1]
+        scale = a[np.clip(P[:, -1], 0, len(a) - 1)]
+        sh, bh, mh = _masked_lines(X, V, K > 0)         # line through the swing highs
+        sl, bl, ml = _masked_lines(X, V, K < 0)         # ... and through the swing lows
+        with np.errstate(divide="ignore", invalid="ignore"):
             up, dn = sh * width / scale, sl * width / scale          # each line's rise over the width, in ATR
-            gap_start, gap_end = (sh - sl) * p[0] + bh - bl, (sh - sl) * p[-1] + bh - bl
-            if gap_end <= 0.5 * scale:
-                continue                                 # lines already crossed / too tight
+            gap_start, gap_end = bh - bl, (sh - sl) * width + bh - bl
             change = (gap_end - gap_start) / scale
-            fu, fd = abs(up) < flat, abs(dn) < flat
-            if change < -flat:
-                cls = ("Ascending triangle" if fu and dn > 0 else "Descending triangle" if fd and up < 0
-                       else "Symmetrical triangle" if up < 0 < dn else "Rising wedge" if up > 0 and dn > 0
-                       else "Falling wedge" if up < 0 and dn < 0 else None)
-            elif change > 2 * flat:                   # clearly widening, not just loose
-                cls = "Broadening formation"
-            else:
-                cls = ("Rectangle" if fu and fd else "Rising channel" if up > 0 and dn > 0
-                       else "Falling channel" if up < 0 and dn < 0 else None)
-            if cls is None:
-                continue
-            start = int(conf[i + swings - 1])
+            ok = ((width <= max_width) & (width >= 2 * MIN_WIDTH) & np.isfinite(scale) & (scale > 0)
+                  & ((K > 0).sum(1) >= 2) & ((K < 0).sum(1) >= 2)
+                  & (np.maximum(mh, ml) <= fit * scale) & (gap_end > 0.5 * scale))
+        fu, fd = np.abs(up) < flat, np.abs(dn) < flat
+        conv, widen = change < -flat, change > 2 * flat
+        par = ~conv & ~widen
+        cls = np.select(
+            [conv & fu & (dn > 0), conv & fd & (up < 0), conv & (up < 0) & (dn > 0),
+             conv & (up > 0) & (dn > 0), conv & (up < 0) & (dn < 0), widen,
+             par & fu & fd, par & (up > 0) & (dn > 0), par & (up < 0) & (dn < 0)],
+            ["Ascending triangle", "Descending triangle", "Symmetrical triangle", "Rising wedge",
+             "Falling wedge", "Broadening formation", "Rectangle", "Rising channel", "Falling channel"],
+            default="")
+        found = []
+        for i in np.flatnonzero(ok & (cls != "")):
+            p0 = int(P[i, 0])
 
-            def upper(t, s=sh, b=bh):
-                return s * t + b
+            def upper(t, s=sh[i], b=bh[i], p0=p0):
+                return s * (t - p0) + b
 
-            def lower(t, s=sl, b=bl):
-                return s * t + b
-            t_up = _confirm(h, lo, c, start, upper, 1, None, max_wait)
-            t_dn = _confirm(h, lo, c, start, lower, -1, None, max_wait)
+            def lower(t, s=sl[i], b=bl[i], p0=p0):
+                return s * (t - p0) + b
+            begin = int(C[i, -1])
+            t_up = _confirm(h, lo, c, begin, upper, 1, None, max_wait)
+            t_dn = _confirm(h, lo, c, begin, lower, -1, None, max_wait)
             if t_up is None and t_dn is None:
                 continue
             side, t = (1, t_up) if t_dn is None or (t_up is not None and t_up < t_dn) else (-1, t_dn)
             line_at = upper(t) if side > 0 else lower(t)
-            metrics = {"class": cls, "upper_slope_atr": up, "lower_slope_atr": dn, "narrowing_atr": -change,
-                       "fit_atr": max(mh, ml) / scale, "width": int(width),
-                       "break_atr": abs(c[t] - line_at) / scale}
-            found.append(Found(f"{cls} breakout {'up' if side > 0 else 'down'}", side, idx[t],
-                               tuple((idx[p[j]], v[j]) for j in range(swings)),
-                               (((idx[p[0]], upper(p[0])), (idx[t], upper(t))),
-                                ((idx[p[0]], lower(p[0])), (idx[t], lower(t)))),
-                               line_at + side * gap_start, metrics))
+            metrics = {"class": str(cls[i]), "upper_slope_atr": up[i], "lower_slope_atr": dn[i],
+                       "narrowing_atr": -change[i], "fit_atr": max(mh[i], ml[i]) / scale[i], "width": int(width[i]),
+                       "break_atr": abs(c[t] - line_at) / scale[i]}
+            found.append(Found(f"{cls[i]} breakout {'up' if side > 0 else 'down'}", side, idx[t],
+                               tuple((idx[P[i, j]], V[i, j]) for j in range(swings)),
+                               (((idx[p0], upper(p0)), (idx[t], upper(t))),
+                                ((idx[p0], lower(p0)), (idx[t], lower(t)))),
+                               line_at + side * gap_start[i], metrics))
         return _unique(found)
     return _memo("trend", high, (order, swings, flat, fit, max_width, max_wait), compute)
 
@@ -467,11 +476,14 @@ def _unique(found: list) -> list:
 # --- registry views: (bull, bear) event series for one family member ----------------------------------------
 
 def _events(found: list, index, match) -> tuple:
-    bull, bear = pd.Series(0.0, index=index), pd.Series(0.0, index=index)
-    for f in found:
-        if match(f):
-            (bull if f.side > 0 else bear).loc[f.fired] = 1.0
-    return bull, bear
+    bull, bear = np.zeros(len(index)), np.zeros(len(index))
+    hits = [f for f in found if match(f)]
+    if hits:
+        pos = index.get_indexer(pd.DatetimeIndex([f.fired for f in hits]))
+        sides = np.array([f.side for f in hits])
+        bull[pos[(sides > 0) & (pos >= 0)]] = 1.0
+        bear[pos[(sides < 0) & (pos >= 0)]] = 1.0
+    return pd.Series(bull, index=index), pd.Series(bear, index=index)
 
 
 def _panel(func):

@@ -40,6 +40,16 @@ SIGNAL_COLUMNS = ["strategy", "pair", "timeframe", "signal", "direction", "style
                   "gap", "gap_htf", "agree", "agree_htf", "score", "verdict", "components", "stop", "target"]
 
 
+# A live scan only needs the newest candles, but indicators need warm-up and patterns need room to form.
+# 2,500 candles is plenty for both: even a 200-period EMA has converged to within ~1e-11 by then, and
+# the widest patterns span ~225 candles. tests/test_signals.py proves the window changes nothing.
+LIVE_HISTORY = 2500
+
+
+def _live_window(df: pd.DataFrame, recent_bars: int | None) -> pd.DataFrame:
+    return df if recent_bars is None else df.iloc[-(recent_bars + LIVE_HISTORY):]
+
+
 def scan(base_candles: dict[str, pd.DataFrame], base: str = "15m", method: Method = "rsi",
          recent_bars: int | None = 1, strategies: list[Strategy] | None = None) -> pd.DataFrame:
     """Run strategies on every pair and timeframe, and check each signal against currency strength.
@@ -58,7 +68,8 @@ def scan(base_candles: dict[str, pd.DataFrame], base: str = "15m", method: Metho
     data_until = max(df.index[-1] for df in base_candles.values()) + step
     tfs = timeframes_from(base)
 
-    bars = {tf: {p: complete_bars(resample(df, tf, base), tf, data_until) for p, df in base_candles.items()}
+    bars = {tf: {p: _live_window(complete_bars(resample(df, tf, base), tf, data_until), recent_bars)
+                 for p, df in base_candles.items()}
             for tf in tfs}
     strength = {tf: currency_strength(pair_scores(bars[tf], method)) for tf in tfs}
 
@@ -69,9 +80,8 @@ def scan(base_candles: dict[str, pd.DataFrame], base: str = "15m", method: Metho
             if df.empty:
                 continue
             pair_bars = {t: bars[t][pair] for t in tfs}
-            ev = pd.concat([exit_levels(s, s.run(pair_bars, tf, tfs), df, pair) for s in strategies])
-            if recent_bars is not None:
-                ev = ev[ev.index >= df.index[-min(recent_bars, len(df))]]
+            since = df.index[-min(recent_bars, len(df))] if recent_bars is not None else None
+            ev = pd.concat([exit_levels(s, s.run(pair_bars, tf, tfs, since), df, pair) for s in strategies])
             if ev.empty:
                 continue
             ev = ev.copy()

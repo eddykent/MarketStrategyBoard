@@ -18,6 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+import numpy as np
 import pandas as pd
 
 from forexstrategyboard.engine.registry import Evaluator, Prices, Ref
@@ -101,23 +102,34 @@ class Condition:
     # --- evaluating ---------------------------------------------------------------------
 
     def evaluate(self, ev: Evaluator) -> Prices:
-        """True/False per candle (and per pair, for a panel). Never NaN: missing data is False."""
-        x = ev(self.left)
+        """True/False per candle (and per pair, for a panel). Never NaN: missing data is False.
+
+        Done in plain numpy (works the same for one pair or a panel): this runs thousands of times per
+        scan, and pandas' per-operation overhead used to dominate it.
+        """
+        xs = ev(self.left)
+        x = xs.to_numpy(float)
         if self.op in TREND_OPS:
-            prev = x.shift(self.bars)
-            out = x > prev if self.op == "rising" else x < prev
+            prev = _shift(x, self.bars)
+            with np.errstate(invalid="ignore"):
+                out = x > prev if self.op == "rising" else x < prev
         else:
             # Compare via the gap, so a level and another series are handled the same way.
-            y = ev(self.right) if isinstance(self.right, Ref) else self.right
+            y = ev(self.right).to_numpy(float) if isinstance(self.right, Ref) else float(self.right)
             gap = x - y
-            before = gap.shift(1)
-            out = {
-                "above": gap > 0,
-                "below": gap < 0,
-                "crosses_above": (gap > 0) & (before <= 0),
-                "crosses_below": (gap < 0) & (before >= 0),
-            }[self.op]
-        return out.fillna(False).astype(bool)
+            before = _shift(gap, 1)
+            with np.errstate(invalid="ignore"):         # NaN compares as False: missing data never fires
+                if self.op == "above":
+                    out = gap > 0
+                elif self.op == "below":
+                    out = gap < 0
+                elif self.op == "crosses_above":
+                    out = (gap > 0) & (before <= 0)
+                else:
+                    out = (gap < 0) & (before >= 0)
+        if isinstance(xs, pd.DataFrame):
+            return pd.DataFrame(out, index=xs.index, columns=xs.columns)
+        return pd.Series(out, index=xs.index)
 
     # --- direction ------------------------------------------------------------------
 
@@ -165,3 +177,11 @@ class Condition:
 
 def _fmt(x: float) -> str:
     return str(int(x)) if float(x).is_integer() else str(x)
+
+
+def _shift(a: np.ndarray, n: int) -> np.ndarray:
+    """Like pandas .shift(n) along time: the value n candles earlier, NaN where there isn't one."""
+    out = np.full_like(a, np.nan, dtype=float)
+    if n < len(a):
+        out[n:] = a[:len(a) - n]
+    return out

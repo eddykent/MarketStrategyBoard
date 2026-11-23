@@ -165,7 +165,8 @@ class Strategy:
 
     # --- running -----------------------------------------------------------------------------
 
-    def run(self, bars: Mapping[str, pd.DataFrame], tf: str, tfs: Sequence[str]) -> pd.DataFrame:
+    def run(self, bars: Mapping[str, pd.DataFrame], tf: str, tfs: Sequence[str],
+            since: pd.Timestamp | None = None) -> pd.DataFrame:
         """Every signal this strategy creates on one pair's `tf` candles, over the whole history.
 
         bars: that pair's completed candles for every timeframe (filters may look at others).
@@ -180,6 +181,8 @@ class Strategy:
         parts = []
         for name, side, cond, template in [v for t in self.triggers for v in t.variants()]:
             mask = cond.evaluate(evaluators[tf]).to_numpy()
+            if since is not None:
+                mask = mask & (df.index >= since)       # live scan: only build signals for recent candles
             if not mask.any():
                 continue
             idx = df.index[mask]
