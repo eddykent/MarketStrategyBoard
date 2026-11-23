@@ -42,6 +42,8 @@ export interface TrackRecordResult {
   summary: string;
   rows?: TrackRecordRow[];
   rules?: string;
+  /** Pattern strategies: results split into thirds by each quality metric (lowest/middle/highest). */
+  by_quality?: { metric: string; buckets: (TrackRecordRow & { range: [number, number] })[] }[];
 }
 
 type StatsQuery = { strategy: string; pair: string; timeframe: string; signal: string };

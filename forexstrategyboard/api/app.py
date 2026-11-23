@@ -254,6 +254,13 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
         state.strategies_changed()
         return {"deleted": strategy_id}
 
+    @app.get("/api/forming")
+    def forming_patterns(limit: int = Query(100, ge=1, le=2000), pair: str | None = None):
+        """Patterns logged while forming (shape known, not yet confirmed), newest first."""
+        if state.signal_log is None:
+            return {"enabled": False, "forming": []}
+        return {"enabled": True, "forming": state.signal_log.read_forming(limit, pair.upper() if pair else None)}
+
     @app.get("/api/indicators")
     def indicators():
         """Every indicator the engine knows (the registry), for pickers in the dashboard."""

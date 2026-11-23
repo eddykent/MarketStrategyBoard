@@ -150,3 +150,22 @@ def judge(components) -> tuple[pd.Series, pd.Series]:
                         "mixed" if 2 * p >= n else "filters against")
     index = components.index if isinstance(components, pd.Series) else None
     return pd.Series(scores, index=index), pd.Series(verdicts, index=index)
+
+
+def forming_now(base_candles: dict[str, pd.DataFrame], base: str = "15m") -> list[dict]:
+    """Patterns whose shape is known but not yet confirmed, on every pair and timeframe, right now.
+    Uses the same live window as the live scan, so the pattern searches are already memoised."""
+    from forexstrategyboard.engine.patterns import forming
+    if not base_candles:
+        return []
+    step = pd.Timedelta(minutes=TIMEFRAMES[base])
+    data_until = max(df.index[-1] for df in base_candles.values()) + step
+    out = []
+    for tf in timeframes_from(base):
+        for pair, df in base_candles.items():
+            bars = _live_window(complete_bars(resample(df, tf, base), tf, data_until), 1)
+            if len(bars) < 20:
+                continue
+            for item in forming(bars["high"], bars["low"], bars["close"]):
+                out.append({**item, "pair": pair, "timeframe": tf})
+    return out

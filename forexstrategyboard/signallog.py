@@ -285,6 +285,13 @@ class SignalLog:
                             "bid, ask, level, drawing, code_version) VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows)
             return con.total_changes - before
 
+    def unlogged_forming(self, items: list[dict]) -> list[dict]:
+        if not items:
+            return []
+        with closing(self._connect()) as con:
+            have = set(con.execute("SELECT pattern, pair, timeframe, known_time FROM forming").fetchall())
+        return [it for it in items if (it["pattern"], it["pair"], it["timeframe"], _iso(it["known_time"])) not in have]
+
     def read_forming(self, limit: int | None = 100, pair: str | None = None) -> list[dict]:
         sql = "SELECT * FROM forming" + (" WHERE pair = ?" if pair else "") + " ORDER BY first_seen DESC"
         if limit is not None:

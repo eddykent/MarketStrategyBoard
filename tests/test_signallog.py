@@ -318,3 +318,23 @@ def test_forming_patterns_are_logged_once_when_first_seen(slog):
     assert slog.record_forming([item], first_seen=T1) == 0      # first sighting wins
     (row,) = slog.read_forming()
     assert row["first_seen"] == T0.isoformat() and row["bid"] == 1.0830 and row["level"] == 1.0812
+
+
+
+def test_live_refresh_logs_forming_patterns_once(board):
+    board.refresh(download=True)
+    first = board.signal_log.read_forming(limit=None)
+    assert board.last_forming == len(first)
+    board.refresh(download=True)                    # same candles: nothing new
+    assert board.last_forming == 0 and len(board.signal_log.read_forming(limit=None)) == len(first)
+    for row in first:
+        assert row["pattern"].endswith("(forming)") and row["first_seen"]
+
+
+def test_api_forming(board):
+    board.signal_log.record_forming([{"pattern": "Triple top (forming)", "pair": "EURUSD", "timeframe": "4h",
+                                      "known_time": "2026-11-23T08:00:00+00:00", "side": -1, "level": 1.08,
+                                      "drawing": None}], first_seen=T0)
+    with TestClient(create_app(board, auto_refresh=False, static_dir=None)) as c:
+        rows = c.get("/api/forming").json()["forming"]
+    assert rows[0]["pattern"] == "Triple top (forming)" and rows[0]["side"] == -1

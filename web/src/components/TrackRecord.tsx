@@ -71,6 +71,31 @@ export function TrackRecord({ signal }: { signal: Signal }) {
           </tbody>
         </table>
       )}
+      {record?.by_quality && record.by_quality.length > 0 && (
+        <details className="by-quality">
+          <summary className="small"><strong>By pattern quality</strong>{" "}
+            <span className="muted">does a better-looking pattern do better? (thirds of this strategy's backtest)</span></summary>
+          <table className="track-record">
+            <thead><tr><th scope="col">Metric</th><th scope="col" className="num">Lowest third</th>
+              <th scope="col" className="num">Middle</th><th scope="col" className="num">Highest third</th></tr></thead>
+            <tbody>
+              {record.by_quality.map((q) => (
+                <tr key={q.metric}>
+                  <th scope="row">{q.metric.split(".")[1].replace(/_atr$/, "").replace(/_/g, " ")}
+                    <span className="muted small"> · {q.metric.split(".")[0]}</span></th>
+                  {q.buckets.map((b, i) => (
+                    <td key={i} className="num"
+                        title={`${b.cases} trades; values ${b.range[0]} to ${b.range[1]}; ${b.verdict ?? ""}`}>
+                      {pct(b.win_rate)} <span className="muted small">
+                        {b.expectancy_r == null ? "" : `${b.expectancy_r > 0 ? "+" : ""}${b.expectancy_r.toFixed(2)}R`}</span>
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      )}
       {record?.rules && <p className="muted small">{record.rules}</p>}
     </div>
   );

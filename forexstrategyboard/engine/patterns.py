@@ -106,6 +106,9 @@ class Pattern:
         return out
 
 
+_FORMING_DOUBLE: list = []      # filled by the last double_extremes() call (see forming())
+
+
 def double_extremes(high: pd.Series, low: pd.Series, close: pd.Series, order: int = ORDER,
                     tolerance: float = TOLERANCE, depth: float = DEPTH, min_width: int = MIN_WIDTH,
                     max_width: int = MAX_WIDTH, max_wait: int = MAX_WAIT) -> list[Pattern]:
@@ -133,12 +136,15 @@ def double_extremes(high: pd.Series, low: pd.Series, close: pd.Series, order: in
                 & (p3 - p1 >= min_width) & (p3 - p1 <= max_width))
 
     found = []
+    _FORMING_DOUBLE.clear()
     for i in np.flatnonzero(shape_ok):
         top = k1[i] > 0
         neck, start = v2[i], known[i]
         stop = min(len(c), start + max_wait + 1)
+        failed = False
         for t in range(start, stop):
             if (h[t] > extreme[i]) if top else (lo[t] < extreme[i]):
+                failed = True
                 break                                   # a new extreme first: the pattern failed
             if (c[t] < neck) if top else (c[t] > neck):
                 height = abs(((v1[i] + v3[i]) / 2) - neck)
@@ -151,6 +157,18 @@ def double_extremes(high: pd.Series, low: pd.Series, close: pd.Series, order: in
                     break_atr=float(abs(c[t] - neck) / scale[i]),
                 ))
                 break
+        else:
+            # No break, no failure: still waiting at the end of the data, if its window is still open.
+            if not failed and start <= len(c) - 1 and start + max_wait >= len(c) - 1:
+                height = abs(((v1[i] + v3[i]) / 2) - neck)
+                name = "Double top" if top else "Double bottom"
+                _FORMING_DOUBLE.append(Found(
+                    f"{name} (forming)", int(side[i]), idx[start],
+                    ((idx[p1[i]], v1[i]), (idx[p2[i]], neck), (idx[p3[i]], v3[i])),
+                    (((idx[p2[i]], neck), (idx[len(c) - 1], neck)),),
+                    float(neck - height if top else neck + height),
+                    {"height_atr": float(height / scale[i]), "mismatch_atr": float(abs(v1[i] - v3[i]) / scale[i]),
+                     "width": int(p3[i] - p1[i]), "level": float(neck)}))
     # One pattern can't fire twice on the same candle for the same side (overlapping triples).
     seen, unique = set(), []
     for p in found:
@@ -253,9 +271,9 @@ def five_swing_shapes(high, low, close, order=ORDER, tolerance=TOLERANCE, depth=
     def compute():
         piv, a, (pos, kind, price, conf) = _setup(high, low, close, order)
         if len(piv) < 5:
-            return []
+            return [], []
         h, lo, c, idx = high.to_numpy(float), low.to_numpy(float), close.to_numpy(float), close.index
-        found = []
+        found, forming = [], []
         for i in range(len(piv) - 4):
             p, k, v = pos[i:i + 5], kind[i:i + 5], price[i:i + 5]
             if not (k[0] == k[2] == k[4]) or p[4] - p[0] > max_width or p[4] - p[0] < 2 * MIN_WIDTH:
@@ -297,14 +315,20 @@ def five_swing_shapes(high, low, close, order=ORDER, tolerance=TOLERANCE, depth=
             extreme = sgn * peaks.max()
             t = _confirm(h, lo, c, conf[i + 4], level, side, extreme, max_wait)
             if t is None:
+                if _pending(h, lo, c, int(conf[i + 4]), side, extreme, max_wait):
+                    last = len(c) - 1
+                    forming.append(Found(f"{name} (forming)", side, idx[int(conf[i + 4])],
+                                         tuple((idx[p[j]], v[j]) for j in range(5)),
+                                         (((idx[line_start[0]], line_start[1]), (idx[last], level(last))),),
+                                         level(last) + side * height, metrics | {"level": float(level(last))}))
                 continue
             at_fire = level(t)
             metrics["break_atr"] = abs(c[t] - at_fire) / scale
             found.append(Found(name, side, idx[t], tuple((idx[p[j]], v[j]) for j in range(5)),
                                (((idx[line_start[0]], line_start[1]), (idx[t], at_fire)),),
                                at_fire + side * height, metrics))
-        return _unique(found)
-    return _memo("five", high, (order, tolerance, depth, max_width, max_wait), compute)
+        return _unique(found), forming
+    return _memo("five", high, (order, tolerance, depth, max_width, max_wait), compute)[0]
 
 
 # --- harmonics (X, A, B, C, D) ------------------------------------------------------------------------------
@@ -408,7 +432,7 @@ def trend_patterns(high, low, close, order=ORDER, swings=5, flat=0.5, fit=0.6, m
     def compute():
         piv, a, (pos, kind, price, conf) = _setup(high, low, close, order)
         if len(piv) < swings:
-            return []
+            return [], []
         h, lo, c, idx = high.to_numpy(float), low.to_numpy(float), close.to_numpy(float), close.index
         win = np.lib.stride_tricks.sliding_window_view
         P, K, V, C = win(pos, swings), win(kind, swings), win(price.astype(float), swings), win(conf, swings)
@@ -435,7 +459,7 @@ def trend_patterns(high, low, close, order=ORDER, swings=5, flat=0.5, fit=0.6, m
             ["Ascending triangle", "Descending triangle", "Symmetrical triangle", "Rising wedge",
              "Falling wedge", "Broadening formation", "Rectangle", "Rising channel", "Falling channel"],
             default="")
-        found = []
+        found, forming = [], []
         for i in np.flatnonzero(ok & (cls != "")):
             p0 = int(P[i, 0])
 
@@ -448,6 +472,14 @@ def trend_patterns(high, low, close, order=ORDER, swings=5, flat=0.5, fit=0.6, m
             t_up = _confirm(h, lo, c, begin, upper, 1, None, max_wait)
             t_dn = _confirm(h, lo, c, begin, lower, -1, None, max_wait)
             if t_up is None and t_dn is None:
+                if begin <= len(c) - 1 and begin + max_wait >= len(c) - 1:      # still inside its lines
+                    last = len(c) - 1
+                    forming.append(Found(f"{cls[i]} (forming)", 0, idx[begin],
+                                         tuple((idx[P[i, j]], V[i, j]) for j in range(swings)),
+                                         (((idx[p0], upper(p0)), (idx[last], upper(last))),
+                                          ((idx[p0], lower(p0)), (idx[last], lower(last)))),
+                                         float("nan"), {"class": str(cls[i]), "upper": float(upper(last)),
+                                                        "lower": float(lower(last))}))
                 continue
             side, t = (1, t_up) if t_dn is None or (t_up is not None and t_up < t_dn) else (-1, t_dn)
             line_at = upper(t) if side > 0 else lower(t)
@@ -459,8 +491,8 @@ def trend_patterns(high, low, close, order=ORDER, swings=5, flat=0.5, fit=0.6, m
                                (((idx[p0], upper(p0)), (idx[t], upper(t))),
                                 ((idx[p0], lower(p0)), (idx[t], lower(t)))),
                                line_at + side * gap_start[i], metrics))
-        return _unique(found)
-    return _memo("trend", high, (order, swings, flat, fit, max_width, max_wait), compute)
+        return _unique(found), forming
+    return _memo("trend", high, (order, swings, flat, fit, max_width, max_wait), compute)[0]
 
 
 def _unique(found: list) -> list:
@@ -649,3 +681,46 @@ def quality(d: dict, candles: pd.DataFrame) -> dict:
                 groups["breakout"]["apex_fraction"] = float((fired - ia) / (apex - ia))
 
     return {g: v for g, v in groups.items() if v}
+
+
+# --- forming patterns: shapes spotted but not yet confirmed (logged when first seen) -----------------------
+
+def _pending(h, lo, c, start, side, invalid, max_wait) -> bool:
+    """Known by `start`, not invalidated since, and its waiting window still open at the last candle.
+    (Called when no confirmation was found up to the end of the data.)"""
+    last = len(c) - 1
+    if start > last or start + max_wait < last:
+        return False
+    seg_h, seg_l = h[start:], lo[start:]
+    if invalid is not None and ((seg_l < invalid).any() if side > 0 else (seg_h > invalid).any()):
+        return False
+    return True
+
+
+def forming(high, low, close, order: int = ORDER) -> list[dict]:
+    """Every pattern whose shape is known but which hasn't confirmed yet, as of the last candle.
+
+    Same searches as the confirmed patterns (memoised, so no extra work after a scan). Harmonics are
+    complete at D, so they never "form". Trend patterns don't know their direction until they break:
+    side 0. Each item: {pattern, side, known_time, level, drawing}.
+    """
+    out = []
+    double_extremes(high, low, close, order)
+    items = list(_FORMING_DOUBLE) + _five_forming(high, low, close, order) + _trend_forming(high, low, close, order)
+    for f in items:
+        d = f.to_dict()
+        level = f.metrics.get("level")
+        out.append({"pattern": f.name, "side": f.side, "known_time": f.fired.isoformat(),
+                    "level": None if level is None else float(level), "drawing": d})
+    return out
+
+
+def _five_forming(high, low, close, order):
+    five_swing_shapes(high, low, close, order)            # make sure the memo is filled
+    key_params = (order, TOLERANCE, DEPTH, int(MAX_WIDTH * 1.5), MAX_WAIT)
+    return _memo("five", high, key_params, lambda: ([], []))[1]
+
+
+def _trend_forming(high, low, close, order):
+    trend_patterns(high, low, close, order)
+    return _memo("trend", high, (order, 5, 0.5, 0.6, MAX_WIDTH, 30), lambda: ([], []))[1]

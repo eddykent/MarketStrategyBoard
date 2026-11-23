@@ -328,6 +328,17 @@ If the backtest ever needs to be separate (a hosted version, heavy strategy-find
 - **Risk:** `[risk]` in settings.toml: `account_balance`, `account_currency`, `risk_percent` (default 10,000 GBP, 1%). Each signal gets a **trade plan**: entry, stop, target, pips, reward:risk, **position size in lots** (risk money / (stop pips x pip value per lot)), money at risk and at target, in the account currency. Pip values are converted with the latest closes of the 28 pairs (`forexstrategyboard/risk.py`). Warnings for a wrong-side stop/target or a size below 0.01 lots.
 - **Later:** the track record should use each strategy's own exits (and a coin flip with the same exits); loading/saving strategies comes with the strategy builder/finder.
 
+## Plugin ideas (Edward, 2026-11-23)
+
+All go through the same plugin socket (`forexstrategyboard.plugins`), so none of their code or heavy dependencies ever ships in the free app:
+
+| Plugin | Status | Notes |
+|---|---|---|
+| **Backtester** (paid) | **in progress** | `ForexStrategyBoard-backtest`: track records (own exits, R, coin flip, quality buckets), signal import/export; next: full backtests and the strategy finder |
+| **News reader** | idea | its own service; central-bank calendar first, then general news; news as filters and chart regions, always citing the source |
+| **ML layer** | idea, much later | meta-labelling on the signal log, walk-forward only (see below) |
+| **Live trading** | idea | placing orders through a broker's API. Today "placing trades automatically" is a **non-goal**, so this would be a deliberate change: strictly opt-in, separate plugin, demo account first, hard risk limits (max size, max daily loss, kill switch), every order logged and linked to its signal, and a check of the FCA position before anyone else uses it. The OANDA adapter stays read-only; trading code would live only in the plugin. |
+
 ## ML layer plugin (Edward's idea, 2026-11-23: much later)
 
 A plugin that adds machine learning on top of what the engine already records. Not designed yet; notes so the idea isn't lost:
@@ -335,6 +346,16 @@ A plugin that adds machine learning on top of what the engine already records. N
 - **Most promising first use: "meta-labelling".** Keep strategies as they are, and train a model to estimate *which of a strategy's signals are likely to work* from their features (filters, strength, pattern quality, timeframe, volatility). It's a filter learned from data, and its value can be measured the same way as any filter: strategy-with-model vs strategy-alone, against a coin flip.
 - **Ground rules (lessons from AIR):** no look-ahead in features; **walk-forward validation** only (train on the past, test on later, locked data); the same **overfitting view** as the strategy finder; results judged in R after spread, with sample sizes. AIR's ANN/XGBoost scaffolding can be a reference, not copied.
 - **Packaging:** its own plugin through the same socket (`forexstrategyboard.plugins`), so heavy ML dependencies never touch the free app. Free or paid: undecided.
+
+## Built 2026-11-23 (later): builder, generic verdicts, signal I/O, quality buckets, forming patterns
+
+- **Verdict and score from filters** (no longer forex-specific): `filters agree` (all counted filters passed), `mixed` (at least half), `filters against`, `no filters`; score = % of counted filters passed. Currency strength is just another filter. A **reversal's own-timeframe strength check is shown but not counted** (`counts: false`): reversals fight their own timeframe by design.
+- **Strategy builder (free):** `strategy_store.py` keeps your strategies as JSON in `%LOCALAPPDATA%\ForexStrategyBoard\strategies`, checked by the engine before saving. **Enabled ones run live** next to `core` and `patterns` (logged, track-recorded). New strategies get a **random human-readable name** (e.g. "Cobalt Summit"). Export/import as JSON (format_version 1); an id clash is refused (409) unless overwriting, or imported as a copy with a free id ("keep both"). Built-ins are read-only: duplicate to edit. The dashboard's **Strategies** dialog edits triggers, filters (with timeframe) and exits.
+- **Signal panel in a modal** over the dashboard.
+- **Signal log schema v3** (old logs migrated on open, keeping every row): source can be `imported`; a `forming` table.
+- **Signal import/export (paid):** JSON or CSV from the add-on; imported rows keep first_seen, bid/ask, code_version and strategy, never count as this computer's live record, and a clash keeps the local row.
+- **Track record by pattern quality (paid):** each quality metric splits a pattern strategy's backtested signals into thirds (lowest/middle/highest) with win rate and R per third (needs 10+ decided trades per third).
+- **Forming patterns logged when first seen:** shape known (its last swing confirmed) but not yet confirmed by a close through its line, within its waiting window and not invalidated; with first_seen and bid/ask, once per pattern. Double/triple/H&S and trend patterns (trend ones have no side until they break); harmonics are complete at D, so they never "form". On real data: ~60 forming at a time, mostly broadening formations (their rule could be tightened). `GET /api/forming`. Not yet shown in the dashboard.
 
 ## Import and export (Edward, 2026-11-23)
 
