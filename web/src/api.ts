@@ -37,7 +37,20 @@ export type Verdict =
   | "against trend"
   | "counter-trend";
 
+/** One part of what produced a signal: its trigger, or a filter it was checked against. */
+export interface Component {
+  kind: "trigger" | "filter" | "pattern";
+  name?: string;
+  condition?: string;
+  timeframe?: string | null;
+  left?: number | null;
+  right?: number | null;
+  value?: number | null;
+  passed?: boolean;
+}
+
 export interface Signal {
+  strategy: string;
   time: string;
   close_time: string;
   pair: string;
@@ -53,6 +66,7 @@ export interface Signal {
   gap: number | null;
   gap_htf: number | null;
   score: number | null;
+  components: Component[];
 }
 
 export interface Signals {
@@ -61,6 +75,38 @@ export interface Signals {
   as_of: string | null;
   count: number;
   signals: Signal[];
+}
+
+export interface ChartPanel {
+  id: string;                    // "price", or an indicator like "RSI(14)"
+  levels: number[];              // horizontal lines: trigger/filter levels, plus the centre
+  bounds: [number, number] | null;
+}
+
+export interface ChartSeries {
+  ref: string;                   // e.g. "EMA(50)", "Bollinger(20,2).lower"
+  panel: string;
+  kind: "oscillator" | "price" | "paired" | "neutral";
+  values: (number | null)[];
+}
+
+export interface ChartMarker {
+  time: string;
+  strategy: string;
+  signal: string;
+  side: "BUY" | "SELL";
+  detail: string;
+  price: number | null;
+}
+
+export interface Chart {
+  pair: string;
+  timeframe: string;
+  step_minutes: number;
+  candles: { time: string[]; open: number[]; high: number[]; low: number[]; close: number[] };
+  panels: ChartPanel[];
+  series: ChartSeries[];
+  signals: ChartMarker[];
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -74,5 +120,11 @@ export const api = {
   strength: (method: Method) => request<Strength>(`/api/strength?method=${method}`),
   signals: (method: Method, bars: number) =>
     request<Signals>(`/api/signals?method=${method}&bars=${bars}`),
+  chart: (pair: string, tf: string, opts: { bars?: number; end?: string; conditions?: string[] } = {}) => {
+    const q = new URLSearchParams({ tf, bars: String(opts.bars ?? 300) });
+    if (opts.end) q.set("end", opts.end);
+    for (const c of opts.conditions ?? []) q.append("conditions", c);
+    return request<Chart>(`/api/chart/${pair}?${q}`);
+  },
   refresh: () => request<{ refreshing: boolean }>("/api/refresh", { method: "POST" }),
 };

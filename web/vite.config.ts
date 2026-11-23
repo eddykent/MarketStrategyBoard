@@ -7,6 +7,8 @@ import react from "@vitejs/plugin-react";
 // so `python -m fxboard serve` serves it directly and buyers never need Node.
 export default defineConfig({
   plugins: [react()],
-  build: { outDir: "../fxboard/static", emptyOutDir: true },
+  // Plotly (~1.2 MB) is its own chunk, loaded only when a chart first opens, so the dashboard
+  // itself stays small. The limit is raised so that expected chunk doesn't warn on every build.
+  build: { outDir: "../fxboard/static", emptyOutDir: true, chunkSizeWarningLimit: 1300 },
   server: { port: 5173, proxy: { "/api": "http://127.0.0.1:8000" } },
 });

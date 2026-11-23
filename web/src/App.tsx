@@ -98,6 +98,7 @@ export default function App() {
           onAgreeOnly={setAgreeOnly}
           focus={focus}
           onClearFocus={() => setFocus(null)}
+          timeframes={status?.timeframes ?? []}
         />
       </main>
       <footer className="muted small">

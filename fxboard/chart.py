@@ -1,0 +1,112 @@
+"""Chart data for one pair and timeframe: candles, the series a signal's conditions use, and signal markers.
+
+The chart draws what a signal is made of. Give it condition strings (straight from a signal's
+`components`) and it works out which series to draw and where:
+  * price-like series (EMA, Bollinger bands, raw high/low) go over the candles
+  * everything else (RSI, CCI, MACD...) gets its own panel underneath, one per indicator
+  * numeric levels in the conditions (30, 70, -100...) are drawn as lines on their panel
+Any indicator in the registry can be charted this way, with no chart code of its own.
+"""
+
+from __future__ import annotations
+
+import math
+
+import pandas as pd
+
+from fxboard.engine.conditions import Condition
+from fxboard.engine.registry import Evaluator, Ref
+from fxboard.engine.resample import complete_bars, resample
+from fxboard.engine.strategy import Strategy
+from fxboard.markets import TIMEFRAMES, timeframes_from
+
+PRICE_PANEL = "price"
+
+
+def panel_of(ref: Ref) -> str:
+    """Which panel a series belongs on: over the candles, or its indicator's own panel."""
+    if ref.kind == "price":
+        return PRICE_PANEL
+    spec = ref.indicator
+    return f"{spec.name}({','.join(_fmt(p) for p in ref.params)})"
+
+
+def chart_data(base_candles: pd.DataFrame, pair: str, tf: str, base: str = "15m", bars: int = 300,
+               end: pd.Timestamp | None = None, conditions: list[str] | tuple = (),
+               strategies: list[Strategy] | tuple = ()) -> dict:
+    """Everything the dashboard needs to draw one chart.
+
+    end: the last candle to show (open time); None = the latest. The window is the `bars`
+         completed candles up to it. Indicators are computed on the full history first, so
+         the first candles on screen already have proper values.
+    """
+    tfs = timeframes_from(base)
+    if tf not in tfs:
+        raise ValueError(f"Timeframe {tf!r} isn't available; use one of {', '.join(tfs)}")
+    step = pd.Timedelta(minutes=TIMEFRAMES[base])
+    until = base_candles.index[-1] + step
+    all_bars = {t: complete_bars(resample(base_candles, t, base), t, until) for t in tfs}
+    df = all_bars[tf]
+    if df.empty:
+        return {"pair": pair, "timeframe": tf, "candles": _columns(df), "panels": [], "series": [], "signals": []}
+
+    stop = df.index.searchsorted(end, side="right") if end is not None else len(df)
+    window = df.iloc[max(0, stop - bars):stop]
+
+    # The series and levels the conditions use, grouped into panels.
+    parsed = [Condition.parse(c) for c in dict.fromkeys(conditions)]
+    refs: dict[str, Ref] = {}
+    levels: dict[str, set[float]] = {}
+    for cond in parsed:
+        sides = [cond.left] + ([cond.right] if isinstance(cond.right, Ref) else [])
+        for r in sides:
+            if r.indicator is None:
+                continue                         # open/high/low/close: the candles already show them
+            r = Ref(r.name, r.params, r.output)  # draw the series itself; [1] shifts are the same line
+            refs.setdefault(str(r), r)
+        if isinstance(cond.right, (int, float)):
+            levels.setdefault(panel_of(cond.left), set()).add(float(cond.right))
+
+    ev = Evaluator(df)
+    series = []
+    for text, ref in refs.items():
+        values = ev(ref).reindex(window.index)
+        series.append({"ref": text, "panel": panel_of(ref), "kind": ref.kind,
+                       "values": [_num(v) for v in values]})
+
+    panels = [PRICE_PANEL] + sorted({s["panel"] for s in series} - {PRICE_PANEL})
+    panel_info = []
+    for p in panels:
+        spec = None if p == PRICE_PANEL else next(r for r in refs.values() if panel_of(r) == p).indicator
+        lv = levels.get(p, set())
+        if p != PRICE_PANEL and spec.centre is not None and lv:
+            lv = lv | {float(spec.centre)}       # the centre line helps read an oscillator
+        panel_info.append({"id": p, "levels": sorted(lv) if p != PRICE_PANEL else [],
+                           "bounds": list(spec.bounds) if spec is not None and spec.bounds else None})
+
+    signals = []
+    for strat in strategies:
+        found = strat.run(all_bars, tf, tfs)
+        found = found[(found.index >= window.index[0]) & (found.index <= window.index[-1])]
+        for t, s in found.iterrows():
+            signals.append({"time": t.isoformat(), "strategy": s.strategy, "signal": s.signal,
+                            "side": "BUY" if s.direction > 0 else "SELL", "detail": s.detail,
+                            "price": _num(window.at[t, "low"] if s.direction > 0 else window.at[t, "high"])})
+
+    return {"pair": pair, "timeframe": tf, "step_minutes": TIMEFRAMES[tf],
+            "candles": _columns(window), "panels": panel_info, "series": series, "signals": signals}
+
+
+def _columns(df: pd.DataFrame) -> dict:
+    """Column-wise candles: much smaller JSON than one object per candle."""
+    return {"time": [t.isoformat() for t in df.index],
+            **{c: [_num(v) for v in df[c]] for c in ("open", "high", "low", "close")}}
+
+
+def _num(x) -> float | None:
+    x = float(x)
+    return None if math.isnan(x) or math.isinf(x) else round(x, 6)
+
+
+def _fmt(x) -> str:
+    return str(int(x)) if float(x).is_integer() else str(x)

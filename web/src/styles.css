@@ -12,9 +12,12 @@
   --good-bg: #dff3ea;  --good-fg: #145c40;
   --warn-bg: #fbeadb;  --warn-fg: #8a4610;
   --neutral-bg: #e8ebf0; --neutral-fg: #3e4a59;
-  --buy: #157a53;
+  --buy: #0a5fd6;
   --sell: #b83232;
   --radius: 10px;
+  --bull-fill: rgba(0, 100, 255, 0.9);  --bull-line: rgba(20, 150, 255, 0.9);
+  --bear-fill: rgba(255, 70, 70, 0.9);  --bear-line: rgba(255, 20, 50, 0.9);
+  --keyinfo: rgba(255, 200, 0, 0.22);
   --shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
   color-scheme: light;
 }
@@ -33,7 +36,7 @@
     --good-bg: #133a2c;  --good-fg: #7fe0b4;
     --warn-bg: #3d2a17;  --warn-fg: #f2b878;
     --neutral-bg: #232a34; --neutral-fg: #b6c0cd;
-    --buy: #45c98f;
+    --buy: #4d9bff;
     --sell: #f07a76;
     --shadow: none;
     color-scheme: dark;
@@ -44,7 +47,7 @@
   --bg: #0e1217; --surface: #161b22; --surface-2: #1d232c; --border: #2a323d;
   --text: #e6eaf0; --muted: #8d98a7; --accent: #2f9e80; --pos: #2fbf85; --neg: #e5605e;
   --good-bg: #133a2c; --good-fg: #7fe0b4; --warn-bg: #3d2a17; --warn-fg: #f2b878;
-  --neutral-bg: #232a34; --neutral-fg: #b6c0cd; --buy: #45c98f; --sell: #f07a76; --shadow: none;
+  --neutral-bg: #232a34; --neutral-fg: #b6c0cd; --buy: #4d9bff; --sell: #f07a76; --shadow: none;
   color-scheme: dark;
 }
 
@@ -173,3 +176,14 @@ footer { margin-top: 20px; text-align: center; }
   .app { padding: 16px; }
   .controls { width: 100%; justify-content: space-between; }
 }
+
+/* --- chart ------------------------------------------------------------------ */
+.chart-box { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
+.chart-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; justify-content: space-between; }
+.chart-head h3 { margin: 0; }
+.chart-tfs { display: flex; gap: 4px; }
+.chart-tfs button { padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface);
+  color: var(--text); cursor: pointer; font: inherit; font-size: 12px; }
+.chart-tfs button.active { background: var(--buy); border-color: var(--buy); color: #fff; }
+.chart { width: 100%; min-height: 320px; }
+.chart-note { margin-top: 4px; }

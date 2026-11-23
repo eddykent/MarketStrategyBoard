@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useState } from "react";
 import type { Signal, Verdict } from "../api";
 import { signed, when } from "../format";
+import { SignalChart } from "./SignalChart";
 
 const VERDICT_TONE: Record<Verdict, "good" | "neutral" | "warn"> = {
   "trend agrees": "good",
@@ -80,12 +81,13 @@ interface Props {
   onAgreeOnly: (v: boolean) => void;
   focus: string | null;
   onClearFocus: () => void;
+  timeframes: string[];
 }
 
-const key = (s: Signal) => `${s.time}|${s.pair}|${s.timeframe}|${s.signal}`;
+const key = (s: Signal) => `${s.strategy}|${s.time}|${s.pair}|${s.timeframe}|${s.signal}`;
 
 export function SignalList({ sort, onSort, signals: unsorted, total, bars, onBars, agreeOnly, onAgreeOnly, focus,
-                             onClearFocus }: Props) {
+                             onClearFocus, timeframes }: Props) {
   const [open, setOpen] = useState<string | null>(null);
   const signals = useMemo(() => sortSignals(unsorted, sort), [unsorted, sort]);
   const clickHeader = (key: SortKey, firstDesc = false) =>
@@ -118,7 +120,7 @@ export function SignalList({ sort, onSort, signals: unsorted, total, bars, onBar
       </div>
 
       <p className="muted small">
-        Showing {signals.length} of {total}. Click a column to sort, a row for the reasons.
+        Showing {signals.length} of {total}. Click a column to sort, a row for the reasons and its chart.
         {(sort.key !== DEFAULT_SORT.key || sort.desc !== DEFAULT_SORT.desc) && (
           <> <button className="link small" onClick={() => onSort(DEFAULT_SORT)}>Reset to best backed first</button></>
         )}
@@ -174,7 +176,8 @@ export function SignalList({ sort, onSort, signals: unsorted, total, bars, onBar
                               <p className="muted">
                                 {s.style === "momentum"
                                   ? "Momentum signal: expects the move to continue."
-                                  : "Reversal signal: expects price to turn."}
+                                  : "Reversal signal: expects price to turn."}{" "}
+                                Strategy: <strong>{s.strategy}</strong>.
                               </p>
                             </div>
                             <div>
@@ -194,6 +197,7 @@ export function SignalList({ sort, onSort, signals: unsorted, total, bars, onBar
                               <p className="muted">Score {signed(s.score, 1)}</p>
                             </div>
                           </div>
+                          <SignalChart signal={s} timeframes={timeframes} />
                         </td>
                       </tr>
                     )}

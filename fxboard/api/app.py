@@ -20,6 +20,9 @@ from starlette.status import HTTP_202_ACCEPTED
 
 from fxboard import __version__
 from fxboard.api.state import BoardState
+from fxboard.chart import chart_data
+from fxboard.data.base import utc
+from fxboard.engine.strategy import builtin
 from fxboard.engine.resample import bar_close, resample
 from fxboard.markets import PAIRS, TIMEFRAMES, timeframes_from
 
@@ -143,6 +146,22 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
             "first_seen": _iso(r.first_seen),
             "bid": _num(r.bid), "ask": _num(r.ask), "code_version": r.code_version, "source": r.source,
         } for _, r in df.iterrows()]}
+
+    @app.get("/api/chart/{pair}")
+    def chart(pair: str, tf: str = "1h", bars: int = Query(300, ge=10, le=3000), end: str | None = None,
+              conditions: list[str] = Query([])):
+        """Candles + the series a signal's conditions use + signal markers. See fxboard/chart.py."""
+        pair = pair.upper()
+        if pair not in PAIRS:
+            raise HTTPException(404, f"Unknown pair {pair}")
+        base = state.candles.get(pair)
+        if base is None:
+            raise HTTPException(404, f"No data for {pair} yet")
+        try:
+            return chart_data(base, pair, tf, state.settings.base_timeframe, bars, utc(end) if end else None,
+                              conditions, [builtin("core")])
+        except ValueError as e:
+            raise HTTPException(422, str(e))
 
     @app.get("/api/candles/{pair}")
     def candles(pair: str, tf: str = "1h", bars: int = Query(200, ge=1, le=5000)):
