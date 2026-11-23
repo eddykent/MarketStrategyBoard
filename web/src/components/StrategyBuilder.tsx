@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, type StrategyFile, type StrategyInfo } from "../api";
+import { BacktestPanel, FinderPanel } from "./BacktestPanels";
 import { ErrorBoundary } from "./ErrorBoundary";
 
 type Exit = Record<string, number | string>;
@@ -21,7 +22,8 @@ function slug(s: string) {
 }
 
 /** Build, edit, enable, import and export your own strategies (built-ins: duplicate to edit). */
-export function StrategyBuilder({ onChanged }: { onChanged: () => void }) {
+export function StrategyBuilder({ onChanged, features = [] }: { onChanged: () => void; features?: string[] }) {
+  const [finding, setFinding] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [list, setList] = useState<StrategyInfo[]>([]);
@@ -53,6 +55,7 @@ export function StrategyBuilder({ onChanged }: { onChanged: () => void }) {
   };
 
   const create = () => {
+    setFinding(false);
     api.strategyName().then(({ name, id }) => { setDraft(blank(name, id)); setReadOnly(false); setIsNew(true); setMessage(null); })
       .catch((e: Error) => say(e.message, true));
   };
@@ -133,12 +136,14 @@ export function StrategyBuilder({ onChanged }: { onChanged: () => void }) {
           <div className="builder-list">
             <button className="primary small-btn" onClick={create}>+ New strategy</button>
             <button className="small-btn" onClick={() => fileInput.current?.click()}>Import .json…</button>
+            {features.includes("finder") && (
+              <button className="small-btn" onClick={() => { setFinding(true); setDraft(null); }}>Find strategies…</button>)}
             <input ref={fileInput} type="file" accept=".json,application/json" hidden
                    onChange={(e) => { const f = e.target.files?.[0]; if (f) importFile(f); e.target.value = ""; }} />
             <ul>
               {list.map((s) => (
                 <li key={s.id}>
-                  <button className={draft?.id === s.id ? "active" : undefined} onClick={() => edit(s)}>
+                  <button className={draft?.id === s.id ? "active" : undefined} onClick={() => { setFinding(false); edit(s); }}>
                     {s.name} <span className="muted small">{s.builtin ? "built-in" : s.enabled ? "· live" : "· off"}
                     {s.error ? " · broken file" : ""}</span>
                   </button>
@@ -148,7 +153,8 @@ export function StrategyBuilder({ onChanged }: { onChanged: () => void }) {
           </div>
           <div className="builder-form"><ErrorBoundary label="the strategy editor">
             {message && <p className={message.bad ? "banner" : "muted small"} role={message.bad ? "alert" : undefined}>{message.text}</p>}
-            {!draft && <p className="muted">Choose a strategy, or make a new one. Conditions use the same words as
+            {finding && !draft && <FinderPanel onSaved={() => { reload(); onChanged(); }} />}
+            {!draft && !finding && <p className="muted">Choose a strategy, or make a new one. Conditions use the same words as
               filter regions, e.g. <code>RSI(14) crosses_below 30</code>, <code>close above EMA(200)</code>.</p>}
             {draft && (
               <>
@@ -198,6 +204,7 @@ export function StrategyBuilder({ onChanged }: { onChanged: () => void }) {
                   {!readOnly && !isNew && <button className="link" onClick={remove}>Delete</button>}
                   {!readOnly && <button className="primary" onClick={() => save(!isNew)}>Save</button>}
                 </div>
+                {features.includes("backtest") && !isNew && <BacktestPanel key={draft.id} strategyId={draft.id} />}
               </>
             )}
           </ErrorBoundary></div>

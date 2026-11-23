@@ -48,7 +48,8 @@ export function StatusBar({ status, now, onRefresh, onStrategiesChanged }: Props
       </dl>
 
       <div className="controls">
-        <StrategyBuilder onChanged={onStrategiesChanged} />
+        <StrategyBuilder onChanged={onStrategiesChanged}
+                         features={(status?.plugins ?? []).flatMap((p) => p.features)} />
         <button className="primary" onClick={onRefresh} disabled={busy}>
           {busy ? "Refreshing…" : "Refresh now"}
         </button>

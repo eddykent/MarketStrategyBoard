@@ -298,3 +298,11 @@ tr.row.open td { background: color-mix(in srgb, var(--buy) 12%, var(--surface));
 .card-head .segmented button { padding: 2px 10px; font-size: 12px; }
 .forming-card:not(:has(details)) { display: none; }
 .compact-table td, .compact-table th { padding: 3px 8px; font-size: 12px; }
+
+/* --- backtest and finder (paid add-on) ------------------------------------------------------- */
+.backtest, .finder { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+.row-between { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; margin: 6px 0; }
+.stat-grid div { background: var(--surface-2); border-radius: 6px; padding: 6px 8px; display: grid; }
+.stat-grid span { font-size: 11px; color: var(--muted); }
+.good-text { color: var(--buy); font-weight: 600; }

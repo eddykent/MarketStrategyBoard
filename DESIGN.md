@@ -334,10 +334,22 @@ All go through the same plugin socket (`forexstrategyboard.plugins`), so none of
 
 | Plugin | Status | Notes |
 |---|---|---|
-| **Backtester** (paid) | **in progress** | `ForexStrategyBoard-backtest`: track records (own exits, R, coin flip, quality buckets), signal import/export; next: full backtests and the strategy finder |
+| **Backtester** (paid) | **built 2026-11-23** (backtests + strategy finder) | `ForexStrategyBoard-backtest`: track records (own exits, R, coin flip, quality buckets), signal import/export; next: full backtests and the strategy finder |
 | **News reader** | idea | its own service; central-bank calendar first, then general news; news as filters and chart regions, always citing the source |
 | **ML layer** | idea, much later | meta-labelling on the signal log, walk-forward only (see below) |
 | **Live trading** | **parked (2026-11-23)**: Edward's own use only, not for sale | placing orders through a broker's API. Today "placing trades automatically" is a **non-goal**, so this would be a deliberate change: strictly opt-in, separate plugin, demo account first, hard risk limits (max size, max daily loss, kill switch), every order logged and linked to its signal, and a check of the FCA position before anyone else uses it. The OANDA adapter stays read-only; trading code would live only in the plugin. |
+
+## Backtests and the strategy finder (paid; built 2026-11-23)
+
+- **Backtest** (`backtest.py`): the strategy's signals over the whole history, scored exactly like the track record (own exits, bid/ask, R). Equity curve in R and in money (risking `risk_percent` of the running balance per trade), max drawdown, profit factor, worst losing run, per-trade Sharpe, and results by pair, timeframe and month. **Limitation shown with it:** every signal is taken even when trades overlap; no position limits or margin yet.
+- **First finding (`core`, a year, 28 pairs):** 155,594 trades, 40% won, -0.31R per trade overall, but by timeframe: 15m -40,855R, 1h -6,259R, 4h -822R, **D +20.4R (52%), W +13.8R (57%)**. Spread is what kills short timeframes; the same rules are slightly positive on D and W.
+- **Strategy finder** (`finder.py`): combines a trigger (10 candidates: RSI/Stochastic/CCI/Williams %R dips, Bollinger break, MACD/EMA50/Supertrend/Aroon crosses, Donchian breakout) with up to two filters (8 candidates on various timeframes) and an exit (4 options). Everything expensive is precomputed once (~1 minute: each trigger run, each trade scored under each exit, each filter checked at each event); then each combination is an AND of arrays (300 in ~0.3 s). Runs as a background job with progress.
+- **Overfitting view:** ranked on the older 70% of history only; the newer 30% is the unseen test. Results show both, plus the design/test correlation across all candidates (high can just mean costs hit everyone alike; near zero means the ranking is luck). First run: the top find made +0.11R on design and -0.25R on test. Each find gets a random name and can be saved as a strategy (switched off).
+- **Next:** position limits / overlap handling in backtests; strength filters and pattern triggers in the finder; walk-forward (several rolling design/test splits) rather than one split.
+
+## Pattern metrics as percentages (Edward's question, 2026-11-23: proposed)
+
+Make metrics comparable by showing each as a **percentile**: "this double top's height is in the 82nd percentile of all double tops found on 1h over the last year". Every metric then reads 0-100% the same way, across metrics and families, with the raw value on hover. Distributions come from the full-history pattern searches (per family and timeframe), recomputed with each refresh. (Showing ATR sizes as % of ATR would only be cosmetic.)
 
 ## ML layer plugin (Edward's idea, 2026-11-23: much later)
 
