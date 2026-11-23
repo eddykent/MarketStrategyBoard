@@ -124,6 +124,25 @@ Rules that check the **same pair on another timeframe** when a signal fires, usi
 
 **First question it answers:** do "trend agrees" signals beat "against trend" ones? If not, the strength-judging idea needs rethinking.
 
+### Repainting and mid-candle signals (discussed 2026-11-23)
+
+- **Repainting:** a signal checked on the unfinished (live) candle can fire and then disappear before the candle closes. A backfill only ever sees closed candles, so it never sees these "ghost" signals, and backfilled records look better than live ones.
+- **Idea (liked, not built yet):** log signals mid-candle, and record it when a signal disappears. The repaint rate per signal is then something we can measure and show.
+- **Monotone signals can't repaint.** Within a candle, the high can only rise and the low can only fall. A signal that only gets truer as the high rises or the low falls, and never uses the close, stays fired once it fires. Example: "high > highest high of the previous 20 bars".
+- **Signals that can repaint:** anything that uses the close (RSI, MA crosses, engulfing, close above a level); conditions that need something *not* to happen (e.g. "Aroon Up > 70 and Aroon Down < 30", where a new low later in the candle sends Aroon Down to 100); and crossovers that mix both sides.
+- **Plan:** tag each signal type `monotone: true/false` in code. Monotone signals should show a 0% repaint rate, so any repaint from one is a bug (or the data feed revising a high or low). That makes the repaint rate a test as well as a feature.
+- Note: this changes the current rule that `detect()` only uses completed candles. The live, mid-candle check must be kept separate from the closed-candle results that backfills reproduce.
+
+### Backtest fill rules (decided 2026-11-23)
+
+A backtest knows a signal fired *in* a candle, but not *when*. Only the live log has the real first-seen time and bid/ask.
+- **Entry, monotone level signals:** the price is known even though the time isn't, because it fires at the level. Long: `entry = max(open, level)` (the open covers a gap through the level); short: `entry = min(open, level)`. Then add the spread (buy at the ask, sell at the bid).
+- **Entry, non-monotone signals:** at the close of the signal candle (or the next candle's open).
+- **Exits in one candle: assume the worst (current rule).** If one candle touches both the stop loss and the take profit, count it as a stop.
+- **Backtest honesty check:** once the live log has a few weeks of entries, run the backtest over the same period and compare its assumed fills with what live actually saw. The gap shows how optimistic the backtest is. It could be a number shown in the paid add-on.
+
+**Notes / later: partial candle exit check.** Replace "assume the worst" for ambiguous candles by looking at lower-timeframe bars inside the candle (e.g. 1m inside 15m) to see which of the stop or target was hit first. Only fetch them for the ambiguous candles, which keeps it cheap. Dukascopy offers free FX data down to tick level (check its terms first).
+
 ## Vectorised, instrument-agnostic engine (decided 2026-11-22)
 
 The engine should run every indicator, signal and pattern over **all instruments at once** (a time × instrument panel, like AIR's pairs × bars × channels cube), not loop over them. This makes it faster and keeps one code shape everywhere, and it means the engine can be ported to **stocks, indices, crypto, etc.** later.
@@ -234,5 +253,7 @@ On start it serves the cached data at once, then downloads anything new in the b
 - [ ] Weekly (and to a lesser degree daily) strength is thin on 1 year of history: about 52 weekly bars, 14 of them used to warm up the indicator. Fetch more history for D/W, or download D/W candles directly.
 - [ ] Which signals count as "promising" in v0.1, and how they're ranked.
 - [ ] Download bid/ask candles as well as mid, for realistic spreads in backfills and track records?
+- [ ] Partial candle exit check: use lower-timeframe bars to settle candles that hit both the stop and the target (see "Backtest fill rules").
+- [ ] Mid-candle signal logging: how often to scan the live candle, and how to store a signal that disappeared (a `repainted` flag, or a `last seen` time?).
 - [ ] Keep the server running more (e.g. start with Windows) so the live log has fewer gaps?
 - [ ] Desktop packaging for v1.0: browser app plus local server, or a wrapper (e.g. Tauri/Electron)?
