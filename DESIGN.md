@@ -204,6 +204,14 @@ Each part goes into the created signal's `components` list with its value and pa
 - **First findings on a year of real data (sobering, and the point of the product):** `core` overall won 30% of 155,859 trades vs a coin flip's 29%: better than random, but still about -0.4R per trade after spread. Double tops/bottoms: 28% vs 29%. **Spread is the main reason the coin flip sits well under 50%:** on 15m, where 1 ATR can be 5-10 pips, a 2-3 pip spread moves the target further away and the stop closer. Worth showing users plainly, and a reason to favour higher timeframes or wider targets.
 - **Next for it:** a "partial candle exit check" for same-candle hits; target/stop multiples as settings; per-quality-metric breakdowns for patterns; bigger history.
 
+**Uses each strategy's own exits (2026-11-23, Edward's request):**
+- Stop and target come from the strategy's `exits`, placed from the signal candle's close exactly as the trade plan shows them. Filled at the ask/bid (or the bid/ask logged live) and exited at the price you'd get, so the spread makes the stop a little further and the target a little nearer.
+- **Results in R:** a win = reward / risk measured from the actual fill; a loss = -1R. "Makes money" is judged on the **average R and its 95% range**, not the win rate (a 2R target can make money winning 40%). Exits on the wrong side of the fill count as *invalid*, not as trades.
+- **The coin flip uses the same exit rules** from every candle (ATR, pips, indicator or reward multiple), so the comparison is like for like.
+- On a year of real data, `core` (1 ATR each way): 39% won vs 38% for the coin flip, still -0.33R per trade after spread. (Before this change the target was measured from the spread-inflated fill, charging the spread twice: 30%.)
+
+**Full history stays available for the paid side (Edward, 2026-11-23):** the 2,500-candle window applies ONLY to the free app's live scan. Track records, full backtests (v0.6) and the **strategy finder (paid add-on)** scan the whole history; the free engine exposes that through `scan(recent_bars=None)`.
+
 **Two accuracies (Edward, 2026-11-23), both in the paid add-on:**
 - **Trigger accuracy:** each trigger condition measured on its own, with no filters (e.g. every time `RSI(14) crosses_below 30` happened). A fact about the indicator, shared by every strategy that uses it.
 - **Strategy accuracy:** the same measure on the signals a strategy actually created, i.e. after its filters, from its signals backtested (and from the live log as it grows).
@@ -301,7 +309,7 @@ The engine should run every indicator, condition and pattern over **all instrume
 |---|---|---|
 | **Engine** | indicators, signals, patterns, strength, signal log | library inside ForexStrategyBoard (could later become `forexstrategyboard-core`) |
 | **ForexStrategyBoard app** | API + React UI | the main process |
-| **`forexstrategyboard-backtest`** (paid) | track records, hit rates, backtests, later the strategy finder | **in-process plugin.** It must run exactly the same `detect()` code as the live scan, so it uses the engine and never copies it |
+| **`forexstrategyboard-backtest`** (paid) | track records, hit rates, full-history backtests, and the strategy finder (decided 2026-11-23: paid) | **in-process plugin.** It must run exactly the same `detect()` code as the live scan, so it uses the engine and never copies it |
 | **News reader** | separate project / product | **its own service** (own data, own schedule, own dependencies such as an LLM key). ForexStrategyBoard calls a small API (e.g. `GET /events?currencies=JPY,USD&since=...` returning events with citations). If it isn't running, news filters show "news unavailable" and everything else still works |
 
 If the backtest ever needs to be separate (a hosted version, heavy strategy-finder runs), the boundary already exists, so splitting it off is a small job.
