@@ -265,13 +265,12 @@ def test_quality_groups_on_a_textbook_double_top():
     df = path_candles((30, STEP), *DOUBLE_TOP, (30, -STEP))
     d = next(p for p in double_extremes(df.high, df.low, df.close)).to_dict()
     q = quality(d, df)
-    assert {"accuracy", "clarity", "context", "projection", "breakout", "state"} <= set(q)
+    assert {"accuracy", "clarity", "context", "projection", "breakout"} <= set(q) and "state" not in q
     assert q["accuracy"]["mismatch_atr"] == 0 and q["accuracy"]["spacing_unevenness"] == 0
     assert q["clarity"]["closes_through_lines"] == 0 and q["clarity"]["height_atr"] > 1.5
     assert q["context"]["prior_trend"] == "up"                      # a top needs a rise into it
     assert q["projection"]["stop_beyond_pattern"] == pytest.approx(df.high.max())
     assert q["projection"]["reward_risk"] > 0
-    assert q["state"]["status"] == "target reached" and q["state"]["age_candles"] > 0
 
 
 def test_quality_harmonic_ratio_error_is_small_when_built_to_the_ratios():
@@ -286,4 +285,4 @@ def test_pattern_signals_carry_grouped_quality():
     df = path_candles(*DOUBLE_TOP)
     out = builtin("patterns").run({"15m": df}, "15m", ["15m"])
     q = out.components.iloc[0][0]["pattern"]["quality"]
-    assert "accuracy" in q and "projection" in q and "state" in q
+    assert "accuracy" in q and "projection" in q and "state" not in q

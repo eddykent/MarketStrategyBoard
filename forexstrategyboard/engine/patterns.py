@@ -554,9 +554,9 @@ _HARMONIC_KEY = {HARMONIC_NAMES.get(k, k): k for k in HARMONICS}
 def quality(d: dict, candles: pd.DataFrame) -> dict:
     """Grouped quality metrics for one found pattern (shared drawing format), from its candles.
 
-    accuracy, clarity, context, projection and breakout use only data up to the confirming candle.
-    `state` looks at candles AFTER it (where the trade went): it's for display only and must never be
-    used as an input to a signal or strategy.
+    Everything uses only data up to the confirming candle (no look-ahead), so the metrics can be stored
+    with each signal and mined later. (A "state" group that looked after the signal was dropped,
+    2026-11-23: forming patterns are to be LOGGED when first seen instead; see DESIGN.md.)
     """
     idx = candles.index
     h, lo, c = (candles[k].to_numpy(float) for k in ("high", "low", "close"))
@@ -570,7 +570,7 @@ def quality(d: dict, candles: pd.DataFrame) -> dict:
     scale = a[fired] if np.isfinite(a[fired]) and a[fired] > 0 else np.nan
     side = d["side"]
     groups: dict[str, dict] = {g: {} for g in ("accuracy", "clarity", "context", "projection", "breakout",
-                                                "state", "shape")}
+                                                "shape")}
     for k, v in d.get("metrics", {}).items():
         groups[_GROUP_OF.get(k, "accuracy" if k.endswith("_ratio") else "shape")][k] = v
 
@@ -648,18 +648,4 @@ def quality(d: dict, candles: pd.DataFrame) -> dict:
                 apex = ia + (ib - ia) * gap_a / (gap_a - gap_b)
                 groups["breakout"]["apex_fraction"] = float((fired - ia) / (apex - ia))
 
-    # State (display only: looks after the signal): running, target reached or failed, and age.
-    after_h, after_l = h[fired + 1:], lo[fired + 1:]
-    groups["state"]["age_candles"] = int(len(c) - 1 - fired)
-    status = "running"
-    if target is not None and len(after_h):
-        hit_t = (after_h >= target) if side > 0 else (after_l <= target)
-        hit_s = (after_l <= stop) if side > 0 else (after_h >= stop)
-        ft = int(hit_t.argmax()) if hit_t.any() else None
-        fs = int(hit_s.argmax()) if hit_s.any() else None
-        if ft is not None and (fs is None or ft < fs):
-            status = "target reached"
-        elif fs is not None:
-            status = "failed (went beyond the pattern)"
-    groups["state"]["status"] = status
     return {g: v for g, v in groups.items() if v}

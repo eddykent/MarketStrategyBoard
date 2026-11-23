@@ -55,8 +55,6 @@ const MORE_INFO: Record<string, [string, string]> = {
   reward_risk: ["Reward : risk", "pattern target vs that stop"],
   candle_atr: ["Breakout candle", "its size vs ATR"],
   apex_fraction: ["Towards the apex", "how far to where the lines meet; breaking near 1 is weaker"],
-  age_candles: ["Age", "candles since it confirmed"],
-  status: ["Status", "running, target reached, or failed"],
 };
 
 const GROUPS: [string, string, string][] = [
@@ -65,7 +63,6 @@ const GROUPS: [string, string, string][] = [
   ["context", "Context", "whether the surroundings suit it"],
   ["projection", "Projection", "where it points, and the risk"],
   ["breakout", "Breakout", "how decisively it confirmed"],
-  ["state", "State", "where it is now (looks after the signal: for reading, never an input)"],
   ["shape", "Shape", "its size and the slope of its lines"],
 ];
 
