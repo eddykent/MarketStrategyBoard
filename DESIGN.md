@@ -281,6 +281,17 @@ The engine should run every indicator, condition and pattern over **all instrume
 If the backtest ever needs to be separate (a hosted version, heavy strategy-finder runs), the boundary already exists, so splitting it off is a small job.
 
 **Strategy finder (end goal, like AIR's but built up in the UI):** includes an **overfitting view**: strategies are chosen on older data and the screen shows how they then did on locked newer data (the view that would have shown AIR's -0.03 design-vs-test correlation straight away).
+- **Every found strategy gets a random human-readable name by default (Edward, 2026-11-23)**, e.g. "Amber Falcon" or "Quiet Harbour", so you can refer to it ("is Amber Falcon still beating a coin flip?") rather than to an id like `strat_4821`. The name is just a label: the strategy's `id` stays the stable key in files and the log, and the name can be renamed freely. Generated from a fixed word list, checked for clashes with existing names, never anything that reads like a promise ("Sure Win").
+
+## Import and export (Edward, 2026-11-23)
+
+- **Strategies, as JSON (free):** export any strategy to a `.json` file and import one back, e.g. to share with a friend or move between computers. Strategy files are already JSON (`strategies/core.json`), so this is the same format, plus a `format_version` so older files can be upgraded on import.
+  - **Import is validated** the same way as loading: unknown indicators, bad conditions or a fixed price level that can't be mirrored are rejected with a clear message, before anything is saved.
+  - **Id clashes:** importing a strategy whose `id` already exists asks to replace it or keep both (the copy gets a new id and name).
+  - Imported strategies start with an **empty live record**: their signals are only logged from the moment they run here.
+- **Signals (paid add-on):** export the signal log (all, or filtered by strategy / pair / dates) to JSON or CSV, and import signals back, e.g. to combine logs from two computers or keep a backup.
+  - **Imported signals are labelled `source = imported`** and are never mixed into this computer's own live record, so a track record can't be padded with someone else's (or a doctored) history. Same rule as backfill: shown alongside, clearly marked.
+  - Rows keep their original `first_seen`, bid/ask, `code_version` and `strategy`, so where they came from stays visible.
 
 ### How the paid add-on is gated
 
