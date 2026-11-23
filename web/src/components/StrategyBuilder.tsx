@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, type StrategyFile, type StrategyInfo } from "../api";
+import { ErrorBoundary } from "./ErrorBoundary";
 
 type Exit = Record<string, number | string>;
 const EXIT_KINDS: Record<string, string> = { atr: "ATR", pips: "pips", indicator: "indicator", rr: "x the stop" };
@@ -43,7 +45,10 @@ export function StrategyBuilder({ onChanged }: { onChanged: () => void }) {
 
   const edit = (s: StrategyInfo) => {
     setMessage(null);
-    api.strategy(s.id).then((f) => { setDraft(f); setReadOnly(s.builtin); setIsNew(false); })
+    api.strategy(s.id).then((f) => {
+      setDraft({ ...f, filters: f.filters ?? [], exits: { stop: { atr: 1 }, target: { atr: 1 }, ...(f.exits ?? {}) } });
+      setReadOnly(s.builtin); setIsNew(false);
+    })
       .catch((e: Error) => say(e.message, true));
   };
 
@@ -97,11 +102,11 @@ export function StrategyBuilder({ onChanged }: { onChanged: () => void }) {
   const setExit = (leg: "stop" | "target", kind: string, value: string) => {
     if (!draft) return;
     const v: Exit = { [kind]: kind === "indicator" ? value : Number(value) };
-    setDraft({ ...draft, exits: { ...draft.exits, [leg]: v } });
+    setDraft({ ...draft, exits: { ...(draft.exits ?? {}), [leg]: v } });
   };
 
   const exitRow = (leg: "stop" | "target") => {
-    const [kind, value] = Object.entries(draft!.exits[leg] ?? { atr: 1 })[0];
+    const [kind, value] = Object.entries(draft!.exits?.[leg] ?? { atr: 1 })[0];
     return (
       <label key={leg}>
         {leg === "stop" ? "Stop" : "Target"}
@@ -118,6 +123,7 @@ export function StrategyBuilder({ onChanged }: { onChanged: () => void }) {
   return (
     <>
       <button onClick={open}>Strategies</button>
+      {createPortal(
       <dialog ref={dialog} className="modal wide-modal" aria-labelledby="builder-title">
         <div className="card-head">
           <h3 id="builder-title">Strategies</h3>
@@ -140,7 +146,7 @@ export function StrategyBuilder({ onChanged }: { onChanged: () => void }) {
               ))}
             </ul>
           </div>
-          <div className="builder-form">
+          <div className="builder-form"><ErrorBoundary label="the strategy editor">
             {message && <p className={message.bad ? "banner" : "muted small"} role={message.bad ? "alert" : undefined}>{message.text}</p>}
             {!draft && <p className="muted">Choose a strategy, or make a new one. Conditions use the same words as
               filter regions, e.g. <code>RSI(14) crosses_below 30</code>, <code>close above EMA(200)</code>.</p>}
@@ -194,9 +200,9 @@ export function StrategyBuilder({ onChanged }: { onChanged: () => void }) {
                 </div>
               </>
             )}
-          </div>
+          </ErrorBoundary></div>
         </div>
-      </dialog>
+      </dialog>, document.body)}
     </>
   );
 }

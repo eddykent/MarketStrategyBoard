@@ -337,7 +337,7 @@ All go through the same plugin socket (`forexstrategyboard.plugins`), so none of
 | **Backtester** (paid) | **in progress** | `ForexStrategyBoard-backtest`: track records (own exits, R, coin flip, quality buckets), signal import/export; next: full backtests and the strategy finder |
 | **News reader** | idea | its own service; central-bank calendar first, then general news; news as filters and chart regions, always citing the source |
 | **ML layer** | idea, much later | meta-labelling on the signal log, walk-forward only (see below) |
-| **Live trading** | idea | placing orders through a broker's API. Today "placing trades automatically" is a **non-goal**, so this would be a deliberate change: strictly opt-in, separate plugin, demo account first, hard risk limits (max size, max daily loss, kill switch), every order logged and linked to its signal, and a check of the FCA position before anyone else uses it. The OANDA adapter stays read-only; trading code would live only in the plugin. |
+| **Live trading** | **parked (2026-11-23)**: Edward's own use only, not for sale | placing orders through a broker's API. Today "placing trades automatically" is a **non-goal**, so this would be a deliberate change: strictly opt-in, separate plugin, demo account first, hard risk limits (max size, max daily loss, kill switch), every order logged and linked to its signal, and a check of the FCA position before anyone else uses it. The OANDA adapter stays read-only; trading code would live only in the plugin. |
 
 ## ML layer plugin (Edward's idea, 2026-11-23: much later)
 

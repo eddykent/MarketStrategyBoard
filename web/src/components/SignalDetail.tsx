@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Signal, TradePlan } from "../api";
 import { signed, when } from "../format";
 import { VERDICT_WHY, filterLabel, filterValue, filtersOf } from "../signalInfo";
@@ -134,9 +135,12 @@ function Plan({ plan: p, side }: { plan: TradePlan; side: "BUY" | "SELL" }) {
   );
 }
 
-/** The chosen signal, full width: what happened, its filters, sizing, track record and chart. */
+/** The chosen signal: its chart first, then a compact summary (what happened, filters, plan), then tabs for
+ *  the longer parts (track record, pattern quality). */
 export function SignalDetail({ signal: s, timeframes, method, onClose }: Props) {
   const filters = filtersOf(s);
+  const isPattern = s.components.some((c) => c.kind === "trigger" && c.pattern);
+  const [tab, setTab] = useState<"track" | "quality">("track");
   return (
     <section className="card wide signal-detail" aria-label="Selected signal">
       <div className="card-head">
@@ -146,19 +150,18 @@ export function SignalDetail({ signal: s, timeframes, method, onClose }: Props) 
         </h2>
         <button className="link" onClick={onClose} aria-label="Close the selected signal">Close ✕</button>
       </div>
-      <div className="why">
+      <SignalChart signal={s} timeframes={timeframes} method={method} />
+      <div className="why compact">
         <div>
           <h3>What happened</h3>
           <p>{s.detail} on the {s.timeframe} candle that closed {when(s.close_time)}.</p>
-          <p className="muted">
-            {s.style === "momentum" ? "Momentum signal: expects the move to continue."
-                                    : "Reversal signal: expects price to turn."}{" "}
-            Strategy: <strong>{s.strategy}</strong>.
+          <p className="muted small">
+            {s.style === "momentum" ? "Momentum: expects the move to continue." : "Reversal: expects price to turn."}{" "}
+            Strategy <strong>{s.strategy}</strong> · score {signed(s.score, 0)} · 1 ATR ≈ {s.atr_pips?.toFixed(1) ?? "–"} pips
           </p>
-          <PatternMetrics signal={s} />
         </div>
         <div>
-          <h3>Filters</h3>
+          <h3>Filters <span className="muted small">{VERDICT_WHY[s.verdict]}</span></h3>
           {filters.length === 0 ? (
             <p className="muted">This strategy has no filters.</p>
           ) : (
@@ -173,20 +176,19 @@ export function SignalDetail({ signal: s, timeframes, method, onClose }: Props) 
               ))}
             </ul>
           )}
-          <p className="muted">Verdict: {VERDICT_WHY[s.verdict]}</p>
         </div>
         <div>
-          <h3>Size it up</h3>
-          {s.plan ? <Plan plan={s.plan} side={s.side} /> : (
-            <p>Close {s.close ?? "–"}. One ATR is about <strong>{s.atr_pips?.toFixed(1) ?? "–"} pips</strong>.</p>
-          )}
-          <p className="muted small">
-            One ATR on {s.timeframe} is about {s.atr_pips?.toFixed(1) ?? "–"} pips. Score {signed(s.score, 1)}.
-          </p>
+          <h3>Plan</h3>
+          {s.plan ? <Plan plan={s.plan} side={s.side} /> : <p className="muted">No plan for this signal.</p>}
         </div>
-        <TrackRecord signal={s} />
       </div>
-      <SignalChart signal={s} timeframes={timeframes} method={method} />
+      <div className="tabs" role="tablist" aria-label="More about this signal">
+        <button role="tab" aria-selected={tab === "track"} onClick={() => setTab("track")}>Track record</button>
+        {isPattern && <button role="tab" aria-selected={tab === "quality"} onClick={() => setTab("quality")}>Pattern quality</button>}
+      </div>
+      <div className="tab-panel" role="tabpanel">
+        {tab === "quality" && isPattern ? <PatternMetrics signal={s} /> : <TrackRecord signal={s} />}
+      </div>
     </section>
   );
 }

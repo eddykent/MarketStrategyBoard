@@ -1,17 +1,26 @@
-import type { Strength } from "../api";
+import type { Method, Strength } from "../api";
 import { heat, signed } from "../format";
 
 interface Props {
   strength: Strength | null;
   focus: string | null;
   onFocus: (currency: string | null) => void;
+  method: Method;
+  onMethod: (m: Method) => void;
 }
 
-export function StrengthHeatmap({ strength, focus, onFocus }: Props) {
+export function StrengthHeatmap({ strength, focus, onFocus, method, onMethod }: Props) {
   return (
     <section className="card">
       <div className="card-head">
         <h2>Currency strength</h2>
+        <div className="segmented" role="group" aria-label="Strength method">
+          {(["rsi", "stoch"] as Method[]).map((m) => (
+            <button key={m} aria-pressed={method === m} onClick={() => onMethod(m)}>
+              {m === "rsi" ? "RSI" : "Stochastic"}
+            </button>
+          ))}
+        </div>
         <p className="muted small">
           −100 weak · +100 strong ({strength?.method === "stoch" ? "Stochastic" : "RSI"}). Click a currency to
           filter signals.

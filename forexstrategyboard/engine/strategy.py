@@ -154,8 +154,7 @@ class Strategy:
              "triggers": [t.to_dict() for t in self.triggers], "filters": [f.to_dict() for f in self.filters]}
         if self.timeframes:
             d["timeframes"] = list(self.timeframes)
-        if self.exits != DEFAULT_EXITS:
-            d["exits"] = self.exits
+        d["exits"] = self.exits          # always written out, even the defaults: clearer, and safer to edit
         return d
 
     @classmethod

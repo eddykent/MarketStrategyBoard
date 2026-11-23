@@ -1,17 +1,15 @@
-import type { Method, Status } from "../api";
+import type { Status } from "../api";
 import { StrategyBuilder } from "./StrategyBuilder";
 import { ago, countdown, when } from "../format";
 
 interface Props {
   status: Status | null;
   now: number;
-  method: Method;
-  onMethod: (m: Method) => void;
   onRefresh: () => void;
   onStrategiesChanged: () => void;
 }
 
-export function StatusBar({ status, now, method, onMethod, onRefresh, onStrategiesChanged }: Props) {
+export function StatusBar({ status, now, onRefresh, onStrategiesChanged }: Props) {
   const busy = status?.refreshing ?? false;
   return (
     <header className="statusbar">
@@ -50,13 +48,6 @@ export function StatusBar({ status, now, method, onMethod, onRefresh, onStrategi
       </dl>
 
       <div className="controls">
-        <div className="segmented" role="group" aria-label="Strength method">
-          {(["rsi", "stoch"] as Method[]).map((m) => (
-            <button key={m} aria-pressed={method === m} onClick={() => onMethod(m)}>
-              {m === "rsi" ? "RSI" : "Stochastic"}
-            </button>
-          ))}
-        </div>
         <StrategyBuilder onChanged={onStrategiesChanged} />
         <button className="primary" onClick={onRefresh} disabled={busy}>
           {busy ? "Refreshing…" : "Refresh now"}

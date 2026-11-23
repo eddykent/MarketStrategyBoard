@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, type Method, type Signal, type Signals, type Status, type Strength } from "./api";
 import { DEFAULT_SORT, SignalList, type Sort } from "./components/SignalList";
 import { StatusBar } from "./components/StatusBar";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { PairChart } from "./components/PairChart";
 import { SignalDetail } from "./components/SignalDetail";
 import { SignalModal } from "./components/SignalModal";
@@ -70,12 +71,12 @@ export default function App() {
 
   return (
     <div className="app">
-      <StatusBar status={status} now={now} method={method} onMethod={setMethod} onRefresh={refresh}
+      <StatusBar status={status} now={now} onRefresh={refresh}
                  onStrategiesChanged={() => setStrategiesVersion((v) => v + 1)} />
       {error && <p className="banner" role="alert">{error}</p>}
       {!version && !error && <p className="empty">Loading the latest data…</p>}
       <main className="grid">
-        <StrengthHeatmap strength={strength} focus={focus} onFocus={setFocus} />
+        <StrengthHeatmap strength={strength} focus={focus} onFocus={setFocus} method={method} onMethod={setMethod} />
         <SignalList
           sort={sort}
           onSort={setSort}
@@ -93,11 +94,15 @@ export default function App() {
         />
         <SignalModal open={selected !== null} onClose={closeSignal}>
           {selected && (
-            <SignalDetail signal={selected} timeframes={status?.timeframes ?? []} method={method}
-                          onClose={closeSignal} />
+            <ErrorBoundary label="the signal details">
+              <SignalDetail signal={selected} timeframes={status?.timeframes ?? []} method={method}
+                            onClose={closeSignal} />
+            </ErrorBoundary>
           )}
         </SignalModal>
-        <PairChart pairs={status?.pairs ?? []} timeframes={status?.timeframes ?? []} version={version} />
+        <ErrorBoundary label="the chart">
+          <PairChart pairs={status?.pairs ?? []} timeframes={status?.timeframes ?? []} version={version} />
+        </ErrorBoundary>
       </main>
       <footer className="muted small">
         ForexStrategyBoard is an analysis tool, not financial advice. Trading foreign exchange carries a high risk of losing
