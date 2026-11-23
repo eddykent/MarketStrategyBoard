@@ -145,7 +145,11 @@ Each part goes into the created signal's `components` list with its value and pa
 **Indicators to add:** SMA and EMA (Edward, test-first), ADX/DMI, CCI, Williams %R, Stochastic RSI, Rate of Change, Donchian channels, Keltner channels, Parabolic SAR, Supertrend, Ichimoku. Register the existing Aroon and Stochastic.
 - **No volume indicators for now:** FX "volume" is only a tick count. Add them if/when the app is adapted for stocks.
 
-**Build order:** SMA/EMA → registry + conditions → `core` as a strategy (identical output) → filters on other timeframes → more indicators → strategy files in the log → UI ("Add filter" chips) later.
+**Built 2026-11-23:** SMA/EMA (Edward); `engine/registry.py` (8 indicators, references like `MACD(12,26,9).hist` and `EMA(200)[1]`, an `Evaluator` that computes each indicator once, on one pair or a whole panel); `engine/conditions.py` (the six ops, parse/print/JSON, `mirrored()`, `monotone`). Tests prove the conditions reproduce `detect()`'s six rules exactly, and that its sell rules are the mirrors of its buy rules.
+- **Mirroring depends on the indicator's kind:** *oscillator* (flip the op, reflect the level around the centre: RSI below 30 → above 70), *price* (flip the op, swap lower↔upper and high↔low), *paired* (keep the op, swap outputs: Aroon up above 70 → Aroon down above 70), *neutral* (ATR, ADX: no direction, mirror = itself). A fixed price level (`close above 1.1`) can't be mirrored.
+- **Monotone (can't repaint):** `high above/crosses_above X` or `low below/crosses_below X`, where X is a number or a previous candle's value (`[1]`). Conservative: False means "not proven".
+
+**Build order:** ~~SMA/EMA → registry + conditions~~ → `core` as a strategy (identical output) → filters on other timeframes → more indicators → strategy files in the log → UI ("Add filter" chips) later.
 
 ## Signal log and track record (decided 2026-11-22)
 

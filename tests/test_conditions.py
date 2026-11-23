@@ -1,0 +1,266 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from fxboard.engine.conditions import OPS, Condition
+from fxboard.engine.indicators import bollinger, macd, rsi
+from fxboard.engine.registry import INDICATORS, Evaluator, Ref, get_indicator
+from fxboard.engine.signals import _crossed_above, _crossed_below
+from tests.test_engine import candles_15m
+
+
+def candles(seed=1, periods=600):
+    return candles_15m("2026-01-05", periods, seed=seed)
+
+
+def series(*values):
+    """A tiny 'close' history to test the vocabulary on by hand."""
+    s = pd.Series(values, dtype=float)
+    return Evaluator({"close": s, "high": s, "low": s, "open": s})
+
+
+def hits(cond: str, ev) -> list[int]:
+    return list(np.flatnonzero(Condition.parse(cond).evaluate(ev)))
+
+
+# --- registry -------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("name", list(INDICATORS))
+def test_every_indicator_computes_its_named_outputs(name):
+    spec = INDICATORS[name]
+    c = candles()
+    out = spec.compute(c, tuple(spec.params.values()))
+    assert list(out) == list(spec.outputs)
+    for s in out.values():
+        assert isinstance(s, pd.Series) and s.index.equals(c.index)
+        assert s.iloc[-50:].notna().all()
+
+
+@pytest.mark.parametrize("name", list(INDICATORS))
+def test_bounded_indicators_stay_in_bounds(name):
+    spec = INDICATORS[name]
+    if spec.bounds is None:
+        return
+    lo, hi = spec.bounds
+    for s in spec.compute(candles(), tuple(spec.params.values())).values():
+        assert ((s.dropna() >= lo) & (s.dropna() <= hi)).all()
+
+
+def test_unknown_indicator_lists_the_known_ones():
+    with pytest.raises(ValueError, match="Known: SMA, EMA"):
+        get_indicator("Wobble")
+
+
+# --- references ---------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("text, canonical", [
+    ("close", "close"),
+    ("HIGH", "high"),
+    ("low[1]", "low[1]"),
+    ("RSI", "RSI(14)"),                              # default parameters
+    ("rsi(7)", "RSI(7)"),                            # names aren't case sensitive
+    ("EMA(200)[1]", "EMA(200)[1]"),
+    ("MACD.hist", "MACD(12,26,9).hist"),
+    ("MACD(5, 35, 5).signal", "MACD(5,35,5).signal"),
+    ("Bollinger(20, k=2.5).upper", "Bollinger(20,2.5).upper"),  # keyword parameters
+    ("Aroon(14).down", "Aroon(14).down"),
+])
+def test_ref_parse_and_print(text, canonical):
+    ref = Ref.parse(text)
+    assert str(ref) == canonical
+    assert Ref.parse(str(ref)) == ref               # round trip
+
+
+@pytest.mark.parametrize("text, message", [
+    ("MACD", "several outputs"),
+    ("MACD.wiggle", "has outputs"),
+    ("RSI(14, 3)", "has parameters"),
+    ("close(5)", "price field"),
+    ("RSI(", "Can't read"),
+    ("Wobble(3)", "Unknown indicator"),
+])
+def test_ref_errors_are_helpful(text, message):
+    with pytest.raises(ValueError, match=message):
+        Ref.parse(text)
+
+
+def test_evaluator_computes_each_indicator_once():
+    ev = Evaluator(candles())
+    line, sig = ev("MACD.line"), ev("MACD.signal")
+    ev("MACD(12,26,9).hist")
+    assert len(ev._cache) == 1
+    pd.testing.assert_series_equal(line - sig, ev("MACD.hist"))
+
+
+def test_evaluator_shift_is_the_previous_candle():
+    ev = Evaluator(candles())
+    pd.testing.assert_series_equal(ev("EMA(20)[1]"), ev("EMA(20)").shift(1))
+
+
+def test_evaluator_works_on_a_panel_of_pairs():
+    """All pairs at once (one column each) gives the same answer as one by one."""
+    pairs = {"EURUSD": candles(1), "GBPUSD": candles(2)}
+    panel = {f: pd.DataFrame({p: df[f] for p, df in pairs.items()}) for f in ("open", "high", "low", "close")}
+    cond = Condition.parse("close crosses_below Bollinger.lower")
+    together = cond.evaluate(Evaluator(panel))
+    for p, df in pairs.items():
+        pd.testing.assert_series_equal(together[p], cond.evaluate(Evaluator(df)), check_names=False)
+
+
+# --- the vocabulary, by hand ---------------------------------------------------------------------
+
+def test_above_and_below_are_strict():
+    ev = series(1, 2, 3, 2, 1)
+    assert hits("close above 2", ev) == [2]
+    assert hits("close below 2", ev) == [0, 4]
+
+
+def test_crosses_fire_once_on_the_crossing_candle():
+    ev = series(1, 2, 3, 3, 2, 1)
+    assert hits("close crosses_above 2", ev) == [2]    # touching 2 isn't crossing; going through it is
+    assert hits("close crosses_below 2", ev) == [5]
+
+
+def test_touch_and_bounce_is_not_a_cross():
+    assert hits("close crosses_above 2", series(1, 2, 1, 2, 1)) == []
+
+
+def test_rising_and_falling():
+    ev = series(1, 2, 2, 3, 1)
+    assert hits("close rising", ev) == [1, 3]
+    assert hits("close falling", ev) == [4]
+    assert hits("close rising 2", ev) == [2, 3]        # compared with 2 candles ago
+
+
+def test_missing_history_is_false_not_nan():
+    out = Condition.parse("RSI(14) below 101").evaluate(Evaluator(candles()))
+    assert out.dtype == bool
+    assert not out.iloc[:13].any() and out.iloc[20:].all()
+
+
+# --- reproduces today's hand-written rules (the groundwork for rebuilding `core`) -----------------
+
+def test_matches_detect_rules_exactly():
+    c = candles(seed=7, periods=3000)
+    ev = Evaluator(c)
+    close = c["close"]
+    r = rsi(close)
+    _, _, hist = macd(close)
+    lo, _, hi = bollinger(close)
+    expected = {
+        "RSI(14) crosses_below 30": _crossed_below(r, 30),
+        "RSI(14) crosses_above 70": _crossed_above(r, 70),
+        "MACD.hist crosses_above 0": _crossed_above(hist, 0),
+        "MACD.hist crosses_below 0": _crossed_below(hist, 0),
+        "close crosses_below Bollinger.lower": (close < lo) & (close.shift(1) >= lo.shift(1)),
+        "close crosses_above Bollinger.upper": (close > hi) & (close.shift(1) <= hi.shift(1)),
+    }
+    for text, mask in expected.items():
+        got = Condition.parse(text).evaluate(ev)
+        assert got.any(), text
+        pd.testing.assert_series_equal(got, mask.fillna(False).astype(bool), check_names=False, obj=text)
+
+
+def test_the_sell_rules_are_the_mirrors_of_the_buy_rules():
+    """detect()'s six rules are really three ideas, each written for buys and for sells."""
+    pairs = [("RSI(14) crosses_below 30", "RSI(14) crosses_above 70"),
+             ("MACD(12,26,9).hist crosses_above 0", "MACD(12,26,9).hist crosses_below 0"),
+             ("close crosses_below Bollinger(20,2).lower", "close crosses_above Bollinger(20,2).upper")]
+    for buy, sell in pairs:
+        assert str(Condition.parse(buy).mirrored()) == sell
+
+
+# --- mirroring ------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("rule, mirror", [
+    ("RSI(14) below 30", "RSI(14) above 70"),
+    ("RSI(14) above 50", "RSI(14) below 50"),
+    ("Stochastic(14,3) crosses_above 20", "Stochastic(14,3) crosses_below 80"),
+    ("MACD(12,26,9).line crosses_above MACD(12,26,9).signal", "MACD(12,26,9).line crosses_below MACD(12,26,9).signal"),
+    ("close above EMA(200)", "close below EMA(200)"),
+    ("EMA(50) rising 3", "EMA(50) falling 3"),
+    ("high crosses_above Bollinger(20,2).upper[1]", "low crosses_below Bollinger(20,2).lower[1]"),
+    ("Aroon(25).up above 70", "Aroon(25).down above 70"),
+    ("Aroon(25).up crosses_above Aroon(25).down", "Aroon(25).down crosses_above Aroon(25).up"),
+    ("ATR(14) rising 3", "ATR(14) rising 3"),
+])
+def test_mirror(rule, mirror):
+    cond = Condition.parse(rule)
+    assert str(cond.mirrored()) == mirror
+    assert cond.mirrored().mirrored() == cond          # mirroring twice gets back where you started
+
+
+def test_a_fixed_price_level_cant_be_mirrored():
+    with pytest.raises(ValueError, match="no opposite"):
+        Condition.parse("close above 1.1").mirrored()
+
+
+# --- repainting -----------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("rule, monotone", [
+    ("high above 1.1", True),
+    ("high crosses_above Bollinger.upper[1]", True),   # the band is from the previous candle: fixed
+    ("low crosses_below Bollinger.lower[1]", True),
+    ("high crosses_above Bollinger.upper", False),     # this candle's band moves with this candle's close
+    ("high below 1.1", False),                         # the high can rise past it later in the candle
+    ("close above 1.1", False),                        # the close moves both ways
+    ("RSI(14) crosses_below 30", False),
+    ("high[1] above 1.1", False),                      # not wrong, but not what monotone is about
+])
+def test_monotone(rule, monotone):
+    assert Condition.parse(rule).monotone is monotone
+
+
+# --- reading and writing --------------------------------------------------------------------------
+
+@pytest.mark.parametrize("text", [
+    "RSI(14) crosses_below 30", "close above EMA(200)", "EMA(50) rising 3", "ATR(14) falling",
+    "MACD(12,26,9).hist crosses_above 0", "close below 1.0855",
+])
+def test_condition_round_trips(text):
+    cond = Condition.parse(text)
+    assert str(cond) == text
+    assert Condition.from_dict(cond.to_dict()) == cond
+
+
+def test_to_dict_is_plain_json():
+    assert Condition.parse("RSI crosses_below 30").to_dict() == {"left": "RSI(14)", "op": "crosses_below",
+                                                                 "right": 30.0}
+    assert Condition.parse("EMA(50) rising 3").to_dict() == {"left": "EMA(50)", "op": "rising", "bars": 3}
+
+
+def test_describe_reads_like_english():
+    assert Condition.parse("RSI crosses_below 30").describe() == "RSI(14) crosses below 30"
+    assert Condition.parse("EMA(50) rising 3").describe() == "EMA(50) rising over 3 candles"
+
+
+@pytest.mark.parametrize("text, message", [
+    ("RSI(14) wobbles 30", "expected"),
+    ("RSI(14) below", "missing"),
+    ("above 30", "expected"),
+    ("EMA(50) rising EMA(20)", "takes a number of candles"),
+])
+def test_condition_errors(text, message):
+    with pytest.raises(ValueError, match=message):
+        Condition.parse(text)
+
+
+# --- never looks ahead ----------------------------------------------------------------------------
+
+def _all_conditions():
+    out = []
+    for spec in INDICATORS.values():
+        for o in spec.outputs:
+            ref = f"{spec.name}.{o}" if len(spec.outputs) > 1 else spec.name
+            out += [f"{ref} crosses_above {ref}[3]", f"{ref} rising 2"]
+    return out + ["close crosses_below Bollinger.lower", "high above Aroon.up[1]"]
+
+
+@pytest.mark.parametrize("text", _all_conditions())
+def test_never_looks_ahead(text):
+    """Chopping off the future must not change any past answer."""
+    c = candles(seed=3, periods=500)
+    cond = Condition.parse(text)
+    full = cond.evaluate(Evaluator(c))
+    cut = cond.evaluate(Evaluator(c.iloc[:300]))
+    pd.testing.assert_series_equal(full.iloc[:300], cut)

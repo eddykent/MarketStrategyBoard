@@ -1,0 +1,197 @@
+"""The indicator registry: one table describing every indicator, and references to their outputs.
+
+Indicators only compute (see indicators.py). The registry adds what the rest of the
+engine needs to use them generically: inputs, default parameters, named outputs, and
+how each one mirrors between buys and sells.
+
+A **reference** names one series: an indicator output, or a raw price field.
+
+    "close"                     raw field
+    "RSI(14)"                   single-output indicator
+    "RSI"                       ...with default parameters
+    "MACD(12,26,9).hist"        one output of a multi-output indicator
+    "Bollinger(20,2).lower"
+    "EMA(200)[1]"               the value one candle earlier
+
+Adding an indicator = write the maths in indicators.py, then add one `Indicator(...)` below.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Callable, Literal, Mapping
+
+import pandas as pd
+
+from fxboard.engine import indicators as ind
+
+Prices = pd.Series | pd.DataFrame
+
+# How a condition on this indicator turns into its mirror image for the opposite direction:
+#   oscillator: flip the op, reflect numeric levels around `centre` (RSI below 30 -> above 70)
+#   price:      flip the op, swap outputs via `mirror_outputs` (close below lower band -> above upper band)
+#   paired:     keep the op, swap outputs (Aroon up above 70 -> Aroon down above 70)
+#   neutral:    no direction at all (ATR, ADX): the mirror is the same condition
+Kind = Literal["oscillator", "price", "paired", "neutral"]
+
+FIELDS = ("open", "high", "low", "close")
+FIELD_MIRROR = {"open": "open", "high": "low", "low": "high", "close": "close"}
+
+
+@dataclass(frozen=True)
+class Indicator:
+    name: str
+    func: Callable
+    inputs: tuple[str, ...]              # which price fields the function takes, in order
+    params: dict[str, float]             # parameter names and defaults, in positional order
+    outputs: tuple[str, ...]             # names of the returned series, in order
+    kind: Kind
+    description: str
+    centre: float | None = None          # oscillators: the level that means "neutral"
+    bounds: tuple[float, float] | None = None
+    mirror_outputs: dict[str, str] = field(default_factory=dict)
+
+    def __post_init__(self):
+        if self.kind == "oscillator" and self.centre is None:
+            raise ValueError(f"{self.name}: an oscillator needs a centre")
+        if self.kind == "paired" and not self.mirror_outputs:
+            raise ValueError(f"{self.name}: a paired indicator needs mirror_outputs")
+
+    def compute(self, candles: Mapping[str, Prices], params: tuple) -> dict[str, Prices]:
+        result = self.func(*(candles[f] for f in self.inputs), *params)
+        result = result if isinstance(result, tuple) else (result,)
+        return dict(zip(self.outputs, result, strict=True))
+
+
+INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
+    Indicator("SMA", ind.sma, ("close",), {"n": 20}, ("value",), "price",
+              "Simple moving average of the close"),
+    Indicator("EMA", ind.ema, ("close",), {"n": 20}, ("value",), "price",
+              "Exponential moving average of the close"),
+    Indicator("Bollinger", ind.bollinger, ("close",), {"n": 20, "k": 2.0}, ("lower", "mid", "upper"), "price",
+              "Bollinger Bands: n-candle average +/- k standard deviations",
+              mirror_outputs={"lower": "upper", "mid": "mid", "upper": "lower"}),
+    Indicator("RSI", ind.rsi, ("close",), {"n": 14}, ("value",), "oscillator",
+              "Wilder's Relative Strength Index", centre=50, bounds=(0, 100)),
+    Indicator("Stochastic", ind.stochastic, ("high", "low", "close"), {"n": 14, "smooth": 3}, ("value",),
+              "oscillator", "Stochastic %K (smoothed)", centre=50, bounds=(0, 100)),
+    Indicator("MACD", ind.macd, ("close",), {"fast": 12, "slow": 26, "signal": 9}, ("line", "signal", "hist"),
+              "oscillator", "MACD: fast EMA minus slow EMA, its signal line, and the gap between them", centre=0),
+    Indicator("Aroon", ind.aroon, ("high", "low"), {"n": 25}, ("up", "down"), "paired",
+              "Aroon: how recently the n-candle high (up) and low (down) were made", bounds=(0, 100),
+              mirror_outputs={"up": "down", "down": "up"}),
+    Indicator("ATR", ind.atr, ("high", "low", "close"), {"n": 14}, ("value",), "neutral",
+              "Wilder's Average True Range: typical candle size, including gaps"),
+]}
+
+
+def get_indicator(name: str) -> Indicator:
+    try:
+        return INDICATORS[name.upper()]
+    except KeyError:
+        raise ValueError(f"Unknown indicator {name!r}. Known: {', '.join(i.name for i in INDICATORS.values())}") \
+            from None
+
+
+# --- references ------------------------------------------------------------------------
+
+_REF = re.compile(r"^\s*([A-Za-z_]\w*)\s*(?:\(([^)]*)\))?\s*(?:\.\s*(\w+))?\s*(?:\[\s*(\d+)\s*\])?\s*$")
+
+
+@dataclass(frozen=True)
+class Ref:
+    """One series: a raw price field (`indicator=None`) or one output of an indicator."""
+    name: str                        # field name, or indicator name as registered
+    params: tuple = ()               # full parameter values, in the indicator's order
+    output: str | None = None
+    shift: int = 0                   # candles back: 1 = the previous candle's value
+
+    @property
+    def indicator(self) -> Indicator | None:
+        return None if self.name in FIELDS else get_indicator(self.name)
+
+    @property
+    def kind(self) -> Kind:
+        return "price" if self.indicator is None else self.indicator.kind
+
+    @classmethod
+    def parse(cls, text: str) -> Ref:
+        m = _REF.match(text)
+        if not m:
+            raise ValueError(f"Can't read {text!r} as a reference, e.g. 'close', 'RSI(14)', 'MACD.hist'")
+        name, args, output, shift = m.groups()
+        shift = int(shift or 0)
+        if name.lower() in FIELDS:
+            if args is not None or output:
+                raise ValueError(f"{name!r} is a price field: it takes no parameters or output")
+            return cls(name.lower(), shift=shift)
+        spec = get_indicator(name)
+        params = dict(spec.params)
+        names = list(spec.params)
+        for i, a in enumerate(x.strip() for x in (args or "").split(",") if x.strip()):
+            key, _, val = a.rpartition("=")
+            key = key.strip() or (names[i] if i < len(names) else None)
+            if key not in params:
+                raise ValueError(f"{spec.name} has parameters {names}, got {a!r}")
+            params[key] = _number(val)
+        if output is None:
+            if len(spec.outputs) > 1:
+                raise ValueError(f"{spec.name} has several outputs; pick one: "
+                                 + ", ".join(f"{spec.name}.{o}" for o in spec.outputs))
+            output = spec.outputs[0]
+        elif output not in spec.outputs:
+            raise ValueError(f"{spec.name} has outputs {list(spec.outputs)}, got {output!r}")
+        return cls(spec.name, tuple(params.values()), output, shift)
+
+    def mirrored(self) -> Ref:
+        """The same reference with outputs swapped for the opposite direction (lower <-> upper, high <-> low)."""
+        spec = self.indicator
+        if spec is None:
+            return Ref(FIELD_MIRROR[self.name], shift=self.shift)
+        return Ref(self.name, self.params, spec.mirror_outputs.get(self.output, self.output), self.shift)
+
+    def __str__(self) -> str:
+        spec = self.indicator
+        if spec is None:
+            text = self.name
+        else:
+            text = f"{spec.name}({','.join(_fmt(p) for p in self.params)})"
+            if len(spec.outputs) > 1:
+                text += f".{self.output}"
+        return text + (f"[{self.shift}]" if self.shift else "")
+
+
+def _number(text: str) -> float | int:
+    x = float(text)
+    return int(x) if x.is_integer() and "." not in text else x
+
+
+def _fmt(x) -> str:
+    return str(int(x)) if float(x).is_integer() else str(x)
+
+
+# --- computing references ----------------------------------------------------------------
+
+class Evaluator:
+    """Computes references over one set of candles, each indicator only once.
+
+    `candles` maps a price field to its prices: a single pair's candle DataFrame works,
+    and so does {"close": panel, "high": panel, ...} with one column per pair.
+    """
+
+    def __init__(self, candles: Mapping[str, Prices]):
+        self.candles = candles
+        self._cache: dict[tuple, dict[str, Prices]] = {}
+
+    def __call__(self, ref: Ref | str) -> Prices:
+        ref = Ref.parse(ref) if isinstance(ref, str) else ref
+        spec = ref.indicator
+        if spec is None:
+            series = self.candles[ref.name]
+        else:
+            key = (spec.name, ref.params)
+            if key not in self._cache:
+                self._cache[key] = spec.compute(self.candles, ref.params)
+            series = self._cache[key][ref.output]
+        return series.shift(ref.shift) if ref.shift else series
