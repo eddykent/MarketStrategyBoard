@@ -193,6 +193,11 @@ Each part goes into the created signal's `components` list with its value and pa
 
 **First question it answers:** within `core`, do "trend agrees" signals beat "against trend" ones? If not, the strength-judging idea needs rethinking.
 
+**Two accuracies (Edward, 2026-11-23), both in the paid add-on:**
+- **Trigger accuracy:** each trigger condition measured on its own, with no filters (e.g. every time `RSI(14) crosses_below 30` happened). A fact about the indicator, shared by every strategy that uses it.
+- **Strategy accuracy:** the same measure on the signals a strategy actually created, i.e. after its filters, from its signals backtested (and from the live log as it grows).
+- Shown side by side, the gap answers **"do my filters earn their keep?"**: if the strategy doesn't beat its own trigger alone, the filters are just throwing signals away. Edward: "a good useful metric that is worth paying for".
+
 ### Repainting and mid-candle signals (discussed 2026-11-23)
 
 - **Repainting:** a trigger checked on the unfinished (live) candle can fire and then disappear before the candle closes. A backfill only ever sees closed candles, so it never sees these "ghost" signals, and backfilled records look better than live ones.
