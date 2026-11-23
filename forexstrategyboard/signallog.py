@@ -33,9 +33,11 @@ import pandas as pd
 
 from forexstrategyboard import __version__
 
-Source = Literal["live", "backfill"]
+Source = Literal["live", "backfill", "imported"]
+SOURCES = ("live", "backfill", "imported")   # imported: from another log; never counted as this computer's live record
 
-SCHEMA_VERSION = 1  # bump (and add a migration in SignalLog.__init__) whenever SCHEMA changes
+SCHEMA_VERSION = 3  # bump (and add a migration in SignalLog.__init__) whenever SCHEMA changes
+# v2: source may be 'imported'.  v3: the `forming` table (patterns logged when first seen, before confirming).
 CORE_STRATEGY = "core"
 
 SCHEMA = """
@@ -58,10 +60,25 @@ CREATE TABLE IF NOT EXISTS signals (
     bid             REAL,               -- live quote at first_seen (NULL if unavailable)
     ask             REAL,
     code_version    TEXT    NOT NULL,   -- git commit that produced it
-    source          TEXT    NOT NULL CHECK (source IN ('live', 'backfill')),
+    source          TEXT    NOT NULL CHECK (source IN ('live', 'backfill', 'imported')),
     PRIMARY KEY (strategy, pair, timeframe, candle_time, signal)
 );
 CREATE INDEX IF NOT EXISTS signals_first_seen ON signals (first_seen);
+
+CREATE TABLE IF NOT EXISTS forming (
+    pattern         TEXT    NOT NULL,   -- e.g. "Double top (forming)"
+    pair            TEXT    NOT NULL,
+    timeframe       TEXT    NOT NULL,
+    known_time      TEXT    NOT NULL,   -- candle (open time) on which the shape became known
+    side            INTEGER NOT NULL,   -- the direction it would signal if it confirms
+    first_seen      TEXT    NOT NULL,   -- wall-clock time the scan first saw it
+    bid             REAL,
+    ask             REAL,
+    level           REAL,               -- the line it must close through to confirm
+    drawing         TEXT,               -- JSON: points, lines, target, metrics
+    code_version    TEXT    NOT NULL,
+    PRIMARY KEY (pattern, pair, timeframe, known_time)
+);
 """
 
 COLUMNS = ["strategy", "pair", "timeframe", "candle_time", "signal", "direction", "style", "verdict", "score",
@@ -100,7 +117,14 @@ class SignalLog:
             version = con.execute("PRAGMA user_version").fetchone()[0]
             if version > SCHEMA_VERSION:
                 raise RuntimeError(f"{self.path} was written by a newer ForexStrategyBoard (schema {version}); please update.")
-            con.executescript(SCHEMA)
+            if version == 1:
+                # SQLite can't change a CHECK rule in place: rebuild the table, keeping every row.
+                con.execute("DROP INDEX IF EXISTS signals_first_seen")
+                con.execute("ALTER TABLE signals RENAME TO signals_v1")
+                con.executescript(SCHEMA)
+                con.execute(f"INSERT INTO signals ({', '.join(COLUMNS)}) SELECT {', '.join(COLUMNS)} FROM signals_v1")
+                con.execute("DROP TABLE signals_v1")
+            con.executescript(SCHEMA)                       # v2 -> v3 only adds the forming table
             con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     def _connect(self) -> sqlite3.Connection:
@@ -118,8 +142,8 @@ class SignalLog:
         Already-logged signals are left untouched, so the first sighting always wins.
         """
         # Checked here: INSERT OR IGNORE would silently skip a CHECK failure, not just duplicates.
-        if source not in ("live", "backfill"):
-            raise ValueError(f"source must be 'live' or 'backfill', got {source!r}")
+        if source not in SOURCES:
+            raise ValueError(f"source must be one of {SOURCES}, got {source!r}")
         if signals.empty:
             return 0
         seen = _iso(first_seen or datetime.now(timezone.utc))
@@ -191,7 +215,86 @@ class SignalLog:
     def counts(self) -> dict[str, int]:
         with closing(self._connect()) as con:
             rows = dict(con.execute("SELECT source, COUNT(*) FROM signals GROUP BY source").fetchall())
-        return {"live": rows.get("live", 0), "backfill": rows.get("backfill", 0)}
+        return {"live": rows.get("live", 0), "backfill": rows.get("backfill", 0), "imported": rows.get("imported", 0)}
+
+    # --- export / import (the routes live in the paid add-on) ------------------------------------
+
+    def export_rows(self, strategy: str | None = None, pair: str | None = None, source: Source | None = None,
+                    since: str | None = None, until: str | None = None) -> list[dict]:
+        """Rows as plain dicts (components as lists), oldest first, for JSON/CSV export."""
+        df = self.read(limit=None, pair=pair, source=source, strategy=strategy)
+        if since:
+            df = df[df["first_seen"] >= pd.Timestamp(since, tz="UTC")]
+        if until:
+            df = df[df["first_seen"] <= pd.Timestamp(until, tz="UTC")]
+        df = df.sort_values("first_seen")
+        out = []
+        for r in df.to_dict("records"):
+            r["candle_time"] = r["candle_time"].isoformat()
+            r["first_seen"] = r["first_seen"].isoformat()
+            out.append({k: (None if isinstance(v, float) and pd.isna(v) else v) for k, v in r.items()})
+        return out
+
+    def import_rows(self, rows: list[dict]) -> dict:
+        """Add rows from another log as source = 'imported'. They keep their original first_seen, bid/ask,
+        code_version and strategy, but are never mixed into this computer's live record. A row that
+        clashes with one already here is skipped (what's here wins)."""
+        need = {"strategy", "pair", "timeframe", "candle_time", "signal", "direction", "style", "first_seen",
+                "code_version"}
+        clean, bad = [], 0
+        for r in rows:
+            if not isinstance(r, dict) or not need <= set(r):
+                bad += 1
+                continue
+            try:
+                comps = r.get("components")
+                clean.append((
+                    str(r["strategy"]), str(r["pair"]).upper(), str(r["timeframe"]), _iso(r["candle_time"]),
+                    str(r["signal"]), int(r["direction"]), str(r["style"]), r.get("verdict"), _float(r.get("score")),
+                    r.get("strength_method"), r.get("detail"),
+                    comps if isinstance(comps, str) else (json.dumps(comps) if comps is not None else None),
+                    _float(r.get("close")), _float(r.get("atr")), _iso(r["first_seen"]), _float(r.get("bid")),
+                    _float(r.get("ask")), str(r["code_version"]), "imported"))
+            except (TypeError, ValueError):
+                bad += 1
+        with closing(self._connect()) as con, con:
+            before = con.total_changes
+            con.executemany(f"INSERT OR IGNORE INTO signals ({', '.join(COLUMNS)}) "
+                            f"VALUES ({', '.join('?' * len(COLUMNS))})", clean)
+            added = con.total_changes - before
+        return {"imported": added, "skipped": len(clean) - added, "invalid": bad}
+
+    # --- forming patterns (logged when first seen, before they confirm) -----------------------------
+
+    def record_forming(self, items: list[dict], first_seen: datetime | None = None,
+                       quotes: Mapping[str, tuple[float, float]] | None = None, version: str | None = None) -> int:
+        """items: {pattern, pair, timeframe, known_time, side, level, drawing}. Returns how many were NEW."""
+        if not items:
+            return 0
+        seen = _iso(first_seen or datetime.now(timezone.utc))
+        version = version or code_version()
+        quotes = quotes or {}
+        rows = []
+        for it in items:
+            bid, ask = quotes.get(it["pair"], (None, None))
+            rows.append((it["pattern"], it["pair"], it["timeframe"], _iso(it["known_time"]), int(it["side"]), seen,
+                         _float(bid), _float(ask), _float(it.get("level")), json.dumps(it.get("drawing")), version))
+        with closing(self._connect()) as con, con:
+            before = con.total_changes
+            con.executemany("INSERT OR IGNORE INTO forming (pattern, pair, timeframe, known_time, side, first_seen, "
+                            "bid, ask, level, drawing, code_version) VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows)
+            return con.total_changes - before
+
+    def read_forming(self, limit: int | None = 100, pair: str | None = None) -> list[dict]:
+        sql = "SELECT * FROM forming" + (" WHERE pair = ?" if pair else "") + " ORDER BY first_seen DESC"
+        if limit is not None:
+            sql += f" LIMIT {int(limit)}"
+        with closing(self._connect()) as con:
+            con.row_factory = sqlite3.Row
+            rows = [dict(r) for r in con.execute(sql, [pair] if pair else [])]
+        for r in rows:
+            r["drawing"] = json.loads(r["drawing"]) if r.get("drawing") else None
+        return rows
 
 
 def _float(x) -> float | None:

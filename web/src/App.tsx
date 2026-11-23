@@ -88,6 +88,7 @@ export default function App() {
           focus={focus}
           onClearFocus={() => setFocus(null)}
           selected={selected ? signalKey(selected) : null}
+          signalIO={(status?.plugins ?? []).some((p) => p.features.includes("signal_io"))}
           onSelect={setSelected}
         />
         <SignalModal open={selected !== null} onClose={closeSignal}>

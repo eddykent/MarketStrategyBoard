@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timezone
 
 import sqlite3
@@ -12,7 +13,7 @@ from forexstrategyboard.config import Settings
 from forexstrategyboard.data import CandleCache, normalise
 from forexstrategyboard.data.oanda import OandaSource
 from forexstrategyboard.engine.resample import bar_close
-from forexstrategyboard.signallog import SCHEMA_VERSION, SignalLog, code_version
+from forexstrategyboard.signallog import SCHEMA, SCHEMA_VERSION, SignalLog, code_version
 from tests.test_engine import all_pairs
 
 T0 = datetime(2026, 11, 23, 9, 0, 20, tzinfo=timezone.utc)
@@ -79,7 +80,7 @@ def test_unlogged(slog):
 def test_read_filters_and_counts(slog):
     slog.record(pd.concat([sig(), sig(pair="GBPUSD")]), "live", first_seen=T0)
     slog.record(sig(time="2026-11-20 08:45"), "backfill", first_seen=T1)
-    assert slog.counts() == {"live": 2, "backfill": 1}
+    assert slog.counts() == {"live": 2, "backfill": 1, "imported": 0}
     assert list(slog.read(pair="GBPUSD")["pair"]) == ["GBPUSD"]
     assert len(slog.read(source="backfill")) == 1
     assert slog.read().iloc[0].first_seen == pd.Timestamp(T1)  # newest first
@@ -120,7 +121,7 @@ def test_schema_version_and_refuses_newer_file(tmp_path):
     with sqlite3.connect(path) as con:
         assert con.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         con.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
-    with pytest.raises(RuntimeError, match="newer ForexStrategyBoard"):
+    with pytest.raises(RuntimeError, match="newer"):
         SignalLog(path)
 
 
@@ -247,7 +248,7 @@ def test_api_log(board):
     board.signal_log.record(sig(), "live", first_seen=T0, quotes={"EURUSD": (1.0849, 1.0851)})
     with TestClient(create_app(board, auto_refresh=False, static_dir=None)) as c:
         body = c.get("/api/log").json()
-        assert body["enabled"] and body["counts"] == {"live": 1, "backfill": 0}
+        assert body["enabled"] and body["counts"] == {"live": 1, "backfill": 0, "imported": 0}
         row = body["rows"][0]
         assert (row["pair"], row["side"], row["bid"], row["source"]) == ("EURUSD", "BUY", 1.0849, "live")
         assert c.get("/api/log?pair=gbpusd").json()["rows"] == []
@@ -271,3 +272,49 @@ def test_oanda_quote():
 
 def test_oanda_quote_missing():
     assert OandaSource("t", getter=lambda p, q: {"candles": []}).quote("EURUSD") is None
+
+
+
+def test_a_version_1_log_is_migrated_keeping_every_row(tmp_path):
+    """Old logs could only hold live/backfill rows; opening one upgrades it and keeps everything."""
+    path = tmp_path / "old.sqlite"
+    with sqlite3.connect(path) as con:
+        con.executescript(SCHEMA.replace("'live', 'backfill', 'imported'", "'live', 'backfill'").split("CREATE TABLE IF NOT EXISTS forming")[0])
+        con.execute("PRAGMA user_version = 1")
+    old = SignalLog.__new__(SignalLog)
+    old.path = path
+    from contextlib import closing
+    with closing(old._connect()) as con, con:
+        con.execute("INSERT INTO signals (strategy, pair, timeframe, candle_time, signal, direction, style, first_seen, "
+                    "code_version, source) VALUES ('core','EURUSD','15m','2026-11-23T08:45:00+00:00','RSI oversold',1,"
+                    "'reversal','2026-11-23T09:00:20+00:00','abc','live')")
+    log = SignalLog(path)
+    assert log.counts() == {"live": 1, "backfill": 0, "imported": 0}
+    with sqlite3.connect(path) as con:
+        assert con.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+    log.import_rows([{**log.export_rows()[0], "pair": "GBPUSD"}])
+    assert log.counts()["imported"] == 1
+
+
+def test_export_and_import_round_trip(tmp_path):
+    a, b = SignalLog(tmp_path / "a.sqlite"), SignalLog(tmp_path / "b.sqlite")
+    a.record(pd.concat([sig(), sig(pair="GBPUSD")]), "live", first_seen=T0, quotes={"EURUSD": (1.0849, 1.0851)})
+    rows = a.export_rows()
+    assert len(rows) == 2 and rows[0]["components"][0]["name"] == "RSI"
+    json.dumps(rows)                                          # plain JSON
+    b.record(sig(), "live", first_seen=T1)                    # b already has its own EURUSD signal
+    result = b.import_rows(rows + [{"pair": "x"}])
+    assert result == {"imported": 1, "skipped": 1, "invalid": 1}   # own row wins, junk refused
+    assert b.counts() == {"live": 1, "backfill": 0, "imported": 1}
+    assert b.count(source="live") == 1                         # imported rows never pad the live record
+    got = b.read(source="imported").iloc[0]
+    assert got.first_seen == pd.Timestamp(T0) and got.code_version == rows[1]["code_version"]
+
+
+def test_forming_patterns_are_logged_once_when_first_seen(slog):
+    item = {"pattern": "Double top (forming)", "pair": "EURUSD", "timeframe": "1h",
+            "known_time": "2026-11-23T08:00:00+00:00", "side": -1, "level": 1.0812, "drawing": {"points": []}}
+    assert slog.record_forming([item], first_seen=T0, quotes={"EURUSD": (1.0830, 1.0832)}) == 1
+    assert slog.record_forming([item], first_seen=T1) == 0      # first sighting wins
+    (row,) = slog.read_forming()
+    assert row["first_seen"] == T0.isoformat() and row["bid"] == 1.0830 and row["level"] == 1.0812

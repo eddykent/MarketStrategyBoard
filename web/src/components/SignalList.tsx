@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { Signal, Verdict } from "../api";
 import { signed, when } from "../format";
 import { VERDICT_TONE, passedCount, signalKey } from "../signalInfo";
@@ -62,11 +62,20 @@ interface Props {
   focus: string | null;
   onClearFocus: () => void;
   selected: string | null;              // signalKey of the chosen signal
+  signalIO?: boolean;                   // the Backtest add-on offers export/import of the log
   onSelect: (s: Signal | null) => void;
 }
 
 export function SignalList({ sort, onSort, signals: unsorted, total, bars, onBars, agreeOnly, onAgreeOnly, focus,
-                             onClearFocus, selected, onSelect }: Props) {
+                             onClearFocus, selected, onSelect, signalIO }: Props) {
+  const [ioMessage, setIoMessage] = useState<string | null>(null);
+  const importLog = (file: File) => file.text().then((text) => {
+    const body = file.name.toLowerCase().endsWith(".csv") ? { csv: text } : JSON.parse(text);
+    return fetch("/api/plugins/backtest/signals/import", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                           body: JSON.stringify(body) })
+      .then((r) => r.json())
+      .then((r) => setIoMessage(r.detail ?? `Imported ${r.imported}, skipped ${r.skipped} already here, ${r.invalid} invalid. ${r.note ?? ""}`));
+  }).catch((e: Error) => setIoMessage(`Import failed: ${e.message}`));
   const signals = useMemo(() => sortSignals(unsorted, sort), [unsorted, sort]);
   const clickHeader = (key: SortKey, firstDesc = false) =>
     onSort(sort.key === key ? { key, desc: !sort.desc } : { key, desc: firstDesc });
@@ -90,6 +99,14 @@ export function SignalList({ sort, onSort, signals: unsorted, total, bars, onBar
             <input type="checkbox" checked={agreeOnly} onChange={(e) => onAgreeOnly(e.target.checked)} />
             All filters pass only
           </label>
+          {signalIO && (
+            <span className="log-io">
+              <a className="link small" href="/api/plugins/backtest/signals/export" download>Export log (JSON)</a>{" · "}
+              <a className="link small" href="/api/plugins/backtest/signals/export?format=csv" download>CSV</a>{" · "}
+              <label className="link small">Import…<input type="file" accept=".json,.csv" hidden
+                onChange={(e) => { const f = e.target.files?.[0]; if (f) importLog(f); e.target.value = ""; }} /></label>
+            </span>
+          )}
           {focus && (
             <button className="chip" onClick={onClearFocus} title="Clear currency filter">
               {focus} ✕
@@ -98,6 +115,7 @@ export function SignalList({ sort, onSort, signals: unsorted, total, bars, onBar
         </div>
       </div>
 
+      {ioMessage && <p className="muted small" role="status">{ioMessage}</p>}
       <p className="muted small">
         Showing {signals.length} of {total}. Click a column to sort, a row for its reasons and chart.
         {(sort.key !== DEFAULT_SORT.key || sort.desc !== DEFAULT_SORT.desc) && (
