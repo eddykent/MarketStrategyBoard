@@ -1,0 +1,35 @@
+{
+  "id": "core",
+  "name": "Core",
+  "description": "The built-in v0.1 rules: RSI extremes, MACD crosses and Bollinger band breaks. Each is written once for buys and mirrored for sells. No filters: currency strength judges every signal afterwards.",
+  "triggers": [
+    {
+      "name": "RSI oversold",
+      "when": "RSI(14) crosses_below 30",
+      "side": "buy",
+      "style": "reversal",
+      "detail": "RSI(14) fell below 30 to {value:.1f}",
+      "mirror_name": "RSI overbought",
+      "mirror_detail": "RSI(14) rose above 70 to {value:.1f}"
+    },
+    {
+      "name": "MACD bullish cross",
+      "when": "MACD(12,26,9).hist crosses_above 0",
+      "side": "buy",
+      "style": "momentum",
+      "detail": "MACD(12,26,9) line crossed above its signal line",
+      "mirror_name": "MACD bearish cross",
+      "mirror_detail": "MACD(12,26,9) line crossed below its signal line"
+    },
+    {
+      "name": "Bollinger lower break",
+      "when": "close crosses_below Bollinger(20,2).lower",
+      "side": "buy",
+      "style": "reversal",
+      "detail": "Closed below the lower Bollinger band (20, 2)",
+      "mirror_name": "Bollinger upper break",
+      "mirror_detail": "Closed above the upper Bollinger band (20, 2)"
+    }
+  ],
+  "filters": []
+}

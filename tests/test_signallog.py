@@ -208,7 +208,8 @@ def test_log_live_quotes_only_new_pairs_and_skips_failed(board):
     others = df[df.pair != quote_fails]
     assert (others["bid"] == 1.1).all() and (others["ask"] == 1.1002).all()
     kinds = [[c["kind"] for c in comps] for comps in df["components"]]
-    assert all(k[0] == "indicator" and "filter" in k for k in kinds)  # real scans carry structured inputs
+    assert all(k[0] == "trigger" and "filter" in k for k in kinds)  # real scans carry structured inputs
+    assert set(df["strategy"]) == {"core"}
     assert len(board.source.quoted) == len(set(board.source.quoted))  # one quote per pair
 
     board.source.quoted.clear()

@@ -117,7 +117,7 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
             rows.append({
                 "time": _iso(t),
                 "close_time": _iso(bar_close(pd.DatetimeIndex([t]), s.timeframe)[0]),
-                "pair": s.pair, "timeframe": s.timeframe,
+                "strategy": s.strategy, "pair": s.pair, "timeframe": s.timeframe,
                 "signal": s.signal, "direction": int(s.direction),
                 "side": "BUY" if s.direction > 0 else "SELL",
                 "style": s.style, "detail": s.detail, "verdict": s.verdict,

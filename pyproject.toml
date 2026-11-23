@@ -23,7 +23,7 @@ dev = ["pytest>=8", "httpx>=0.27"]
 include = ["fxboard*"]
 
 [tool.setuptools.package-data]
-fxboard = ["static/**/*"]
+fxboard = ["static/**/*", "strategies/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

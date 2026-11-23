@@ -1,0 +1,274 @@
+"""Strategies: recipes that run in the background and CREATE signals (see DESIGN.md, Terminology).
+
+A strategy is triggers + filters, written in the shared condition vocabulary:
+  * triggers: the moment. Any trigger firing on a candle can create a signal.
+  * filters:  must ALL hold at that moment, on the signal's timeframe or another one
+              ("same", "next", "next2", or a fixed one like "D"). Other timeframes only
+              use candles that had already closed (no look-ahead).
+
+Rules are written for buys; `mirror` (the default) adds the matching sell rule
+automatically, e.g. "RSI(14) crosses_below 30" also gives "RSI(14) crosses_above 70".
+
+Strategies are saved as JSON. The built-in one is `strategies/core.json`.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+from typing import Mapping, Sequence
+
+import numpy as np
+import pandas as pd
+
+from fxboard.engine.conditions import Condition
+from fxboard.engine.indicators import atr
+from fxboard.engine.registry import Evaluator
+from fxboard.engine.resample import bar_close
+from fxboard.engine.signals import EVENT_COLUMNS, gap_asof
+from fxboard.markets import TIMEFRAMES
+
+STRATEGY_DIR = Path(__file__).resolve().parent.parent / "strategies"
+SIDES = {"buy": 1, "sell": -1}
+STYLES = ("reversal", "momentum")
+RELATIVE_TF = {"same": 0, "next": 1, "next2": 2}
+COLUMNS = [*EVENT_COLUMNS, "strategy"]
+
+
+@dataclass(frozen=True)
+class Trigger:
+    when: Condition
+    name: str
+    side: int                          # +1 buy, -1 sell
+    style: str
+    detail: str | None = None          # template: {value} = the left-hand series, {right} = what it's compared with
+    mirror: bool = True
+    mirror_name: str | None = None
+    mirror_detail: str | None = None
+
+    def __post_init__(self):
+        if self.side not in (1, -1):
+            raise ValueError("side must be 'buy' or 'sell'")
+        if self.style not in STYLES:
+            raise ValueError(f"style must be one of {STYLES}, got {self.style!r}")
+        if self.mirror and not self.mirror_name:
+            raise ValueError(f"Trigger {self.name!r} is mirrored, so it needs a mirror_name for the other side")
+        if self.mirror:
+            self.when.mirrored()   # fail when the file is loaded, not later while running
+
+    def variants(self) -> list[tuple[str, int, Condition, str | None]]:
+        """(name, side, condition, detail template) for this trigger and its mirror."""
+        out = [(self.name, self.side, self.when, self.detail)]
+        if self.mirror:
+            out.append((self.mirror_name, -self.side, self.when.mirrored(), self.mirror_detail))
+        return out
+
+    @classmethod
+    def from_dict(cls, d: dict) -> Trigger:
+        side = d.get("side", "buy")
+        if side not in SIDES:
+            raise ValueError(f"side must be 'buy' or 'sell', got {side!r}")
+        return cls(Condition.parse(d["when"]), d["name"], SIDES[side], d["style"], d.get("detail"),
+                   d.get("mirror", True), d.get("mirror_name"), d.get("mirror_detail"))
+
+    def to_dict(self) -> dict:
+        d = {"name": self.name, "when": str(self.when), "side": "buy" if self.side > 0 else "sell",
+             "style": self.style}
+        if self.detail:
+            d["detail"] = self.detail
+        if self.mirror:
+            d["mirror_name"] = self.mirror_name
+            if self.mirror_detail:
+                d["mirror_detail"] = self.mirror_detail
+        else:
+            d["mirror"] = False
+        return d
+
+
+@dataclass(frozen=True)
+class Filter:
+    when: Condition                    # written for buys; mirrored for sells unless mirror=False
+    timeframe: str = "same"            # "same", "next", "next2", or a fixed timeframe like "D"
+    mirror: bool = True
+
+    def __post_init__(self):
+        if self.timeframe not in RELATIVE_TF and self.timeframe not in TIMEFRAMES:
+            raise ValueError(f"Filter timeframe must be one of {', '.join(RELATIVE_TF)} or a timeframe like 'D', "
+                             f"got {self.timeframe!r}")
+        if self.mirror:
+            self.when.mirrored()   # fail when the file is loaded, not later while running
+
+    def resolve(self, tf: str, tfs: Sequence[str]) -> str | None:
+        """Which timeframe to check for a signal on `tf`. None if it doesn't exist (e.g. 'next' above W)."""
+        if self.timeframe in RELATIVE_TF:
+            i = list(tfs).index(tf) + RELATIVE_TF[self.timeframe]
+            return tfs[i] if i < len(tfs) else None
+        return self.timeframe if self.timeframe in tfs else None
+
+    def for_side(self, side: int) -> Condition:
+        return self.when.mirrored() if side < 0 and self.mirror else self.when
+
+    @classmethod
+    def from_dict(cls, d: dict) -> Filter:
+        return cls(Condition.parse(d["when"]), d.get("timeframe", "same"), d.get("mirror", True))
+
+    def to_dict(self) -> dict:
+        d = {"when": str(self.when), "timeframe": self.timeframe}
+        if not self.mirror:
+            d["mirror"] = False
+        return d
+
+
+@dataclass(frozen=True)
+class Strategy:
+    id: str
+    name: str
+    triggers: tuple[Trigger, ...]
+    filters: tuple[Filter, ...] = ()
+    description: str = ""
+    timeframes: tuple[str, ...] | None = None    # None = run on every timeframe
+    atr_n: int = 14                              # ATR attached to every signal, as a guide to stop size
+    extra: dict = field(default_factory=dict, compare=False)
+
+    def __post_init__(self):
+        if not self.triggers:
+            raise ValueError(f"Strategy {self.id!r} has no triggers, so it could never create a signal")
+
+    # --- files -------------------------------------------------------------------------
+
+    @classmethod
+    def from_dict(cls, d: dict) -> Strategy:
+        tfs = d.get("timeframes")
+        return cls(d["id"], d.get("name", d["id"]), tuple(Trigger.from_dict(t) for t in d["triggers"]),
+                   tuple(Filter.from_dict(f) for f in d.get("filters", [])), d.get("description", ""),
+                   tuple(tfs) if tfs else None)
+
+    def to_dict(self) -> dict:
+        d = {"id": self.id, "name": self.name, "description": self.description,
+             "triggers": [t.to_dict() for t in self.triggers], "filters": [f.to_dict() for f in self.filters]}
+        if self.timeframes:
+            d["timeframes"] = list(self.timeframes)
+        return d
+
+    @classmethod
+    def load(cls, path: Path | str) -> Strategy:
+        with open(path, encoding="utf-8") as f:
+            return cls.from_dict(json.load(f))
+
+    # --- running -----------------------------------------------------------------------------
+
+    def run(self, bars: Mapping[str, pd.DataFrame], tf: str, tfs: Sequence[str]) -> pd.DataFrame:
+        """Every signal this strategy creates on one pair's `tf` candles, over the whole history.
+
+        bars: that pair's completed candles for every timeframe (filters may look at others).
+        Indexed by candle open time, like detect().
+        """
+        df = bars.get(tf)
+        if df is None or df.empty or (self.timeframes and tf not in self.timeframes):
+            return _empty()
+        evaluators = {tf: Evaluator(df)}
+        close, avg_range = df["close"], atr(df["high"], df["low"], df["close"], self.atr_n)
+
+        parts = []
+        for name, side, cond, template in [v for t in self.triggers for v in t.variants()]:
+            mask = cond.evaluate(evaluators[tf]).to_numpy()
+            if not mask.any():
+                continue
+            idx = df.index[mask]
+            left, right = _values(cond, evaluators[tf], idx)
+            comps = [[{"kind": "trigger", "name": name, "condition": str(cond), "timeframe": tf,
+                       "left": _num(lv), "right": _num(rv)}] for lv, rv in zip(left, right)]
+            keep = np.ones(len(idx), dtype=bool)
+
+            for flt in self.filters:
+                fcond, ftf = flt.for_side(side), flt.resolve(tf, tfs)
+                if ftf is None or bars.get(ftf) is None or bars[ftf].empty:
+                    passed = np.zeros(len(idx), dtype=bool)          # can't be checked -> no signal
+                    fl = fr = np.full(len(idx), np.nan)
+                elif ftf == tf:
+                    passed = fcond.evaluate(evaluators[tf]).to_numpy()[mask]
+                    fl, fr = _values(fcond, evaluators[tf], idx)
+                else:
+                    fev = evaluators.setdefault(ftf, Evaluator(bars[ftf]))
+                    passed, fl, fr = _asof(fcond, fev, bars[ftf].index, ftf, bar_close(idx, tf))
+                keep &= passed
+                for c, p, lv, rv in zip(comps, passed, fl, fr):
+                    c.append({"kind": "filter", "condition": str(fcond), "timeframe": ftf or flt.timeframe,
+                              "left": _num(lv), "right": _num(rv), "passed": bool(p)})
+
+            if not keep.any():
+                continue
+            idx, left, right = idx[keep], left[keep], right[keep]
+            parts.append(pd.DataFrame({
+                "signal": name, "direction": side, "style": _style(self, name),
+                "detail": [_detail(template, cond, lv, rv) for lv, rv in zip(left, right)],
+                "close": close.loc[idx].to_numpy(), "atr": avg_range.loc[idx].to_numpy(),
+                "components": pd.Series([c for c, k in zip(comps, keep) if k], index=idx, dtype=object),
+                "strategy": self.id,
+            }, index=idx))
+
+        if not parts:
+            return _empty()
+        out = pd.concat(parts).sort_index(kind="stable")
+        out.index.name = "time"
+        out["direction"] = out["direction"].astype(int)
+        return out
+
+
+# --- helpers ----------------------------------------------------------------------------------
+
+def _style(strategy: Strategy, name: str) -> str:
+    return next(t.style for t in strategy.triggers if name in (t.name, t.mirror_name))
+
+
+def _values(cond: Condition, ev: Evaluator, idx: pd.DatetimeIndex) -> tuple[np.ndarray, np.ndarray]:
+    """The two things a condition compared, at the given candles (right = NaN for rising/falling)."""
+    left = ev(cond.left).reindex(idx).to_numpy(dtype=float)
+    if cond.right is None:
+        right = np.full(len(idx), np.nan)
+    elif isinstance(cond.right, (int, float)):
+        right = np.full(len(idx), float(cond.right))
+    else:
+        right = ev(cond.right).reindex(idx).to_numpy(dtype=float)
+    return left, right
+
+
+def _asof(cond: Condition, ev: Evaluator, index: pd.DatetimeIndex, tf: str, at: pd.DatetimeIndex):
+    """Check a condition on another timeframe, using the latest bar that had CLOSED by each time in `at`."""
+    closes = bar_close(index, tf)
+    passed = gap_asof(cond.evaluate(ev).astype(float), closes, at)
+    left = gap_asof(ev(cond.left), closes, at)
+    if isinstance(cond.right, (int, float)):
+        right = np.full(len(at), float(cond.right))
+    elif cond.right is None:
+        right = np.full(len(at), np.nan)
+    else:
+        right = gap_asof(ev(cond.right), closes, at)
+    return passed == 1.0, left, right   # NaN (no closed bar yet) -> not passed
+
+
+def _detail(template: str | None, cond: Condition, left: float, right: float) -> str:
+    if template:
+        return template.format(value=left, right=right)
+    shown = f"{left:.5g}" if not math.isnan(left) else "n/a"
+    return f"{cond.describe()} ({cond.left} = {shown})"
+
+
+def _num(x) -> float | None:
+    x = float(x)
+    return None if math.isnan(x) or math.isinf(x) else round(x, 6)
+
+
+def _empty() -> pd.DataFrame:
+    return pd.DataFrame(columns=COLUMNS, index=pd.DatetimeIndex([], tz="UTC", name="time"))
+
+
+# --- built-in strategies -----------------------------------------------------------------------
+
+@lru_cache(maxsize=None)
+def builtin(strategy_id: str) -> Strategy:
+    """A strategy shipped with FXBoard (fxboard/strategies/<id>.json). Loaded once."""
+    return Strategy.load(STRATEGY_DIR / f"{strategy_id}.json")

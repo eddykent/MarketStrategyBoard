@@ -138,7 +138,7 @@ filters:  RSI(14) not above 70                [next up]
           currency strength agrees            [next up]
 ```
 Each part goes into the created signal's `components` list with its value and pass/fail.
-- **Start with one trigger + filters.** Two events landing on the very same candle is rare; "trigger B within N bars of trigger A" can come later.
+- **One or more triggers + filters (changed 2026-11-23):** any trigger can create a signal; every filter must pass. `core` needs this (three trigger ideas). "Trigger B within N bars of trigger A" can come later.
 
 **5. Proof it works:** rewrite today's six built-in rules as a strategy file `core`, and test that it produces exactly the same signals as the current `detect()`. Then swap the engine underneath without breaking anything.
 
@@ -149,7 +149,16 @@ Each part goes into the created signal's `components` list with its value and pa
 - **Mirroring depends on the indicator's kind:** *oscillator* (flip the op, reflect the level around the centre: RSI below 30 → above 70), *price* (flip the op, swap lower↔upper and high↔low), *paired* (keep the op, swap outputs: Aroon up above 70 → Aroon down above 70), *neutral* (ATR, ADX: no direction, mirror = itself). A fixed price level (`close above 1.1`) can't be mirrored.
 - **Monotone (can't repaint):** `high above/crosses_above X` or `low below/crosses_below X`, where X is a number or a previous candle's value (`[1]`). Conservative: False means "not proven".
 
-**Build order:** ~~SMA/EMA → registry + conditions~~ → `core` as a strategy (identical output) → filters on other timeframes → more indicators → strategy files in the log → UI ("Add filter" chips) later.
+**Strategies built 2026-11-23** (`engine/strategy.py`, `strategies/core.json`):
+- A strategy file has `id`, `name`, `description`, `triggers` (name, `when`, side, style, optional `detail` template with `{value}`/`{right}`, `mirror_name`/`mirror_detail`), `filters` (`when`, `timeframe`: `same`/`next`/`next2`/fixed like `D`, `mirror`), and optional `timeframes` to run on.
+- Bad files are rejected when loaded (unknown indicator, missing mirror name, a fixed price level that can't be mirrored, unknown timeframe).
+- A filter on a timeframe that doesn't exist (e.g. `next` above W) blocks the signal rather than being skipped.
+- **`core.json` reproduces `detect()` exactly:** all 155,833 signals in a year of real data (28 pairs × 5 timeframes) match on time, name, direction, style, detail, close and ATR. `scan` now runs strategies (default: `core`), and its output and the log carry each signal's `strategy`. `detect()` stays only as a test reference, to be deleted once trusted.
+- **Components now record conditions:** `{"kind": "trigger", name, condition, timeframe, left, right}` and `{"kind": "filter", condition, timeframe, left, right, passed}`, where left/right are the two values compared. (Rows logged before this used `kind: indicator`; their `code_version` tells them apart.)
+- Speed: the live scan with `core` takes about 3.5 s; a full-year scan of `core` + a filtered strategy about 7 s.
+- **Still to do here:** move currency strength under the same filter interface (its components still use `name/value`); load user strategies from the settings folder and log them live; vectorise across pairs.
+
+**Build order:** ~~SMA/EMA → registry + conditions → `core` as a strategy (identical output) → filters on other timeframes~~ → more indicators → strategy files in the log → UI ("Add filter" chips) later.
 
 ## Signal log and track record (decided 2026-11-22)
 

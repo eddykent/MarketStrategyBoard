@@ -121,13 +121,15 @@ def test_scan_empty():
 
 
 def test_signals_carry_structured_components():
-    """Each signal lists its indicator input, then the strength filters checked on it."""
+    """Each signal lists the trigger that fired (with the values it compared), then the strength checks."""
     candles = all_pairs(periods=4 * 24 * 20, strong="GBP")
     sig = scan(candles, recent_bars=None)
     assert not sig.empty
     for (_, s) in sig.head(200).iterrows():
-        ind, *filters = s.components
-        assert ind["kind"] == "indicator" and ind["rule"] and isinstance(ind["params"], dict)
+        trig, *filters = s.components
+        assert trig["kind"] == "trigger" and trig["name"] == s.signal and trig["timeframe"] == s.timeframe
+        assert trig["condition"] and trig["left"] is not None
+        assert s.strategy == "core"
         assert filters and all(f["kind"] == "filter" and f["name"] == "currency strength" for f in filters)
         assert filters[0]["timeframe"] == s.timeframe and filters[0]["passed"] == bool(s.agree)
         if len(filters) == 2:
@@ -136,4 +138,5 @@ def test_signals_carry_structured_components():
     assert all(len(c) == 2 for c in w.components)  # no timeframe above weekly to check
     rsi = sig[sig.signal == "RSI oversold"]
     if not rsi.empty:
-        assert rsi.components.iloc[0][0]["value"] < 30
+        first = rsi.components.iloc[0][0]
+        assert first["condition"] == "RSI(14) crosses_below 30" and first["left"] < 30 and first["right"] == 30

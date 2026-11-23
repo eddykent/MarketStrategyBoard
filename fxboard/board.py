@@ -10,7 +10,8 @@ import pandas as pd
 
 from fxboard.data import CandleCache
 from fxboard.engine.resample import bar_close, complete_bars, resample
-from fxboard.engine.signals import detect, gap_asof, pip_size, strength_gap
+from fxboard.engine.signals import gap_asof, pip_size, strength_gap
+from fxboard.engine.strategy import Strategy, builtin
 from fxboard.engine.strength import Method, currency_strength, pair_scores
 from fxboard.markets import PAIRS, TIMEFRAMES, timeframes_from
 
@@ -35,13 +36,15 @@ def strength_snapshot(by_tf: dict[str, pd.DataFrame]) -> pd.DataFrame:
     return pd.DataFrame({tf: s.iloc[-1] for tf, s in by_tf.items()})
 
 
-SIGNAL_COLUMNS = ["pair", "timeframe", "signal", "direction", "style", "detail", "close", "atr", "atr_pips",
+SIGNAL_COLUMNS = ["strategy", "pair", "timeframe", "signal", "direction", "style", "detail", "close", "atr", "atr_pips",
                   "gap", "gap_htf", "agree", "agree_htf", "score", "verdict", "components"]
 
 
 def scan(base_candles: dict[str, pd.DataFrame], base: str = "15m", method: Method = "rsi",
-         recent_bars: int | None = 1) -> pd.DataFrame:
-    """Find signals on every pair and timeframe, and check each against currency strength.
+         recent_bars: int | None = 1, strategies: list[Strategy] | None = None) -> pd.DataFrame:
+    """Run strategies on every pair and timeframe, and check each signal against currency strength.
+
+    strategies: which strategies to run (default: the built-in `core`).
 
     recent_bars: only keep signals on the last N completed bars of each timeframe
                  (None = the whole history, e.g. for research and backtests).
@@ -50,6 +53,7 @@ def scan(base_candles: dict[str, pd.DataFrame], base: str = "15m", method: Metho
     """
     if not base_candles:
         return pd.DataFrame(columns=SIGNAL_COLUMNS)
+    strategies = strategies if strategies is not None else [builtin("core")]
     step = pd.Timedelta(minutes=TIMEFRAMES[base])
     data_until = max(df.index[-1] for df in base_candles.values()) + step
     tfs = timeframes_from(base)
@@ -64,7 +68,8 @@ def scan(base_candles: dict[str, pd.DataFrame], base: str = "15m", method: Metho
         for pair, df in bars[tf].items():
             if df.empty:
                 continue
-            ev = detect(df)
+            pair_bars = {t: bars[t][pair] for t in tfs}
+            ev = pd.concat([s.run(pair_bars, tf, tfs) for s in strategies])
             if recent_bars is not None:
                 ev = ev[ev.index >= df.index[-min(recent_bars, len(df))]]
             if ev.empty:

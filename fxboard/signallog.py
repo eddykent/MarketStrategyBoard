@@ -130,7 +130,7 @@ class SignalLog:
             bid, ask = quotes.get(s.pair, (None, None))
             comps = s.get("components")
             rows.append((
-                strategy, s.pair, s.timeframe, _iso(t), s.signal, int(s.direction), s["style"],
+                s.get("strategy") or strategy, s.pair, s.timeframe, _iso(t), s.signal, int(s.direction), s["style"],
                 s.get("verdict"), _float(s.get("score")), strength_method, s.get("detail"),
                 json.dumps(comps) if isinstance(comps, list) else None,
                 _float(s.get("close")), _float(s.get("atr")), seen, _float(bid), _float(ask), version, source,
@@ -142,14 +142,17 @@ class SignalLog:
             return con.total_changes - before
 
     def unlogged(self, signals: pd.DataFrame, strategy: str = CORE_STRATEGY) -> pd.DataFrame:
-        """The subset of `signals` not in the log yet (used to fetch quotes only when needed)."""
+        """The subset of `signals` not in the log yet (used to fetch quotes only when needed).
+
+        Uses each row's own `strategy` column if it has one, else `strategy`.
+        """
         if signals.empty:
             return signals
         with closing(self._connect()) as con:
-            have = set(con.execute("SELECT pair, timeframe, candle_time, signal FROM signals "
-                                   "WHERE strategy = ? AND candle_time >= ?",
-                                   (strategy, _iso(signals.index.min()))).fetchall())
-        keep = [(s.pair, s.timeframe, _iso(t), s.signal) not in have for t, s in signals.iterrows()]
+            have = set(con.execute("SELECT strategy, pair, timeframe, candle_time, signal FROM signals "
+                                   "WHERE candle_time >= ?", (_iso(signals.index.min()),)).fetchall())
+        keep = [(s.get("strategy") or strategy, s.pair, s.timeframe, _iso(t), s.signal) not in have
+                for t, s in signals.iterrows()]
         return signals[keep]
 
     def read(self, limit: int | None = 100, pair: str | None = None, source: Source | None = None,
