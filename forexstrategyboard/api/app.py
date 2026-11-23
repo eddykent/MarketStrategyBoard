@@ -22,6 +22,7 @@ from forexstrategyboard import __version__
 from forexstrategyboard.api.state import BoardState
 from forexstrategyboard.chart import chart_data
 from forexstrategyboard.data.base import utc
+from forexstrategyboard.engine.registry import INDICATORS
 from forexstrategyboard.engine.strategy import builtin
 from forexstrategyboard.engine.resample import bar_close, resample
 from forexstrategyboard.markets import PAIRS, TIMEFRAMES, timeframes_from
@@ -194,6 +195,15 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
         return {"pair": pair, "timeframe": tf, "candles": [
             {"time": _iso(t), "open": r.open, "high": r.high, "low": r.low, "close": r.close,
              "volume": int(r.volume)} for t, r in df.iterrows()]}
+
+    @app.get("/api/indicators")
+    def indicators():
+        """Every indicator the engine knows (the registry), for pickers in the dashboard."""
+        return {"indicators": [{
+            "name": spec.name, "description": spec.description, "kind": spec.kind,
+            "params": spec.params, "outputs": list(spec.outputs),
+            "bounds": list(spec.bounds) if spec.bounds else None, "pattern": spec.draw is not None,
+        } for spec in INDICATORS.values()]}
 
     @app.get("/api/strategy-stats")
     def strategy_stats(strategy: str = "core", pair: str | None = None, timeframe: str | None = None,

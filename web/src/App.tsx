@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type Method, type Signals, type Status, type Strength } from "./api";
+import { api, type Method, type Signal, type Signals, type Status, type Strength } from "./api";
 import { DEFAULT_SORT, SignalList, type Sort } from "./components/SignalList";
 import { StatusBar } from "./components/StatusBar";
 import { PairChart } from "./components/PairChart";
+import { SignalDetail } from "./components/SignalDetail";
 import { StrengthHeatmap } from "./components/StrengthHeatmap";
+import { signalKey } from "./signalInfo";
 import { useStored } from "./useStored";
 
 const POLL_MS = 10_000;
@@ -15,6 +17,7 @@ export default function App() {
   const [agreeOnly, setAgreeOnly] = useStored<boolean>("forexstrategyboard.agreeOnly", false);
   const [sort, setSort] = useStored<Sort>("forexstrategyboard.sort.v2", DEFAULT_SORT);
   const [focus, setFocus] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Signal | null>(null);
 
   const [status, setStatus] = useState<Status | null>(null);
   const [strength, setStrength] = useState<Strength | null>(null);
@@ -80,9 +83,13 @@ export default function App() {
           onAgreeOnly={setAgreeOnly}
           focus={focus}
           onClearFocus={() => setFocus(null)}
-          timeframes={status?.timeframes ?? []}
-          method={method}
+          selected={selected ? signalKey(selected) : null}
+          onSelect={setSelected}
         />
+        {selected && (
+          <SignalDetail signal={selected} timeframes={status?.timeframes ?? []} method={method}
+                        onClose={() => setSelected(null)} />
+        )}
         <PairChart pairs={status?.pairs ?? []} timeframes={status?.timeframes ?? []} version={version} />
       </main>
       <footer className="muted small">

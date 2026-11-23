@@ -163,3 +163,13 @@ def test_api_pairs_and_refs(state):  # noqa: F811
         assert {s["ref"] for s in r.json()["series"]} == {"EMA(20)", "CCI(20)"}
         bad = c.get("/api/chart/EURUSD", params={"refs": "Wobble(3)"})
         assert bad.status_code == 422 and "Unknown indicator" in bad.json()["detail"]
+
+
+def test_api_indicators_lists_the_registry(state):  # noqa: F811
+    from forexstrategyboard.engine.registry import INDICATORS
+    with TestClient(create_app(state, auto_refresh=False, static_dir=None)) as c:
+        items = {i["name"]: i for i in c.get("/api/indicators").json()["indicators"]}
+    assert set(items) == {spec.name for spec in INDICATORS.values()}
+    assert items["Bollinger"]["params"] == {"n": 20, "k": 2.0}
+    assert items["Bollinger"]["outputs"] == ["lower", "mid", "upper"] and items["Bollinger"]["pattern"] is False
+    assert items["DoubleExtreme"]["pattern"] is True and items["RSI"]["bounds"] == [0, 100]

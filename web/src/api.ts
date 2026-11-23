@@ -144,6 +144,17 @@ export interface Chart {
   patterns: ChartPattern[];
 }
 
+/** One entry of the engine's indicator registry (GET /api/indicators). */
+export interface IndicatorInfo {
+  name: string;
+  description: string;
+  kind: "oscillator" | "price" | "paired" | "neutral";
+  params: Record<string, number>;
+  outputs: string[];
+  bounds: [number, number] | null;
+  pattern: boolean;               // drawn as shapes on the candles
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
   if (!res.ok) {
@@ -171,6 +182,7 @@ export const api = {
     for (const r of opts.refs ?? []) q.append("refs", r);
     return request<Chart>(`/api/chart/${pair}?${q}`);
   },
+  indicators: () => request<{ indicators: IndicatorInfo[] }>("/api/indicators"),
   strategyStats: (q: StatsQuery) => request<StrategyStats>(`/api/strategy-stats?${new URLSearchParams(q)}`),
   trackRecord: (q: StatsQuery) =>
     request<TrackRecordResult>(`/api/plugins/backtest/track-record?${new URLSearchParams(q)}`),
