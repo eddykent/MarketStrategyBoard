@@ -26,9 +26,9 @@ interface Props {
 
 /** A chart for any pair and timeframe, with any indicators from the registry. */
 export function PairChart({ pairs, timeframes, version }: Props) {
-  const [pair, setPair] = useStored("fxboard.chart.pair", "EURUSD");
-  const [tf, setTf] = useStored("fxboard.chart.tf", "1h");
-  const [indicators, setIndicators] = useStored("fxboard.chart.indicators.v2", DEFAULT_INDICATORS);
+  const [pair, setPair] = useStored("forexstrategyboard.chart.pair", "EURUSD");
+  const [tf, setTf] = useStored("forexstrategyboard.chart.tf", "1h");
+  const [indicators, setIndicators] = useStored("forexstrategyboard.chart.indicators.v2", DEFAULT_INDICATORS);
   const [draft, setDraft] = useState(indicators);
   const [chart, setChart] = useState<Chart | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -75,7 +75,7 @@ export function PairChart({ pairs, timeframes, version }: Props) {
         <button type="submit">Draw</button>
       </form>
       <p className="muted small">
-        Any indicator FXBoard knows, comma-separated: e.g. <code>EMA(200)</code>, <code>CCI(20)</code>,{" "}
+        Any indicator ForexStrategyBoard knows, comma-separated: e.g. <code>EMA(200)</code>, <code>CCI(20)</code>,{" "}
         <code>MACD(12,26,9).hist</code>, <code>Aroon(25).up</code>. <code>DoubleExtreme.top</code> draws double tops
         and bottoms (hover one for its quality). Triangles: signals from <strong>core</strong>.
         Drag to pan, scroll to zoom, double-click to reset.

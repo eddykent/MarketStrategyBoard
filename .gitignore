@@ -19,7 +19,7 @@ dist/
 # --- Front end ---
 node_modules/
 # Built dashboard (made by `npm run build` in web/); rebuilt for each release
-fxboard/static/
+forexstrategyboard/static/
 
 # --- Editors / OS ---
 .vscode/

@@ -25,12 +25,12 @@ from typing import Mapping, Sequence
 import numpy as np
 import pandas as pd
 
-from fxboard.engine.conditions import Condition
-from fxboard.engine.indicators import atr
-from fxboard.engine.registry import Evaluator
-from fxboard.engine.resample import bar_close
-from fxboard.engine.signals import EVENT_COLUMNS, gap_asof
-from fxboard.markets import TIMEFRAMES
+from forexstrategyboard.engine.conditions import Condition
+from forexstrategyboard.engine.indicators import atr
+from forexstrategyboard.engine.registry import Evaluator
+from forexstrategyboard.engine.resample import bar_close
+from forexstrategyboard.engine.signals import EVENT_COLUMNS, gap_asof
+from forexstrategyboard.markets import TIMEFRAMES
 
 STRATEGY_DIR = Path(__file__).resolve().parent.parent / "strategies"
 SIDES = {"buy": 1, "sell": -1}
@@ -279,7 +279,7 @@ def live_strategies() -> list[Strategy]:
 
 @lru_cache(maxsize=None)
 def builtin(strategy_id: str) -> Strategy:
-    """A strategy shipped with FXBoard (fxboard/strategies/<id>.json). Loaded once.
+    """A strategy shipped with ForexStrategyBoard (forexstrategyboard/strategies/<id>.json). Loaded once.
 
     Ids are plain names only (letters, digits, - and _), so a request can't reach other files.
     """

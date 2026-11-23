@@ -1,4 +1,4 @@
-# FXBoard
+# ForexStrategyBoard
 
 A forex signal dashboard that shows **why** every signal fired, including currency strength, indicators, chart patterns and news, so a trade is understood before it's placed.
 
@@ -7,7 +7,7 @@ A forex signal dashboard that shows **why** every signal fired, including curren
 ## Run it
 
 ```powershell
-.venv\Scripts\python -m fxboard serve
+.venv\Scripts\python -m forexstrategyboard serve
 ```
 
 This opens the dashboard at http://127.0.0.1:8000. It refreshes after every 15m candle close while it's running. Press Ctrl+C to stop.
@@ -19,30 +19,30 @@ python -m venv .venv
 .venv\Scripts\activate
 pip install -e ".[api,dev]"
 copy settings.example.toml settings.toml   # then add your OANDA token
-python -m fxboard update                   # download a year of candles (~45s)
+python -m forexstrategyboard update                   # download a year of candles (~45s)
 cd web; npm install; npm run build; cd ..  # build the dashboard (needs Node.js)
 pytest
 ```
 
 `settings.toml` holds your API token and is git-ignored. Never commit it.
 
-**Working on the dashboard:** run `python -m fxboard serve --no-browser`, and in `web/` run `npm run dev`, then open http://localhost:5173. It reloads as you edit.
+**Working on the dashboard:** run `python -m forexstrategyboard serve --no-browser`, and in `web/` run `npm run dev`, then open http://localhost:5173. It reloads as you edit.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `python -m fxboard serve` | dashboard and API |
-| `python -m fxboard update` | download missing candles |
-| `python -m fxboard strength [--method stoch]` | strength heatmap in the terminal |
-| `python -m fxboard signals [--agree] [--bars N]` | ranked signals in the terminal |
-| `python -m fxboard show EURUSD` | latest stored candles |
-| `python -m fxboard info` | settings (token hidden) and cache status |
+| `python -m forexstrategyboard serve` | dashboard and API |
+| `python -m forexstrategyboard update` | download missing candles |
+| `python -m forexstrategyboard strength [--method stoch]` | strength heatmap in the terminal |
+| `python -m forexstrategyboard signals [--agree] [--bars N]` | ranked signals in the terminal |
+| `python -m forexstrategyboard show EURUSD` | latest stored candles |
+| `python -m forexstrategyboard info` | settings (token hidden) and cache status |
 
 ## Layout
 
 ```
-fxboard/
+forexstrategyboard/
   markets.py   the 8 currencies, 28 pairs and timeframes
   config.py    loads settings.toml (token is never printed)
   board.py     glue: cache -> engine -> results
@@ -58,4 +58,4 @@ idea.txt       original brainstorm notes
 
 ## Disclaimer
 
-FXBoard is an analysis tool, not financial advice. Trading foreign exchange carries a high risk of losing money.
+ForexStrategyBoard is an analysis tool, not financial advice. Trading foreign exchange carries a high risk of losing money.

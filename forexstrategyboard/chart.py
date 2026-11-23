@@ -15,12 +15,12 @@ import math
 import numpy as np
 import pandas as pd
 
-from fxboard.engine.conditions import Condition
-from fxboard.engine.registry import Evaluator, Ref
-from fxboard.engine.resample import bar_close, complete_bars, resample
-from fxboard.engine.signals import gap_asof, strength_gap
-from fxboard.engine.strategy import Strategy, condition_asof
-from fxboard.markets import TIMEFRAMES, timeframes_from
+from forexstrategyboard.engine.conditions import Condition
+from forexstrategyboard.engine.registry import Evaluator, Ref
+from forexstrategyboard.engine.resample import bar_close, complete_bars, resample
+from forexstrategyboard.engine.signals import gap_asof, strength_gap
+from forexstrategyboard.engine.strategy import Strategy, condition_asof
+from forexstrategyboard.markets import TIMEFRAMES, timeframes_from
 
 PRICE_PANEL = "price"
 

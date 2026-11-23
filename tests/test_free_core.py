@@ -1,7 +1,7 @@
-"""Guard tests: paid add-on code must never end up in the free FXBoard.
+"""Guard tests: paid add-on code must never end up in the free ForexStrategyBoard.
 
 The paid features (track records, accuracy, backtests) live in a separate private package,
-fxboard-backtest, which plugs in through fxboard/plugins.py. These tests fail if any of it
+forexstrategyboard-backtest, which plugs in through forexstrategyboard/plugins.py. These tests fail if any of it
 leaks into this repo, its dependencies, or the package that gets shipped.
 """
 
@@ -15,8 +15,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGE = ROOT / "fxboard"
-ADD_ON = re.compile(r"^\s*(import|from)\s+fxboard_backtest\b", re.MULTILINE)
+PACKAGE = ROOT / "forexstrategyboard"
+ADD_ON = re.compile(r"^\s*(import|from)\s+forexstrategyboard_backtest\b", re.MULTILINE)
 PAID_NAMES = re.compile(r"(backtest|track_?record|licen[cs]e_?key)", re.IGNORECASE)
 
 
@@ -42,7 +42,7 @@ def test_add_on_is_not_a_dependency():
 
 
 def test_add_on_folder_is_not_inside_this_repo():
-    assert not (ROOT / "fxboard_backtest").exists() and not (ROOT / "fxboard-backtest").exists()
+    assert not (ROOT / "forexstrategyboard_backtest").exists() and not (ROOT / "forexstrategyboard-backtest").exists()
 
 
 @pytest.mark.slow
@@ -51,9 +51,9 @@ def test_shipped_wheel_contains_no_add_on_code(tmp_path):
     out = subprocess.run([sys.executable, "-m", "pip", "wheel", "--no-deps", "--no-build-isolation", "-q",
                           "-w", str(tmp_path), str(ROOT)], capture_output=True, text=True, timeout=300)
     assert out.returncode == 0, out.stderr[-2000:]
-    wheel = next(tmp_path.glob("fxboard-*.whl"))
+    wheel = next(tmp_path.glob("forexstrategyboard-*.whl"))
     names = zipfile.ZipFile(wheel).namelist()
-    assert any(n.startswith("fxboard/") for n in names)
-    assert not [n for n in names if n.startswith("fxboard_backtest")]
+    assert any(n.startswith("forexstrategyboard/") for n in names)
+    assert not [n for n in names if n.startswith("forexstrategyboard_backtest")]
     assert not [n for n in names if PAID_NAMES.search(Path(n).name)]
     assert not [n for n in names if "settings.toml" in n or n.endswith(".sqlite")]   # no secrets or data

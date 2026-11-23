@@ -1,4 +1,4 @@
-"""FXBoard's local web API (FastAPI). Run with: python -m fxboard serve
+"""ForexStrategyBoard's local web API (FastAPI). Run with: python -m forexstrategyboard serve
 
 Only listens on 127.0.0.1, so nothing outside this computer can reach it.
 """
@@ -18,14 +18,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.status import HTTP_202_ACCEPTED
 
-from fxboard import __version__
-from fxboard.api.state import BoardState
-from fxboard.chart import chart_data
-from fxboard.data.base import utc
-from fxboard.engine.strategy import builtin
-from fxboard.engine.resample import bar_close, resample
-from fxboard.markets import PAIRS, TIMEFRAMES, timeframes_from
-from fxboard.plugins import LoadedPlugins, discover, register_all
+from forexstrategyboard import __version__
+from forexstrategyboard.api.state import BoardState
+from forexstrategyboard.chart import chart_data
+from forexstrategyboard.data.base import utc
+from forexstrategyboard.engine.strategy import builtin
+from forexstrategyboard.engine.resample import bar_close, resample
+from forexstrategyboard.markets import PAIRS, TIMEFRAMES, timeframes_from
+from forexstrategyboard.plugins import LoadedPlugins, discover, register_all
 
 log = logging.getLogger(__name__)
 Method = Literal["rsi", "stoch"]
@@ -63,7 +63,7 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"  # built by `npm 
 
 def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | None = STATIC_DIR,
                plugins: LoadedPlugins | None = None) -> FastAPI:
-    """plugins: add-ons to load (default: whatever is installed; see fxboard/plugins.py)."""
+    """plugins: add-ons to load (default: whatever is installed; see forexstrategyboard/plugins.py)."""
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         task = asyncio.create_task(_auto_refresh(state)) if auto_refresh else None
@@ -73,7 +73,7 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
             with suppress(asyncio.CancelledError):
                 await task
 
-    app = FastAPI(title="FXBoard", version=__version__, lifespan=lifespan)
+    app = FastAPI(title="ForexStrategyBoard", version=__version__, lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=DEV_ORIGINS, allow_methods=["GET", "POST"])
     app.state.board = state
     plugins = plugins if plugins is not None else discover()
@@ -158,7 +158,7 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
     def chart(pair: str, tf: str = "1h", bars: int = Query(300, ge=10, le=3000), end: str | None = None,
               conditions: list[str] = Query([]), side: Literal["BUY", "SELL"] | None = None,
               strategy: str = "core", method: Method = "rsi", refs: list[str] = Query([])):
-        """Candles + the series a signal's conditions use + signal markers. See fxboard/chart.py."""
+        """Candles + the series a signal's conditions use + signal markers. See forexstrategyboard/chart.py."""
         pair = pair.upper()
         if pair not in PAIRS:
             raise HTTPException(404, f"Unknown pair {pair}")

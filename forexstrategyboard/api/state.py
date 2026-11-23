@@ -12,12 +12,12 @@ from datetime import datetime, timezone
 
 import pandas as pd
 
-from fxboard.board import load_all, scan, strength_by_timeframe, strength_snapshot
-from fxboard.config import Settings
-from fxboard.data import CandleCache, DataSource, make_cache, make_source
-from fxboard.engine.resample import bar_close
-from fxboard.markets import TIMEFRAMES
-from fxboard.signallog import SignalLog
+from forexstrategyboard.board import load_all, scan, strength_by_timeframe, strength_snapshot
+from forexstrategyboard.config import Settings
+from forexstrategyboard.data import CandleCache, DataSource, make_cache, make_source
+from forexstrategyboard.engine.resample import bar_close
+from forexstrategyboard.markets import TIMEFRAMES
+from forexstrategyboard.signallog import SignalLog
 
 log = logging.getLogger(__name__)
 
@@ -34,7 +34,7 @@ class BoardState:
             signal_log = SignalLog(self.cache.folder / "signals.sqlite")
         self.signal_log = signal_log
         # A signal only counts as a LIVE sighting if its candle closed this recently. Older ones
-        # (e.g. Friday's daily candle seen on Monday, or anything that closed while FXBoard was
+        # (e.g. Friday's daily candle seen on Monday, or anything that closed while ForexStrategyBoard was
         # off) would pair an old signal with today's price; they're left for backfill instead.
         self.max_log_lag = max_log_lag if max_log_lag is not None else 2 * self.step
         self.last_logged = 0

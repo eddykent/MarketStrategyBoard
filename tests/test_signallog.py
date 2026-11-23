@@ -6,13 +6,13 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-from fxboard.api import BoardState, create_app
-from fxboard.board import scan
-from fxboard.config import Settings
-from fxboard.data import CandleCache, normalise
-from fxboard.data.oanda import OandaSource
-from fxboard.engine.resample import bar_close
-from fxboard.signallog import SCHEMA_VERSION, SignalLog, code_version
+from forexstrategyboard.api import BoardState, create_app
+from forexstrategyboard.board import scan
+from forexstrategyboard.config import Settings
+from forexstrategyboard.data import CandleCache, normalise
+from forexstrategyboard.data.oanda import OandaSource
+from forexstrategyboard.engine.resample import bar_close
+from forexstrategyboard.signallog import SCHEMA_VERSION, SignalLog, code_version
 from tests.test_engine import all_pairs
 
 T0 = datetime(2026, 11, 23, 9, 0, 20, tzinfo=timezone.utc)
@@ -120,7 +120,7 @@ def test_schema_version_and_refuses_newer_file(tmp_path):
     with sqlite3.connect(path) as con:
         assert con.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         con.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
-    with pytest.raises(RuntimeError, match="newer FXBoard"):
+    with pytest.raises(RuntimeError, match="newer ForexStrategyBoard"):
         SignalLog(path)
 
 

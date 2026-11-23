@@ -1,4 +1,4 @@
-"""Time FXBoard indicators: 28 pairs one Series at a time vs one 28-column panel.
+"""Time ForexStrategyBoard indicators: 28 pairs one Series at a time vs one 28-column panel.
 
 Run from the repo root:  python scripts/bench_indicators.py
 """
@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pandas as pd
 
-from fxboard.engine.indicators import atr, bollinger, macd, rsi
+from forexstrategyboard.engine.indicators import atr, bollinger, macd, rsi
 from tests.test_engine import candles_15m
 
 

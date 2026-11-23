@@ -1,17 +1,17 @@
 """Data layer: adapters that fetch candles from a provider, and the Parquet cache."""
 
-from fxboard.config import Settings
-from fxboard.data.base import COLUMNS, DataSource, empty_candles, normalise
-from fxboard.data.cache import CandleCache, UpdateResult
+from forexstrategyboard.config import Settings
+from forexstrategyboard.data.base import COLUMNS, DataSource, empty_candles, normalise
+from forexstrategyboard.data.cache import CandleCache, UpdateResult
 
 
 def make_source(settings: Settings) -> DataSource:
     """Build the data source chosen in settings."""
     if settings.provider == "oanda":
-        from fxboard.data.oanda import OandaSource
+        from forexstrategyboard.data.oanda import OandaSource
         return OandaSource(settings.oanda_token, settings.oanda_environment)
     if settings.provider == "csv":
-        from fxboard.data.csv_source import CsvSource
+        from forexstrategyboard.data.csv_source import CsvSource
         return CsvSource(settings.csv_folder)
     raise ValueError(f"Unknown provider {settings.provider!r}")
 

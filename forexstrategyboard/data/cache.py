@@ -14,8 +14,8 @@ from typing import Callable, Iterable
 
 import pandas as pd
 
-from fxboard.data.base import DataSource, normalise, utc
-from fxboard.markets import PAIRS, TIMEFRAMES, split_pair
+from forexstrategyboard.data.base import DataSource, normalise, utc
+from forexstrategyboard.markets import PAIRS, TIMEFRAMES, split_pair
 
 log = logging.getLogger(__name__)
 

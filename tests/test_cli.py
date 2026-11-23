@@ -3,8 +3,8 @@ Added after a missing import in the `signals` command slipped past the engine te
 
 import pytest
 
-from fxboard.__main__ import main
-from fxboard.data import CandleCache
+from forexstrategyboard.__main__ import main
+from forexstrategyboard.data import CandleCache
 from tests.test_engine import all_pairs
 
 
@@ -16,7 +16,7 @@ def settings_file(tmp_path, monkeypatch):
     path = tmp_path / "settings.toml"
     cache_dir = str(tmp_path / "cache").replace("\\", "/")
     path.write_text(f'[data]\nprovider = "csv"\ncache_folder = "{cache_dir}"\n', encoding="utf-8")
-    monkeypatch.setenv("FXBOARD_SETTINGS", str(path))
+    monkeypatch.setenv("FOREXSTRATEGYBOARD_SETTINGS", str(path))
     return path
 
 
@@ -36,4 +36,4 @@ def test_commands_run(settings_file, capsys, argv, expect):
 def test_show_unknown_cache_pair_is_friendly(settings_file, tmp_path, capsys):
     (tmp_path / "cache" / "15m" / "GBPUSD.parquet").unlink()
     assert main(["show", "GBPUSD"]) == 1
-    assert "python -m fxboard update GBPUSD" in capsys.readouterr().out
+    assert "python -m forexstrategyboard update GBPUSD" in capsys.readouterr().out

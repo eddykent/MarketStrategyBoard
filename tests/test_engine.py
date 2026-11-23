@@ -2,10 +2,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from fxboard.engine.indicators import rsi, stochastic
-from fxboard.engine.resample import resample
-from fxboard.engine.strength import currency_strength, membership, pair_scores
-from fxboard.markets import CURRENCIES, PAIRS
+from forexstrategyboard.engine.indicators import rsi, stochastic
+from forexstrategyboard.engine.resample import resample
+from forexstrategyboard.engine.strength import currency_strength, membership, pair_scores
+from forexstrategyboard.markets import CURRENCIES, PAIRS
 
 RNG = np.random.default_rng(7)
 

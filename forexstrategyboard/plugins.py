@@ -1,13 +1,13 @@
-"""The plugin socket: how separately installed add-ons (e.g. the paid FXBoard Backtest) plug in.
+"""The plugin socket: how separately installed add-ons (e.g. the paid ForexStrategyBoard Backtest) plug in.
 
 The free app contains NO add-on code, only this loader. An add-on is a separate Python
-package that registers itself under the entry-point group `fxboard.plugins`, e.g. in its
+package that registers itself under the entry-point group `forexstrategyboard.plugins`, e.g. in its
 pyproject.toml:
 
-    [project.entry-points."fxboard.plugins"]
-    backtest = "fxboard_backtest.plugin:plugin"
+    [project.entry-points."forexstrategyboard.plugins"]
+    backtest = "forexstrategyboard_backtest.plugin:plugin"
 
-At startup FXBoard asks Python which packages registered there and loads them. If none are
+At startup ForexStrategyBoard asks Python which packages registered there and loads them. If none are
 installed, the dashboard shows locked teasers instead. A broken add-on is logged and skipped:
 it can never stop the free app from working.
 
@@ -27,7 +27,7 @@ from typing import Any, Iterable, Protocol, runtime_checkable
 
 log = logging.getLogger(__name__)
 
-GROUP = "fxboard.plugins"
+GROUP = "forexstrategyboard.plugins"
 
 
 @runtime_checkable
@@ -58,10 +58,10 @@ def discover(eps: Iterable | None = None) -> LoadedPlugins:
         try:
             obj = ep.load()
             if not isinstance(obj, Plugin):
-                raise TypeError("it isn't an FXBoard plugin (needs name, version, features and register())")
+                raise TypeError("it isn't an ForexStrategyBoard plugin (needs name, version, features and register())")
             found.plugins.append(obj)
         except Exception as e:  # never let an add-on break the free app
-            log.warning("Skipping FXBoard plugin %r: %s", ep.name, e)
+            log.warning("Skipping ForexStrategyBoard plugin %r: %s", ep.name, e)
             found.errors[ep.name] = f"{type(e).__name__}: {e}"
     return found
 
@@ -71,6 +71,6 @@ def register_all(found: LoadedPlugins, app: Any, state: Any) -> None:
         try:
             p.register(app, state)
         except Exception as e:
-            log.warning("FXBoard plugin %r failed to start: %s", p.name, e)
+            log.warning("ForexStrategyBoard plugin %r failed to start: %s", p.name, e)
             found.plugins.remove(p)
             found.errors[p.name] = f"{type(e).__name__}: {e}"

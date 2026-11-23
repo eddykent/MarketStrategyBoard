@@ -1,4 +1,4 @@
-// Types and fetch helpers for the FXBoard API (see fxboard/api/app.py).
+// Types and fetch helpers for the ForexStrategyBoard API (see forexstrategyboard/api/app.py).
 
 export type Method = "rsi" | "stoch";
 
@@ -26,7 +26,7 @@ export interface StrategyStats {
   track_record: "locked" | "available";
 }
 
-/** What the FXBoard Backtest add-on returns (GET /api/plugins/backtest/track-record). */
+/** What the ForexStrategyBoard Backtest add-on returns (GET /api/plugins/backtest/track-record). */
 export interface TrackRecordResult {
   summary: string;
   [more: string]: unknown;

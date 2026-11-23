@@ -8,12 +8,12 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from fxboard.data import CandleCache
-from fxboard.engine.resample import bar_close, complete_bars, resample
-from fxboard.engine.signals import gap_asof, pip_size, strength_gap
-from fxboard.engine.strategy import Strategy, live_strategies
-from fxboard.engine.strength import Method, currency_strength, pair_scores
-from fxboard.markets import PAIRS, TIMEFRAMES, timeframes_from
+from forexstrategyboard.data import CandleCache
+from forexstrategyboard.engine.resample import bar_close, complete_bars, resample
+from forexstrategyboard.engine.signals import gap_asof, pip_size, strength_gap
+from forexstrategyboard.engine.strategy import Strategy, live_strategies
+from forexstrategyboard.engine.strength import Method, currency_strength, pair_scores
+from forexstrategyboard.markets import PAIRS, TIMEFRAMES, timeframes_from
 
 
 def load_all(cache: CandleCache, pairs=PAIRS) -> dict[str, pd.DataFrame]:

@@ -18,7 +18,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from fxboard.markets import TIMEFRAMES
+from forexstrategyboard.markets import TIMEFRAMES
 
 NY = "America/New_York"
 # Shifting New York time forward 7h moves 17:00 to midnight, so trading days

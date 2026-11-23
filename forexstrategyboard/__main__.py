@@ -1,13 +1,13 @@
-"""Command line: `python -m fxboard <command>`.
+"""Command line: `python -m forexstrategyboard <command>`.
 
-    python -m fxboard update            download missing candles for all 28 pairs
-    python -m fxboard update EURUSD     ...or just some pairs
-    python -m fxboard show EURUSD       print the latest stored candles
-    python -m fxboard strength          currency strength heatmap (--method rsi|stoch)
-    python -m fxboard signals           latest signals ranked by strength (--bars N, --agree)
-    python -m fxboard serve             run the local API for the dashboard (http://127.0.0.1:8000)
-    python -m fxboard log [EURUSD]      the signal log, newest first (written while serve runs)
-    python -m fxboard info             show settings (token hidden) and cache status
+    python -m forexstrategyboard update            download missing candles for all 28 pairs
+    python -m forexstrategyboard update EURUSD     ...or just some pairs
+    python -m forexstrategyboard show EURUSD       print the latest stored candles
+    python -m forexstrategyboard strength          currency strength heatmap (--method rsi|stoch)
+    python -m forexstrategyboard signals           latest signals ranked by strength (--bars N, --agree)
+    python -m forexstrategyboard serve             run the local API for the dashboard (http://127.0.0.1:8000)
+    python -m forexstrategyboard log [EURUSD]      the signal log, newest first (written while serve runs)
+    python -m forexstrategyboard info             show settings (token hidden) and cache status
 """
 
 from __future__ import annotations
@@ -16,9 +16,9 @@ import argparse
 import sys
 import time
 
-from fxboard.config import load_settings
-from fxboard.data import make_cache, make_source
-from fxboard.markets import PAIRS
+from forexstrategyboard.config import load_settings
+from forexstrategyboard.data import make_cache, make_source
+from forexstrategyboard.markets import PAIRS
 
 
 def _fmt(ts) -> str:
@@ -45,7 +45,7 @@ def cmd_update(args, settings) -> int:
 def cmd_show(args, settings) -> int:
     df = make_cache(settings).load(args.pair.upper())
     if df.empty:
-        print(f"No cached candles for {args.pair.upper()}. Run: python -m fxboard update {args.pair.upper()}")
+        print(f"No cached candles for {args.pair.upper()}. Run: python -m forexstrategyboard update {args.pair.upper()}")
         return 1
     print(df.tail(args.n).to_string())
     print(f"({len(df)} candles from {_fmt(df.index[0])} to {_fmt(df.index[-1])} UTC)")
@@ -53,11 +53,11 @@ def cmd_show(args, settings) -> int:
 
 
 def cmd_strength(args, settings) -> int:
-    from fxboard.board import load_all, strength_by_timeframe, strength_snapshot
+    from forexstrategyboard.board import load_all, strength_by_timeframe, strength_snapshot
 
     candles = load_all(make_cache(settings))
     if not candles:
-        print("No cached candles yet. Run: python -m fxboard update")
+        print("No cached candles yet. Run: python -m forexstrategyboard update")
         return 1
     snap = strength_snapshot(strength_by_timeframe(candles, settings.base_timeframe, args.method))
     snap = snap.sort_values(snap.columns[0], ascending=False)
@@ -73,11 +73,11 @@ def cmd_strength(args, settings) -> int:
 def cmd_signals(args, settings) -> int:
     import pandas as pd
 
-    from fxboard.board import load_all, scan
+    from forexstrategyboard.board import load_all, scan
 
     candles = load_all(make_cache(settings))
     if not candles:
-        print("No cached candles yet. Run: python -m fxboard update")
+        print("No cached candles yet. Run: python -m forexstrategyboard update")
         return 1
     sig = scan(candles, settings.base_timeframe, args.method, recent_bars=args.bars)
     if args.agree:
@@ -102,11 +102,11 @@ def cmd_signals(args, settings) -> int:
 def cmd_serve(args, settings) -> int:
     import uvicorn
 
-    from fxboard.api import BoardState, create_app
+    from forexstrategyboard.api import BoardState, create_app
 
     app = create_app(BoardState(settings), auto_refresh=not args.no_refresh)
     url = f"http://127.0.0.1:{args.port}"
-    print(f"FXBoard dashboard on {url}  (API docs: {url}/docs)")
+    print(f"ForexStrategyBoard dashboard on {url}  (API docs: {url}/docs)")
     print("Refreshes after every candle close while running. Ctrl+C to stop.")
     if not args.no_browser:
         import threading
@@ -117,12 +117,12 @@ def cmd_serve(args, settings) -> int:
 
 
 def cmd_log(args, settings) -> int:
-    from fxboard.engine.signals import pip_size
-    from fxboard.signallog import SignalLog
+    from forexstrategyboard.engine.signals import pip_size
+    from forexstrategyboard.signallog import SignalLog
 
     path = make_cache(settings).folder / "signals.sqlite"
     if not path.is_file():
-        print(f"No signal log yet ({path}). It's written while `python -m fxboard serve` runs.")
+        print(f"No signal log yet ({path}). It's written while `python -m forexstrategyboard serve` runs.")
         return 1
     slog = SignalLog(path)
     counts = slog.counts()
@@ -152,7 +152,7 @@ def cmd_info(args, settings) -> int:
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog="fxboard", description="FXBoard command line")
+    parser = argparse.ArgumentParser(prog="forexstrategyboard", description="ForexStrategyBoard command line")
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("update", help="download missing candles")
     p.add_argument("pairs", nargs="*", help="pairs to update (default: all 28)")

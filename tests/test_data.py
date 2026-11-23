@@ -2,9 +2,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from fxboard.data import CandleCache, normalise
-from fxboard.data.csv_source import CsvSource
-from fxboard.data.oanda import MAX_COUNT, OandaSource
+from forexstrategyboard.data import CandleCache, normalise
+from forexstrategyboard.data.csv_source import CsvSource
+from forexstrategyboard.data.oanda import MAX_COUNT, OandaSource
 
 STEP = pd.Timedelta(minutes=15)
 NOW = pd.Timestamp("2026-11-20 12:00", tz="UTC")

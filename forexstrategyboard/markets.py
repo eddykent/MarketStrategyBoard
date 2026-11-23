@@ -1,4 +1,4 @@
-"""The fixed universe FXBoard works with: 8 currencies, 28 pairs, and the timeframes."""
+"""The fixed universe ForexStrategyBoard works with: 8 currencies, 28 pairs, and the timeframes."""
 
 from itertools import combinations
 
@@ -28,7 +28,7 @@ DEFAULT_TIMEFRAMES: tuple[str, ...] = ("15m", "1h", "4h", "D", "W")
 def split_pair(pair: str) -> tuple[str, str]:
     """'EURUSD' -> ('EUR', 'USD')."""
     if pair not in PAIRS:
-        raise ValueError(f"Unknown pair {pair!r}. FXBoard only uses: {', '.join(PAIRS)}")
+        raise ValueError(f"Unknown pair {pair!r}. ForexStrategyBoard only uses: {', '.join(PAIRS)}")
     return pair[:3], pair[3:]
 
 

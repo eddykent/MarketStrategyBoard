@@ -20,7 +20,7 @@ from typing import Literal
 
 import pandas as pd
 
-from fxboard.engine.registry import Evaluator, Prices, Ref
+from forexstrategyboard.engine.registry import Evaluator, Prices, Ref
 
 Op = Literal["above", "below", "crosses_above", "crosses_below", "rising", "falling"]
 OPS: tuple[str, ...] = ("above", "below", "crosses_above", "crosses_below", "rising", "falling")

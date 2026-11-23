@@ -2,12 +2,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from fxboard.chart import chart_data
-from fxboard.engine.conditions import Condition
-from fxboard.engine.patterns import double_extreme_events, double_extremes, pivots
-from fxboard.engine.registry import Evaluator
-from fxboard.engine.strategy import builtin
-from fxboard.markets import timeframes_from
+from forexstrategyboard.chart import chart_data
+from forexstrategyboard.engine.conditions import Condition
+from forexstrategyboard.engine.patterns import double_extreme_events, double_extremes, pivots
+from forexstrategyboard.engine.registry import Evaluator
+from forexstrategyboard.engine.strategy import builtin
+from forexstrategyboard.markets import timeframes_from
 from tests.test_engine import candles_15m
 
 STEP, WICK = 0.001, 0.0002
@@ -149,6 +149,6 @@ def test_chart_draws_patterns_as_shapes_not_lines():
 
 
 def test_live_scan_runs_core_and_patterns():
-    from fxboard.engine.strategy import LIVE
+    from forexstrategyboard.engine.strategy import LIVE
     assert LIVE == ("core", "patterns")
     assert timeframes_from("15m")  # the strategies run on every timeframe

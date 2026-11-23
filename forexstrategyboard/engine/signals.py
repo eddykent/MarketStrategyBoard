@@ -15,7 +15,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from fxboard.engine.indicators import atr, bollinger, macd, rsi
+from forexstrategyboard.engine.indicators import atr, bollinger, macd, rsi
 
 # components: a structured list of what produced the signal, e.g.
 #   [{"kind": "indicator", "name": "RSI", "params": {"n": 14}, "value": 28.1, "rule": "crossed below 30"}]

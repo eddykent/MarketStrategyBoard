@@ -2,9 +2,9 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-from fxboard.api import BoardState, create_app
-from fxboard.config import Settings
-from fxboard.data import CandleCache
+from forexstrategyboard.api import BoardState, create_app
+from forexstrategyboard.config import Settings
+from forexstrategyboard.data import CandleCache
 from tests.test_data import FakeSource
 from tests.test_engine import all_pairs
 
@@ -28,9 +28,9 @@ def client(state):
 def test_dashboard_is_served_and_api_still_wins(state, tmp_path):
     web = tmp_path / "static"
     web.mkdir()
-    (web / "index.html").write_text("<h1>FXBoard dashboard</h1>", encoding="utf-8")
+    (web / "index.html").write_text("<h1>ForexStrategyBoard dashboard</h1>", encoding="utf-8")
     with TestClient(create_app(state, auto_refresh=False, static_dir=web)) as c:
-        assert "FXBoard dashboard" in c.get("/").text
+        assert "ForexStrategyBoard dashboard" in c.get("/").text
         assert c.get("/api/status").json()["pairs_total"] == 28
 
 

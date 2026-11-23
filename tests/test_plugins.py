@@ -1,9 +1,9 @@
-"""The plugin socket (fxboard/plugins.py), tested with fake add-ons so no real one is needed."""
+"""The plugin socket (forexstrategyboard/plugins.py), tested with fake add-ons so no real one is needed."""
 
 from fastapi.testclient import TestClient
 
-from fxboard.api import create_app
-from fxboard.plugins import LoadedPlugins, discover
+from forexstrategyboard.api import create_app
+from forexstrategyboard.plugins import LoadedPlugins, discover
 from tests.test_api import state  # noqa: F401  (fixture)
 
 
@@ -86,7 +86,7 @@ def test_a_plugin_that_fails_to_start_is_dropped_not_fatal(state):  # noqa: F811
 def test_strategy_stats_counts_live_signals_only(state, tmp_path):  # noqa: F811
     import pandas as pd
 
-    from fxboard.signallog import SignalLog
+    from forexstrategyboard.signallog import SignalLog
     from tests.test_signallog import T0, sig
     state.signal_log = SignalLog(tmp_path / "log.sqlite")
     state.signal_log.record(pd.concat([sig(), sig(tf="1h")]), "live", first_seen=T0)

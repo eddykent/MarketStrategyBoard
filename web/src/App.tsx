@@ -10,10 +10,10 @@ const POLL_MS = 10_000;
 const GOOD = new Set(["trend agrees", "pullback in trend"]);
 
 export default function App() {
-  const [method, setMethod] = useStored<Method>("fxboard.method", "rsi");
-  const [bars, setBars] = useStored<number>("fxboard.bars", 1);
-  const [agreeOnly, setAgreeOnly] = useStored<boolean>("fxboard.agreeOnly", false);
-  const [sort, setSort] = useStored<Sort>("fxboard.sort.v2", DEFAULT_SORT);
+  const [method, setMethod] = useStored<Method>("forexstrategyboard.method", "rsi");
+  const [bars, setBars] = useStored<number>("forexstrategyboard.bars", 1);
+  const [agreeOnly, setAgreeOnly] = useStored<boolean>("forexstrategyboard.agreeOnly", false);
+  const [sort, setSort] = useStored<Sort>("forexstrategyboard.sort.v2", DEFAULT_SORT);
   const [focus, setFocus] = useState<string | null>(null);
 
   const [status, setStatus] = useState<Status | null>(null);
@@ -34,7 +34,7 @@ export default function App() {
     const tick = () =>
       api.status()
         .then((s) => { if (alive) { setStatus(s); setError(null); } })
-        .catch(() => alive && setError("Can't reach the FXBoard server. Is `python -m fxboard serve` running?"));
+        .catch(() => alive && setError("Can't reach the ForexStrategyBoard server. Is `python -m forexstrategyboard serve` running?"));
     tick();
     const id = setInterval(tick, POLL_MS);
     return () => { alive = false; clearInterval(id); };
@@ -86,7 +86,7 @@ export default function App() {
         <PairChart pairs={status?.pairs ?? []} timeframes={status?.timeframes ?? []} version={version} />
       </main>
       <footer className="muted small">
-        FXBoard is an analysis tool, not financial advice. Trading foreign exchange carries a high risk of losing
+        ForexStrategyBoard is an analysis tool, not financial advice. Trading foreign exchange carries a high risk of losing
         money.
       </footer>
     </div>

@@ -2,12 +2,12 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-from fxboard.api import create_app
-from fxboard.chart import chart_data, panel_of
-from fxboard.engine.indicators import ema, rsi
-from fxboard.engine.registry import Ref
-from fxboard.engine.resample import resample
-from fxboard.engine.strategy import builtin
+from forexstrategyboard.api import create_app
+from forexstrategyboard.chart import chart_data, panel_of
+from forexstrategyboard.engine.indicators import ema, rsi
+from forexstrategyboard.engine.registry import Ref
+from forexstrategyboard.engine.resample import resample
+from forexstrategyboard.engine.strategy import builtin
 from tests.test_api import state  # noqa: F401  (fixture)
 from tests.test_engine import candles_15m
 
@@ -85,14 +85,14 @@ def test_api_chart(state):  # noqa: F811
 # --- filter rows (the strip under the chart) ---------------------------------------------------
 
 def _strength():
-    from fxboard.board import strength_by_timeframe
+    from forexstrategyboard.board import strength_by_timeframe
     from tests.test_engine import all_pairs
     pairs = all_pairs(periods=4 * 24 * 20, strong="GBP")
     return pairs, strength_by_timeframe(pairs)
 
 
 def test_filter_rows_strength_matches_the_gap_sign():
-    from fxboard.engine.signals import strength_gap
+    from forexstrategyboard.engine.signals import strength_gap
     pairs, strength = _strength()
     for side in (1, -1):
         d = chart_data(pairs["GBPUSD"], "GBPUSD", "15m", bars=100, side=side, strength=strength)
@@ -106,7 +106,7 @@ def test_filter_rows_strength_matches_the_gap_sign():
 
 
 def test_filter_rows_include_the_strategys_filters_mirrored_for_sells():
-    from fxboard.engine.strategy import Strategy
+    from forexstrategyboard.engine.strategy import Strategy
     strat = Strategy.from_dict({"id": "t", "triggers": [{"name": "a", "mirror_name": "b", "style": "reversal",
                                                           "when": "RSI(14) crosses_below 30"}],
                                 "filters": [{"when": "close above EMA(50)"}, {"when": "RSI(14) below 70",

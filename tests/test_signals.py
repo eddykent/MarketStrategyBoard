@@ -2,10 +2,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from fxboard.board import SIGNAL_COLUMNS, scan
-from fxboard.engine.indicators import atr, bollinger, macd
-from fxboard.engine.resample import bar_close, complete_bars, resample
-from fxboard.engine.signals import detect, gap_asof, pip_size
+from forexstrategyboard.board import SIGNAL_COLUMNS, scan
+from forexstrategyboard.engine.indicators import atr, bollinger, macd
+from forexstrategyboard.engine.resample import bar_close, complete_bars, resample
+from forexstrategyboard.engine.signals import detect, gap_asof, pip_size
 from tests.test_engine import all_pairs, candles_15m
 
 
@@ -95,7 +95,7 @@ def test_scan_returns_ranked_signals():
 
 
 def test_judge_momentum_and_reversal_differently():
-    from fxboard.board import judge
+    from forexstrategyboard.board import judge
     ev = pd.DataFrame({
         "direction": [1, 1, 1, 1, -1],
         "style": ["momentum", "momentum", "reversal", "reversal", "reversal"],

@@ -20,7 +20,7 @@ export function StatusBar({ status, now, method, onMethod, onRefresh }: Props) {
                   strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </span>
-        <h1>FXBoard</h1>
+        <h1>ForexStrategyBoard</h1>
       </div>
 
       <dl className="facts">
@@ -33,7 +33,7 @@ export function StatusBar({ status, now, method, onMethod, onRefresh }: Props) {
           <dd>{busy ? <span className="pulse">refreshing…</span> : ago(status?.last_refresh ?? null, now)}</dd>
         </div>
         <div>
-          <dt title="FXBoard downloads and rescans just after every candle of the smallest timeframe closes">
+          <dt title="ForexStrategyBoard downloads and rescans just after every candle of the smallest timeframe closes">
             Next scan{status ? ` (every ${status.base_timeframe})` : ""}
           </dt>
           <dd className="mono">{countdown(status?.next_refresh ?? null, now)}</dd>

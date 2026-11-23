@@ -1,8 +1,8 @@
-# FXBoard — Design
+# ForexStrategyBoard — Design
 
 A forex signal dashboard that shows a short list of promising signals and the reasons behind each one: the indicators, currency strength, patterns and news, so a trade is fully understood before it's placed.
 
-Separate from AIR. AIR stays parked as the learning record; FXBoard is a fresh codebase. Ideas from AIR (e.g. currency strength) are rewritten, not copied.
+Separate from AIR. AIR stays parked as the learning record; ForexStrategyBoard is a fresh codebase. Ideas from AIR (e.g. currency strength) are rewritten, not copied.
 
 Original brainstorm: `idea.txt`.
 
@@ -27,7 +27,7 @@ The six v0.1 rules together are the built-in strategy **`core`**.
 
 ## Non-goals (for now)
 
-- Placing trades automatically. FXBoard informs, the trader decides.
+- Placing trades automatically. ForexStrategyBoard informs, the trader decides.
 - Markets beyond the 8 major currencies.
 
 ---
@@ -68,7 +68,7 @@ Why 15m rather than 10m: it's a standard timeframe on most trading platforms (MT
 - **Storage: the data is a cache, not a database.** Every candle can be downloaded again, so:
   - One Parquet file per pair (e.g. `EURUSD.parquet`), storing only the base-timeframe candles. All other timeframes are built in memory.
   - Small: about 25k rows per pair per year at 15m, a few MB for all 28 pairs.
-  - Kept in the per-user app folder (`%LOCALAPPDATA%\FXBoard` on Windows, via `platformdirs`), and the location can be changed.
+  - Kept in the per-user app folder (`%LOCALAPPDATA%\ForexStrategyBoard` on Windows, via `platformdirs`), and the location can be changed.
   - A missing or corrupt file is simply downloaded again.
   - No database server to install, so it can ship on Gumroad.
 
@@ -168,15 +168,15 @@ Each part goes into the created signal's `components` list with its value and pa
 - **SQLite** (`sqlite3`, standard library): safe to append while the server runs, easy to query, and a unique key stops rescans writing duplicates. Not CSV (no unique key), not Parquet (poor at small appends; it stays for candles).
 - **Unique key:** strategy, pair, timeframe, candle time, signal (the trigger's name).
 - **Fields:** pair, timeframe, candle time, signal, direction, style, verdict, detail, ATR, **first seen** (wall-clock time the scan found it), **bid/ask at that moment**, **code version** (git commit hash, so you can always tell which rules produced a signal), and **source** (`live` or `backfill`).
-- **Records only while FXBoard is running.** Gaps are expected.
-- **Built 2026-11-23** (`fxboard/signallog.py`). Also logged per row (Edward's idea, 2026-11-23):
+- **Records only while ForexStrategyBoard is running.** Gaps are expected.
+- **Built 2026-11-23** (`forexstrategyboard/signallog.py`). Also logged per row (Edward's idea, 2026-11-23):
   - **`strategy`**: which strategy created it. `"core"` = the built-in `detect()` rules; saved strategies get their own ids later. Part of the unique key, so two strategies can each create a signal on the same candle.
   - **`detail`**: one human sentence ("RSI(14) fell below 30 to 28.1").
   - **`components`**: a structured JSON list of everything that produced the signal: `{"kind": "indicator", name, params, value, rule}` and `{"kind": "filter", name, method, timeframe, value, passed}`; chart patterns will add `{"kind": "pattern", ...}`. A new kind never needs a schema change, and SQLite's `json_each()` can query inside it (e.g. "every signal whose 1h strength filter passed").
   - The file carries a schema version (`PRAGMA user_version`); a newer file is refused rather than misread.
 - **Live means seen promptly:** a signal is only logged as `live` if its candle closed within **30 minutes** (two base candles) of being seen. Otherwise, e.g. Friday's daily candle first seen on Monday, the log would pair an old signal with Monday's price. Those are left for backfill. Pairs whose download failed are skipped too.
 - **Bid/ask** come from OANDA's newest 5-second `BA` candle (no account ID needed), fetched only for pairs with a new signal.
-- View it with `python -m fxboard log [PAIR]` or `GET /api/log`.
+- View it with `python -m forexstrategyboard log [PAIR]` or `GET /api/log`.
 
 **Backfill and reproducibility.** `detect()` only uses completed candles and never looks ahead (tested), so past signals can be regenerated exactly from candles **for a given code version**. The backtest uses this to fill gaps, but backfilled rows are labelled `source = backfill` and never mixed into the live record. What a backfill can't recover:
 - the exact moment it would have been seen (it uses candle close + the usual refresh delay instead)
@@ -273,10 +273,10 @@ The engine should run every indicator, condition and pattern over **all instrume
 
 | Part | What it is | Runs as |
 |---|---|---|
-| **Engine** | indicators, signals, patterns, strength, signal log | library inside FXBoard (could later become `fxboard-core`) |
-| **FXBoard app** | API + React UI | the main process |
-| **`fxboard-backtest`** (paid) | track records, hit rates, backtests, later the strategy finder | **in-process plugin.** It must run exactly the same `detect()` code as the live scan, so it uses the engine and never copies it |
-| **News reader** | separate project / product | **its own service** (own data, own schedule, own dependencies such as an LLM key). FXBoard calls a small API (e.g. `GET /events?currencies=JPY,USD&since=...` returning events with citations). If it isn't running, news filters show "news unavailable" and everything else still works |
+| **Engine** | indicators, signals, patterns, strength, signal log | library inside ForexStrategyBoard (could later become `forexstrategyboard-core`) |
+| **ForexStrategyBoard app** | API + React UI | the main process |
+| **`forexstrategyboard-backtest`** (paid) | track records, hit rates, backtests, later the strategy finder | **in-process plugin.** It must run exactly the same `detect()` code as the live scan, so it uses the engine and never copies it |
+| **News reader** | separate project / product | **its own service** (own data, own schedule, own dependencies such as an LLM key). ForexStrategyBoard calls a small API (e.g. `GET /events?currencies=JPY,USD&since=...` returning events with citations). If it isn't running, news filters show "news unavailable" and everything else still works |
 
 If the backtest ever needs to be separate (a hosted version, heavy strategy-finder runs), the boundary already exists, so splitting it off is a small job.
 
@@ -295,18 +295,18 @@ If the backtest ever needs to be separate (a hosted version, heavy strategy-find
 
 ### How the paid add-on is gated
 
-- **Backtest code never ships in the core** (no flag to flip). It lives in a **private repo** and is delivered only through Gumroad as a wheel (`pip install fxboard_backtest-x.y.z.whl`). Buyers get updates by downloading the new file from Gumroad.
-- **Discovery:** the core looks for installed plugins via Python entry points (`importlib.metadata.entry_points(group="fxboard.plugins")`). A plugin registers its API routes (a FastAPI router) and tells the UI which panels it adds. `GET /api/plugins` lists what's installed.
+- **Backtest code never ships in the core** (no flag to flip). It lives in a **private repo** and is delivered only through Gumroad as a wheel (`pip install forexstrategyboard_backtest-x.y.z.whl`). Buyers get updates by downloading the new file from Gumroad.
+- **Discovery:** the core looks for installed plugins via Python entry points (`importlib.metadata.entry_points(group="forexstrategyboard.plugins")`). A plugin registers its API routes (a FastAPI router) and tells the UI which panels it adds. `GET /api/plugins` lists what's installed.
 - **Licence key:** checked against Gumroad's licence-verification API when it's first entered, then cached so it works offline. (Check Gumroad's current API details when building.)
-- **Locked teaser in the free UI:** when the plugin is absent, the UI shows the count ("fired 38 times") and a locked "Track record 🔒: unlock with FXBoard Backtest" panel.
+- **Locked teaser in the free UI:** when the plugin is absent, the UI shows the count ("fired 38 times") and a locked "Track record 🔒: unlock with ForexStrategyBoard Backtest" panel.
 - **Realistic about piracy:** Python is readable, and a determined person can share a wheel. The aim is to keep honest people honest, not DRM. Don't spend weeks on protection.
 - **Portfolio tension:** employers can't see private paid code. Show it through a public demo notebook and screenshots, or walk through it in interviews.
 
 **Built 2026-11-23** (Edward: the paid part must be separate so it can't ship by accident):
-- **Free side:** `fxboard/plugins.py` loads whatever is registered under `fxboard.plugins`. A missing, broken or failing add-on is logged and skipped, never fatal. Add-ons serve routes under `/api/plugins/<name>/`; `/api/status` lists installed ones (with their `features`); `/api/strategy-stats` gives the free teaser (live signals logged) and says whether the track record is `locked` or `available`. Each signal's reasons have a Track record box: the count, then 🔒 or the add-on's summary.
-- **Guard tests** (`tests/test_free_core.py`) fail if paid code leaks in: no `fxboard_backtest` imports, no paid-looking modules in the package, not a dependency, the add-on folder isn't inside this repo, and the **real built wheel** contains no add-on code, secrets or data (marked `slow`).
-- **The add-on:** `Documents\fxboard-backtest`, its own git repo, private on GitHub (`eddykent/fxboard-backtest`). Depends on `fxboard`, never the reverse. Only claims the `track_record` feature when licensed, so an unlicensed install still shows the free teaser.
-- **Placeholders, clearly marked there:** licence checking (a `FXBOARD_BACKTEST_DEV_KEY` development shortcut for now; never release with it) and the track record engine.
+- **Free side:** `forexstrategyboard/plugins.py` loads whatever is registered under `forexstrategyboard.plugins`. A missing, broken or failing add-on is logged and skipped, never fatal. Add-ons serve routes under `/api/plugins/<name>/`; `/api/status` lists installed ones (with their `features`); `/api/strategy-stats` gives the free teaser (live signals logged) and says whether the track record is `locked` or `available`. Each signal's reasons have a Track record box: the count, then 🔒 or the add-on's summary.
+- **Guard tests** (`tests/test_free_core.py`) fail if paid code leaks in: no `forexstrategyboard_backtest` imports, no paid-looking modules in the package, not a dependency, the add-on folder isn't inside this repo, and the **real built wheel** contains no add-on code, secrets or data (marked `slow`).
+- **The add-on:** `Documents\ForexStrategyBoard-backtest`, its own git repo, private on GitHub (`eddykent/ForexStrategyBoard-backtest`). Depends on `forexstrategyboard`, never the reverse. Only claims the `track_record` feature when licensed, so an unlicensed install still shows the free teaser.
+- **Placeholders, clearly marked there:** licence checking (a `FOREXSTRATEGYBOARD_BACKTEST_DEV_KEY` development shortcut for now; never release with it) and the track record engine.
 
 ## Charts (v0.2, built 2026-11-23)
 
@@ -321,7 +321,7 @@ If the backtest ever needs to be separate (a hosted version, heavy strategy-find
 
 ## API (v0.1, built 2026-11-22)
 
-`python -m fxboard serve` runs FastAPI on `127.0.0.1:8000` (this computer only). Interactive docs are at `/docs`.
+`python -m forexstrategyboard serve` runs FastAPI on `127.0.0.1:8000` (this computer only). Interactive docs are at `/docs`.
 
 | Endpoint | Returns |
 |---|---|
@@ -351,7 +351,7 @@ On start it serves the cached data at once, then downloads anything new in the b
 
 - **Gumroad download first**, bring-your-own API key. £0 running cost, no data redistribution.
 - **Hosted subscription later**, only if Gumroad sales show demand. It needs a commercial data licence, logins and billing.
-- **Paid backtesting add-on (leaning towards, 2026-11-21).** Backtesting (v0.6) is sold separately on Gumroad as its own package, `fxboard-backtest`, which plugs into FXBoard when installed. Only buyers get the download. Gumroad sells and delivers the download (with a licence key); it does not host the app.
+- **Paid backtesting add-on (leaning towards, 2026-11-21).** Backtesting (v0.6) is sold separately on Gumroad as its own package, `forexstrategyboard-backtest`, which plugs into ForexStrategyBoard when installed. Only buyers get the download. Gumroad sells and delivers the download (with a licence key); it does not host the app.
   - Design rule: the core app must work fully without the add-on, and must find and load it if present (a simple plugin hook). Keep backtest code out of the core repo.
   - Open: is the core app free (to grow users) or paid too? Possibly a bundle discount with the Backtest Kit.
 - **Present it as an analysis tool, not a signals service.** Show the reasons; the trader decides. Clear risk disclaimers.

@@ -4,7 +4,7 @@ import { api, type Signal, type StrategyStats, type TrackRecordResult } from "..
 /**
  * The track record box in a signal's reasons.
  * Free app: a locked teaser with how many live signals have been logged (that much is free).
- * With the FXBoard Backtest add-on installed: whatever the add-on reports.
+ * With the ForexStrategyBoard Backtest add-on installed: whatever the add-on reports.
  */
 export function TrackRecord({ signal }: { signal: Signal }) {
   const [stats, setStats] = useState<StrategyStats | null>(null);
@@ -41,7 +41,7 @@ export function TrackRecord({ signal }: { signal: Signal }) {
       {stats?.track_record === "locked" && (
         <p className="locked">
           <span aria-hidden="true">🔒</span> How often they worked, versus a coin flip and after spread, is in{" "}
-          <strong>FXBoard Backtest</strong> (add-on).
+          <strong>ForexStrategyBoard Backtest</strong> (add-on).
         </p>
       )}
       {record && <p>{record.summary}</p>}

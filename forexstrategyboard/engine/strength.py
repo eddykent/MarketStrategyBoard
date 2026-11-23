@@ -18,8 +18,8 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 
-from fxboard.engine.indicators import rsi, stochastic
-from fxboard.markets import CURRENCIES, PAIRS, split_pair
+from forexstrategyboard.engine.indicators import rsi, stochastic
+from forexstrategyboard.markets import CURRENCIES, PAIRS, split_pair
 
 Method = Literal["rsi", "stoch"]
 METHODS: tuple[str, ...] = ("rsi", "stoch")

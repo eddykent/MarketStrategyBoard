@@ -24,8 +24,8 @@ from typing import Callable, Literal, Mapping
 
 import pandas as pd
 
-from fxboard.engine import indicators as ind
-from fxboard.engine import patterns as pat
+from forexstrategyboard.engine import indicators as ind
+from forexstrategyboard.engine import patterns as pat
 
 Prices = pd.Series | pd.DataFrame
 

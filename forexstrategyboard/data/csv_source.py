@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from fxboard.data.base import normalise, utc
-from fxboard.markets import split_pair
+from forexstrategyboard.data.base import normalise, utc
+from forexstrategyboard.markets import split_pair
 
 
 class CsvSource:

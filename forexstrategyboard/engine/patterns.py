@@ -23,7 +23,7 @@ from dataclasses import asdict, dataclass
 import numpy as np
 import pandas as pd
 
-from fxboard.engine.indicators import atr
+from forexstrategyboard.engine.indicators import atr
 
 ORDER, TOLERANCE, DEPTH = 5, 0.5, 1.5
 MIN_WIDTH, MAX_WIDTH, MAX_WAIT = 8, 150, 40

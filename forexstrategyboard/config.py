@@ -1,7 +1,7 @@
-"""Loading FXBoard settings.
+"""Loading ForexStrategyBoard settings.
 
 Where settings come from, first match wins:
-  1. the file named by the FXBOARD_SETTINGS environment variable
+  1. the file named by the FOREXSTRATEGYBOARD_SETTINGS environment variable
   2. settings.toml in the current folder (handy while developing)
   3. settings.toml in the per-user config folder (what a buyer's install uses)
 If none exist, built-in defaults are used (CSV provider, no token).
@@ -16,9 +16,9 @@ from pathlib import Path
 
 from platformdirs import user_config_dir, user_data_dir
 
-from fxboard.markets import TIMEFRAMES
+from forexstrategyboard.markets import TIMEFRAMES
 
-APP_NAME = "FXBoard"
+APP_NAME = "ForexStrategyBoard"
 PROVIDERS = ("csv", "oanda")
 
 
@@ -59,7 +59,7 @@ class Settings:
 
 def find_settings_file() -> Path | None:
     candidates = []
-    if env := os.environ.get("FXBOARD_SETTINGS"):
+    if env := os.environ.get("FOREXSTRATEGYBOARD_SETTINGS"):
         candidates.append(Path(env))
     candidates.append(Path.cwd() / "settings.toml")
     candidates.append(Path(user_config_dir(APP_NAME, appauthor=False)) / "settings.toml")

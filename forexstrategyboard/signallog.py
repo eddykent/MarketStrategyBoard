@@ -31,7 +31,7 @@ from typing import Literal, Mapping
 
 import pandas as pd
 
-from fxboard import __version__
+from forexstrategyboard import __version__
 
 Source = Literal["live", "backfill"]
 
@@ -80,7 +80,7 @@ def code_version() -> str:
         run = lambda *a: subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True,
                                         timeout=5, check=True).stdout.strip()
         commit = run("rev-parse", "--short", "HEAD")
-        dirty = run("status", "--porcelain", "--untracked-files=no", "--", "fxboard")
+        dirty = run("status", "--porcelain", "--untracked-files=no", "--", "forexstrategyboard")
         return f"{commit}-dirty" if dirty else commit
     except (OSError, subprocess.SubprocessError):
         return f"v{__version__}"
@@ -99,7 +99,7 @@ class SignalLog:
         with closing(self._connect()) as con, con:
             version = con.execute("PRAGMA user_version").fetchone()[0]
             if version > SCHEMA_VERSION:
-                raise RuntimeError(f"{self.path} was written by a newer FXBoard (schema {version}); please update.")
+                raise RuntimeError(f"{self.path} was written by a newer ForexStrategyBoard (schema {version}); please update.")
             con.executescript(SCHEMA)
             con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

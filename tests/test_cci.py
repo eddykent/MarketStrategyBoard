@@ -1,4 +1,4 @@
-"""Tests for cci() in fxboard/engine/indicators.py (Edward's).
+"""Tests for cci() in forexstrategyboard/engine/indicators.py (Edward's).
 
 Run with:  .\\.venv\\Scripts\\python.exe -m pytest tests/test_cci.py -v
 
@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from fxboard.engine.indicators import cci
+from forexstrategyboard.engine.indicators import cci
 from tests.test_engine import candles_15m
 
 NAN = np.nan
@@ -93,8 +93,8 @@ def test_never_looks_ahead():
 
 
 def test_usable_in_a_strategy_condition():
-    from fxboard.engine.conditions import Condition
-    from fxboard.engine.registry import Evaluator
+    from forexstrategyboard.engine.conditions import Condition
+    from forexstrategyboard.engine.registry import Evaluator
     cond = Condition.parse("CCI(20) crosses_below -100")
     assert str(cond.mirrored()) == "CCI(20) crosses_above 100"      # oscillator around 0
     assert cond.evaluate(Evaluator(candles_15m("2026-01-05", 2000, seed=2))).any()
