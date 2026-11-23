@@ -6,6 +6,17 @@ Separate from AIR. AIR stays parked as the learning record; FXBoard is a fresh c
 
 Original brainstorm: `idea.txt`.
 
+## Terminology (Edward, 2026-11-23)
+
+Keep these straight everywhere (code, UI, docs):
+- **Strategy:** a recipe that runs in the background, combining indicators, filters, currency strength, chart patterns and (later) news. It is what gets judged: track records, coin-flip comparisons and backtests are about **strategies**.
+- **Signal:** what a strategy *creates* when its conditions are met: one event on one pair, timeframe and candle, with its reasons. One row in the signal log.
+- **Trigger:** the condition in a strategy that marks the moment (e.g. "RSI(14) crosses below 30"). The log's `signal` column holds the trigger's name.
+- **Filter:** a condition in a strategy that must hold for the trigger to count (e.g. "4h RSI not above 70").
+- **Indicator:** maths only (RSI, EMA, ATR...). Used by triggers and filters; never judged on its own.
+
+The six v0.1 rules together are the built-in strategy **`core`**.
+
 ---
 
 ## Goals
@@ -50,7 +61,7 @@ Why 15m rather than 10m: it's a standard timeframe on most trading platforms (MT
 
 - **Data adapters** (one interface, many providers): OANDA (default, free practice account), Twelve Data, Alpha Vantage, local CSV for testing/demos.
 - **Engine:** pure functions over numpy arrays. No web or DB code inside, so it's testable and reusable.
-  - **Core principle: every signal runs over a whole price history at once**, returning a value per candle. The live scan reads the last value; a backtest runs the same code over years. One codebase covers both.
+  - **Core principle: every indicator, trigger and filter runs over a whole price history at once**, returning a value per candle. The live scan reads the last value; a backtest runs the same code over years. One codebase covers both.
   - **Never use future candles:** a value at candle *t* may only use data up to *t*. Tests enforce this, e.g. truncating the history must not change past values.
 - **API:** FastAPI serving signals, strength and chart data as JSON.
 - **UI:** React. Strength heatmap, signal list, chart with indicator overlays and filter zones.
@@ -67,12 +78,12 @@ Why 15m rather than 10m: it's a standard timeframe on most trading platforms (MT
 
 - **Signals are events, not states:** "RSI crossed below 30 on this candle", so each one fires once.
 - **Only completed candles** can trigger signals; a forming 4h/D/W bar has no real close yet.
-- **v0.1 signals:** RSI oversold/overbought (reversal), MACD crosses (momentum), Bollinger band breaks (reversal). ATR is attached to every signal (in pips) as a guide to stop size.
+- **v0.1 triggers** (together, the built-in strategy `core`): RSI oversold/overbought (reversal), MACD crosses (momentum), Bollinger band breaks (reversal). ATR is attached to every signal (in pips) as a guide to stop size.
 - **Judged against currency strength** (gap = base strength minus quote strength), on the signal's own timeframe and the next one up (using only higher-timeframe bars that had already closed):
   - *Momentum:* "trend agrees" (both timeframes), "mixed", or "against trend".
   - *Reversal:* these only fire after a move against them, so own-timeframe strength is always against them. They're judged on the higher timeframe: "pullback in trend" if it agrees, "counter-trend" if not. (The original notes predicted this: "the signal might focus on contrarian things".)
-- **Aroon indicator: written by the user (2026-11-22)**, test-first, in `indicators.py` (`rolling().apply` with a flipped window so ties go to the newest candle). Not yet a signal: wiring it into `detect()` is the next step.
-- **Still to come:** Aroon as a signal, conflicting signals on the same candle shown together, and per-method strength thresholds.
+- **Aroon indicator: written by the user (2026-11-22)**, test-first, in `indicators.py` (`rolling().apply` with a flipped window so ties go to the newest candle). Not yet used by a trigger: wiring it in is still to do.
+- **Still to come:** Aroon as a trigger, conflicting signals on the same candle shown together, and per-method strength thresholds.
 
 ## Context filters (proposed 2026-11-22, user's idea)
 
@@ -113,12 +124,12 @@ Edward's idea: lots of indicators, with strategies built from **several** indica
 - later: `between`, percentile ("ATR in its lowest 20%")
 
 **3. Trigger vs filter is a role, not a kind of indicator.** The same condition can be either:
-- **Trigger:** the moment a condition becomes true (the event; fires once). This is what the log's `signal` field names, which stays as it is.
+- **Trigger:** the moment a condition becomes true (the event; fires once). The log's `signal` column holds the trigger's name, and stays as it is.
 - **Filter:** whether a condition holds at that moment, on any timeframe (`same`, `next up`, `two up`, or fixed like `D`), using only higher-timeframe bars that had already closed (the same as-of logic as `gap_htf`).
 - **Mirrored:** one rule covers both directions; "don't buy if RSI > 70" also means "don't sell if RSI < 30".
 - Currency strength becomes just another filter under the same interface.
 
-**4. A strategy is a saved recipe (JSON):** one trigger plus any number of filters, with an id (the log's `strategy` field). Example:
+**4. A strategy is a saved recipe (JSON)** that runs in the background: one trigger plus any number of filters, with an id (the log's `strategy` field). Each time its trigger fires and every filter passes, it **creates a signal**. Example:
 ```
 trigger:  RSI(14) crosses below 30            [same tf]   → buy idea
 filters:  RSI(14) not above 70                [next up]
@@ -126,7 +137,7 @@ filters:  RSI(14) not above 70                [next up]
           ADX(14) > 20                        [same]
           currency strength agrees            [next up]
 ```
-Each part goes into the signal's `components` list with its value and pass/fail.
+Each part goes into the created signal's `components` list with its value and pass/fail.
 - **Start with one trigger + filters.** Two events landing on the very same candle is rare; "trigger B within N bars of trigger A" can come later.
 
 **5. Proof it works:** rewrite today's six built-in rules as a strategy file `core`, and test that it produces exactly the same signals as the current `detect()`. Then swap the engine underneath without breaking anything.
@@ -142,11 +153,11 @@ Each part goes into the signal's `components` list with its value and pass/fail.
 
 **Core (free) writes the log.** It records whether or not the add-on is installed, so a buyer doesn't start with an empty history.
 - **SQLite** (`sqlite3`, standard library): safe to append while the server runs, easy to query, and a unique key stops rescans writing duplicates. Not CSV (no unique key), not Parquet (poor at small appends; it stays for candles).
-- **Unique key:** pair, timeframe, candle time, signal.
+- **Unique key:** strategy, pair, timeframe, candle time, signal (the trigger's name).
 - **Fields:** pair, timeframe, candle time, signal, direction, style, verdict, detail, ATR, **first seen** (wall-clock time the scan found it), **bid/ask at that moment**, **code version** (git commit hash, so you can always tell which rules produced a signal), and **source** (`live` or `backfill`).
 - **Records only while FXBoard is running.** Gaps are expected.
 - **Built 2026-11-23** (`fxboard/signallog.py`). Also logged per row (Edward's idea, 2026-11-23):
-  - **`strategy`**: what fired it. `"core"` = the built-in `detect()` rules; saved filter sets get their own ids later. Part of the unique key, so two strategies can log the same event.
+  - **`strategy`**: which strategy created it. `"core"` = the built-in `detect()` rules; saved strategies get their own ids later. Part of the unique key, so two strategies can each create a signal on the same candle.
   - **`detail`**: one human sentence ("RSI(14) fell below 30 to 28.1").
   - **`components`**: a structured JSON list of everything that produced the signal: `{"kind": "indicator", name, params, value, rule}` and `{"kind": "filter", name, method, timeframe, value, passed}`; chart patterns will add `{"kind": "pattern", ...}`. A new kind never needs a schema change, and SQLite's `json_each()` can query inside it (e.g. "every signal whose 1h strength filter passed").
   - The file carries a schema version (`PRAGMA user_version`); a newer file is refused rather than misread.
@@ -158,31 +169,31 @@ Each part goes into the signal's `components` list with its value and pass/fail.
 - the exact moment it would have been seen (it uses candle close + the usual refresh delay instead)
 - the live bid/ask. The OANDA adapter currently downloads mid candles only (`price: "M"`); OANDA can also serve bid and ask candles (`"MBA"`), which would give a realistic spread at the candle close.
 
-**Add-on (paid) reads the log and shows track records:**
-- hit rate per signal / pair / timeframe / verdict (e.g. +1×ATR before -1×ATR), **after spread**
-- **compared with a random-entry baseline** on the same pair and timeframe ("signal vs coin flip")
+**Add-on (paid) reads the log and shows each strategy's track record:**
+- hit rate per strategy, broken down by trigger / pair / timeframe / verdict (e.g. +1×ATR before -1×ATR), **after spread**
+- **compared with a random-entry baseline** on the same pair and timeframe ("strategy vs coin flip")
 - **sample size and uncertainty**, or "too few cases to judge"
 - the live forward record and the regenerated backtest side by side, clearly labelled as different things
-- Bad results are shown, not hidden: learning that a signal doesn't beat a coin flip is worth paying for.
+- Bad results are shown, not hidden: learning that a strategy doesn't beat a coin flip is worth paying for.
 
-**Free teaser:** the core shows how often a signal has fired ("fired 38 times on this pair"), with accuracy locked.
+**Free teaser:** the core shows how many signals a strategy has created ("38 signals on this pair"), with accuracy locked.
 
-**First question it answers:** do "trend agrees" signals beat "against trend" ones? If not, the strength-judging idea needs rethinking.
+**First question it answers:** within `core`, do "trend agrees" signals beat "against trend" ones? If not, the strength-judging idea needs rethinking.
 
 ### Repainting and mid-candle signals (discussed 2026-11-23)
 
-- **Repainting:** a signal checked on the unfinished (live) candle can fire and then disappear before the candle closes. A backfill only ever sees closed candles, so it never sees these "ghost" signals, and backfilled records look better than live ones.
-- **Idea (liked, not built yet):** log signals mid-candle, and record it when a signal disappears. The repaint rate per signal is then something we can measure and show.
-- **Monotone signals can't repaint.** Within a candle, the high can only rise and the low can only fall. A signal that only gets truer as the high rises or the low falls, and never uses the close, stays fired once it fires. Example: "high > highest high of the previous 20 bars".
-- **Signals that can repaint:** anything that uses the close (RSI, MA crosses, engulfing, close above a level); conditions that need something *not* to happen (e.g. "Aroon Up > 70 and Aroon Down < 30", where a new low later in the candle sends Aroon Down to 100); and crossovers that mix both sides.
-- **Plan:** tag each signal type `monotone: true/false` in code. Monotone signals should show a 0% repaint rate, so any repaint from one is a bug (or the data feed revising a high or low). That makes the repaint rate a test as well as a feature.
+- **Repainting:** a trigger checked on the unfinished (live) candle can fire and then disappear before the candle closes. A backfill only ever sees closed candles, so it never sees these "ghost" signals, and backfilled records look better than live ones.
+- **Idea (liked, not built yet):** log signals mid-candle, and record it when a signal disappears. The repaint rate per trigger (and so per strategy) is then something we can measure and show.
+- **Monotone triggers can't repaint.** Within a candle, the high can only rise and the low can only fall. A condition that only gets truer as the high rises or the low falls, and never uses the close, stays fired once it fires. Example: "high > highest high of the previous 20 bars".
+- **Triggers that can repaint:** anything that uses the close (RSI, MA crosses, engulfing, close above a level); conditions that need something *not* to happen (e.g. "Aroon Up > 70 and Aroon Down < 30", where a new low later in the candle sends Aroon Down to 100); and crossovers that mix both sides.
+- **Plan:** tag each condition `monotone: true/false` in code. Monotone triggers should show a 0% repaint rate, so any repaint from one is a bug (or the data feed revising a high or low). That makes the repaint rate a test as well as a feature.
 - Note: this changes the current rule that `detect()` only uses completed candles. The live, mid-candle check must be kept separate from the closed-candle results that backfills reproduce.
 
 ### Backtest fill rules (decided 2026-11-23)
 
 A backtest knows a signal fired *in* a candle, but not *when*. Only the live log has the real first-seen time and bid/ask.
-- **Entry, monotone level signals:** the price is known even though the time isn't, because it fires at the level. Long: `entry = max(open, level)` (the open covers a gap through the level); short: `entry = min(open, level)`. Then add the spread (buy at the ask, sell at the bid).
-- **Entry, non-monotone signals:** at the close of the signal candle (or the next candle's open).
+- **Entry, signals from monotone level triggers:** the price is known even though the time isn't, because it fires at the level. Long: `entry = max(open, level)` (the open covers a gap through the level); short: `entry = min(open, level)`. Then add the spread (buy at the ask, sell at the bid).
+- **Entry, signals from other triggers:** at the close of the signal candle (or the next candle's open).
 - **Exits in one candle: assume the worst (current rule).** If one candle touches both the stop loss and the take profit, count it as a stop.
 - **Backtest honesty check:** once the live log has a few weeks of entries, run the backtest over the same period and compare its assumed fills with what live actually saw. The gap shows how optimistic the backtest is. It could be a number shown in the paid add-on.
 
@@ -190,7 +201,7 @@ A backtest knows a signal fired *in* a candle, but not *when*. Only the live log
 
 ## Vectorised, instrument-agnostic engine (decided 2026-11-22)
 
-The engine should run every indicator, signal and pattern over **all instruments at once** (a time × instrument panel, like AIR's pairs × bars × channels cube), not loop over them. This makes it faster and keeps one code shape everywhere, and it means the engine can be ported to **stocks, indices, crypto, etc.** later.
+The engine should run every indicator, condition and pattern over **all instruments at once** (a time × instrument panel, like AIR's pairs × bars × channels cube), not loop over them. This makes it faster and keeps one code shape everywhere, and it means the engine can be ported to **stocks, indices, crypto, etc.** later.
 - Indicators already work on panels. `detect()` still loops per pair (`board.py`), so it's the first thing to change.
 - `scripts/bench_indicators.py`: a panel is about 6× faster at 1.3k bars and about 1.1× at 25k bars. The gain is biggest for the live scan (short, repeated calls).
 - **Trap:** `panel()` forward-fills gaps, which can create or hide crosses. Signals need a panel that leaves gaps as NaN, plus a test proving the panel version equals the per-instrument version.
@@ -199,7 +210,7 @@ The engine should run every indicator, signal and pattern over **all instruments
 
 ## Chart patterns and quality metrics (v0.3, ideas 2026-11-22)
 
-**Priority (decided 2026-11-22):** the quality metrics are an interesting **nice-to-have**, not core to v0.3. Accuracy, hit rate and backtest results are unlockable in the paid version.
+**Priority (changed 2026-11-23):** the quality metrics **are part of v0.3**, shown in the free app. They describe the pattern itself and are interesting in their own right ("interesting to the user, and to me"). What stays paid is how well a *strategy* using them performs: accuracy, hit rate and backtest results.
 
 **Reuse from AIR:** harmonics (Butterfly, Gartley, Bat, Crab, Deep Crab, Cypher) and shapes (double/triple tops and bottoms, head and shoulders) are fine to port. **Trend patterns** (triangles, wedges, channels, rectangle) need rewriting. Everything runs vectorised across instruments.
 
@@ -301,4 +312,5 @@ On start it serves the cached data at once, then downloads anything new in the b
 - [ ] Partial candle exit check: use lower-timeframe bars to settle candles that hit both the stop and the target (see "Backtest fill rules").
 - [ ] Mid-candle signal logging: how often to scan the live candle, and how to store a signal that disappeared (a `repainted` flag, or a `last seen` time?).
 - [ ] Keep the server running more (e.g. start with Windows) so the live log has fewer gaps?
+- [ ] **Mobile app (idea 2026-11-23, not a priority):** a free app plus a paid version with backtests, via the app stores, instead of Gumroad. Needs a hosted backend (the phone shows results; a server runs strategies), and so a data licence that allows redistribution; app-store fees (15-30%) and in-app purchase rules; FCA check applies here too. See the 2026-11-23 discussion.
 - [ ] Desktop packaging for v1.0: browser app plus local server, or a wrapper (e.g. Tauri/Electron)?
