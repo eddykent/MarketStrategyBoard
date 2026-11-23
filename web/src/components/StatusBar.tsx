@@ -1,4 +1,5 @@
 import type { Method, Status } from "../api";
+import { StrategyBuilder } from "./StrategyBuilder";
 import { ago, countdown, when } from "../format";
 
 interface Props {
@@ -7,9 +8,10 @@ interface Props {
   method: Method;
   onMethod: (m: Method) => void;
   onRefresh: () => void;
+  onStrategiesChanged: () => void;
 }
 
-export function StatusBar({ status, now, method, onMethod, onRefresh }: Props) {
+export function StatusBar({ status, now, method, onMethod, onRefresh, onStrategiesChanged }: Props) {
   const busy = status?.refreshing ?? false;
   return (
     <header className="statusbar">
@@ -55,6 +57,7 @@ export function StatusBar({ status, now, method, onMethod, onRefresh }: Props) {
             </button>
           ))}
         </div>
+        <StrategyBuilder onChanged={onStrategiesChanged} />
         <button className="primary" onClick={onRefresh} disabled={busy}>
           {busy ? "Refreshing…" : "Refresh now"}
         </button>

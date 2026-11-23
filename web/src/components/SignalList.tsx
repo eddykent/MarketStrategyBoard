@@ -99,7 +99,7 @@ export function SignalList({ sort, onSort, signals: unsorted, total, bars, onBar
       </div>
 
       <p className="muted small">
-        Showing {signals.length} of {total}. Click a column to sort, a row for its reasons and chart (below).
+        Showing {signals.length} of {total}. Click a column to sort, a row for its reasons and chart.
         {(sort.key !== DEFAULT_SORT.key || sort.desc !== DEFAULT_SORT.desc) && (
           <> <button className="link small" onClick={() => onSort(DEFAULT_SORT)}>Reset to newest first</button></>
         )}

@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, type Method, type Signal, type Signals, type Status, type Strength } from "./api";
 import { DEFAULT_SORT, SignalList, type Sort } from "./components/SignalList";
 import { StatusBar } from "./components/StatusBar";
 import { PairChart } from "./components/PairChart";
 import { SignalDetail } from "./components/SignalDetail";
+import { SignalModal } from "./components/SignalModal";
 import { StrengthHeatmap } from "./components/StrengthHeatmap";
 import { signalKey } from "./signalInfo";
 import { useStored } from "./useStored";
@@ -18,6 +19,8 @@ export default function App() {
   const [sort, setSort] = useStored<Sort>("forexstrategyboard.sort.v2", DEFAULT_SORT);
   const [focus, setFocus] = useState<string | null>(null);
   const [selected, setSelected] = useState<Signal | null>(null);
+  const [strategiesVersion, setStrategiesVersion] = useState(0);   // bumps when a strategy is saved
+  const closeSignal = useCallback(() => setSelected(null), []);
 
   const [status, setStatus] = useState<Status | null>(null);
   const [strength, setStrength] = useState<Strength | null>(null);
@@ -52,7 +55,7 @@ export default function App() {
       .then(([st, sg]) => { if (alive) { setStrength(st); setSignals(sg); } })
       .catch((e: Error) => alive && setError(e.message));
     return () => { alive = false; };
-  }, [version, method, bars]);
+  }, [version, method, bars, strategiesVersion]);
 
   const shown = useMemo(() => {
     let list = signals?.signals ?? [];
@@ -67,7 +70,8 @@ export default function App() {
 
   return (
     <div className="app">
-      <StatusBar status={status} now={now} method={method} onMethod={setMethod} onRefresh={refresh} />
+      <StatusBar status={status} now={now} method={method} onMethod={setMethod} onRefresh={refresh}
+                 onStrategiesChanged={() => setStrategiesVersion((v) => v + 1)} />
       {error && <p className="banner" role="alert">{error}</p>}
       {!version && !error && <p className="empty">Loading the latest data…</p>}
       <main className="grid">
@@ -86,10 +90,12 @@ export default function App() {
           selected={selected ? signalKey(selected) : null}
           onSelect={setSelected}
         />
-        {selected && (
-          <SignalDetail signal={selected} timeframes={status?.timeframes ?? []} method={method}
-                        onClose={() => setSelected(null)} />
-        )}
+        <SignalModal open={selected !== null} onClose={closeSignal}>
+          {selected && (
+            <SignalDetail signal={selected} timeframes={status?.timeframes ?? []} method={method}
+                          onClose={closeSignal} />
+          )}
+        </SignalModal>
         <PairChart pairs={status?.pairs ?? []} timeframes={status?.timeframes ?? []} version={version} />
       </main>
       <footer className="muted small">

@@ -6,6 +6,7 @@ Only listens on 127.0.0.1, so nothing outside this computer can reach it.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import math
 from contextlib import asynccontextmanager, suppress
@@ -13,7 +14,7 @@ from pathlib import Path
 from typing import Literal
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Body, FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.status import HTTP_202_ACCEPTED
@@ -28,6 +29,7 @@ from forexstrategyboard.engine.resample import bar_close, resample
 from forexstrategyboard.markets import PAIRS, TIMEFRAMES, timeframes_from
 from forexstrategyboard.plugins import LoadedPlugins, discover, register_all
 from forexstrategyboard.risk import latest_prices, plan
+from forexstrategyboard.strategy_store import StrategyError, slug
 
 log = logging.getLogger(__name__)
 Method = Literal["rsi", "stoch"]
@@ -173,7 +175,7 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
         if base is None:
             raise HTTPException(404, f"No data for {pair} yet")
         try:
-            strat = builtin(strategy)
+            strat = state.strategy_store.get(strategy)
         except FileNotFoundError:
             raise HTTPException(404, f"Unknown strategy {strategy!r}")
         try:
@@ -201,6 +203,56 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
         return {"pair": pair, "timeframe": tf, "candles": [
             {"time": _iso(t), "open": r.open, "high": r.high, "low": r.low, "close": r.close,
              "volume": int(r.volume)} for t, r in df.iterrows()]}
+
+    # --- your strategies (the builder) ----------------------------------------------------
+
+    @app.get("/api/strategies")
+    def strategies():
+        return {"strategies": state.strategy_store.list()}
+
+    @app.get("/api/strategies/new-name")
+    def strategy_new_name():
+        return state.strategy_store.new_name()
+
+    @app.get("/api/strategies/{strategy_id}")
+    def strategy_file(strategy_id: str, download: bool = False):
+        """The strategy's file (what export saves). download=true sends it as a .json attachment."""
+        try:
+            body = state.strategy_store.get_file(strategy_id)
+        except FileNotFoundError as e:
+            raise HTTPException(404, str(e))
+        if not download:
+            return body
+        return Response(json.dumps(body, indent=2), media_type="application/json",
+                        headers={"Content-Disposition": f'attachment; filename="{strategy_id}.json"'})
+
+    @app.post("/api/strategies")
+    def save_strategy(body: dict = Body(...)):
+        """Save (or import) a strategy: {"strategy": {...}, "overwrite": false, "keep_both": false}."""
+        data = dict(body.get("strategy") or {})
+        store = state.strategy_store
+        if body.get("keep_both") and data.get("id"):
+            data["id"] = store.free_id(slug(str(data["id"])))
+            data["name"] = f"{data.get('name', data['id'])} (copy)"
+        try:
+            saved = store.save(data, overwrite=bool(body.get("overwrite")))
+        except FileExistsError as e:
+            raise HTTPException(409, str(e))
+        except StrategyError as e:
+            raise HTTPException(422, str(e))
+        state.strategies_changed()
+        return saved
+
+    @app.delete("/api/strategies/{strategy_id}")
+    def delete_strategy(strategy_id: str):
+        try:
+            state.strategy_store.delete(strategy_id)
+        except FileNotFoundError as e:
+            raise HTTPException(404, str(e))
+        except StrategyError as e:
+            raise HTTPException(422, str(e))
+        state.strategies_changed()
+        return {"deleted": strategy_id}
 
     @app.get("/api/indicators")
     def indicators():

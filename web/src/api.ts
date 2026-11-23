@@ -187,6 +187,24 @@ export interface IndicatorInfo {
   pattern: boolean;               // drawn as shapes on the candles
 }
 
+/** A strategy file: what the builder edits and export/import use. */
+export interface StrategyFile {
+  id: string;
+  name: string;
+  description?: string;
+  enabled?: boolean;
+  format_version?: number;
+  triggers: Record<string, unknown>[];
+  filters: Record<string, unknown>[];
+  exits: Record<string, Record<string, number | string>>;
+  timeframes?: string[];
+}
+
+export interface StrategyInfo extends StrategyFile {
+  builtin: boolean;
+  error?: string;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
   if (!res.ok) {
@@ -216,6 +234,14 @@ export const api = {
     if (opts.focus) q.set("focus", opts.focus);
     return request<Chart>(`/api/chart/${pair}?${q}`);
   },
+  strategies: () => request<{ strategies: StrategyInfo[] }>("/api/strategies"),
+  strategy: (id: string) => request<StrategyFile>(`/api/strategies/${encodeURIComponent(id)}`),
+  strategyName: () => request<{ name: string; id: string }>("/api/strategies/new-name"),
+  saveStrategy: (body: { strategy: StrategyFile; overwrite?: boolean; keep_both?: boolean }) =>
+    request<StrategyFile>("/api/strategies", { method: "POST", headers: { "Content-Type": "application/json" },
+                                               body: JSON.stringify(body) }),
+  deleteStrategy: (id: string) =>
+    request<{ deleted: string }>(`/api/strategies/${encodeURIComponent(id)}`, { method: "DELETE" }),
   indicators: () => request<{ indicators: IndicatorInfo[] }>("/api/indicators"),
   strategyStats: (q: StatsQuery) => request<StrategyStats>(`/api/strategy-stats?${new URLSearchParams(q)}`),
   trackRecord: (q: StatsQuery) =>

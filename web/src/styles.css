@@ -254,3 +254,30 @@ tr.row.open td { background: color-mix(in srgb, var(--buy) 12%, var(--surface));
 .pattern-metrics td.small { white-space: normal; }
 .pattern-metrics details { margin: 2px 0; }
 .pattern-metrics summary { cursor: pointer; }
+
+/* --- strategy builder ----------------------------------------------------------------------- */
+.wide-modal { width: min(1100px, calc(100vw - 32px)); max-height: calc(100vh - 48px); }
+.builder { display: grid; grid-template-columns: 230px 1fr; gap: 16px; }
+@media (max-width: 760px) { .builder { grid-template-columns: 1fr; } }
+.builder-list ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
+.builder-list li button { width: 100%; text-align: left; padding: 5px 8px; border: 0; border-radius: 6px; background: none;
+  color: var(--text); cursor: pointer; font: inherit; }
+.builder-list li button.active { background: color-mix(in srgb, var(--buy) 18%, var(--surface)); }
+.small-btn { margin: 0 6px 4px 0; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text); cursor: pointer; font: inherit; font-size: 12px; }
+.small-btn.primary { background: var(--buy); border-color: var(--buy); color: #fff; }
+.builder-form { display: grid; gap: 6px; align-content: start; }
+.builder-form > label { display: grid; grid-template-columns: 70px 1fr; gap: 8px; align-items: center; font-size: 12px; }
+.builder-form > label.check { display: flex; }
+.builder-form h4 { margin: 10px 0 2px; font-size: 13px; }
+.builder-form input, .builder-form select { padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface-2); color: var(--text); font: inherit; font-size: 12px; min-width: 0; }
+.builder-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.builder-row .grow { flex: 1 1 220px; }
+.builder-exits { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.builder-exits label { display: grid; gap: 4px; font-size: 12px; }
+.builder-exits .row { display: flex; gap: 6px; }
+
+/* --- the signal panel as a modal ----------------------------------------------------------- */
+.signal-modal { width: min(1200px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0; }
+.signal-modal > .card { border: 0; box-shadow: none; margin: 0; }

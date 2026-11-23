@@ -18,6 +18,7 @@ from forexstrategyboard.data import CandleCache, DataSource, make_cache, make_so
 from forexstrategyboard.engine.resample import bar_close
 from forexstrategyboard.markets import TIMEFRAMES
 from forexstrategyboard.signallog import SignalLog
+from forexstrategyboard.strategy_store import StrategyStore
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +34,8 @@ class BoardState:
         if signal_log is None and settings.provider == "oanda":
             signal_log = SignalLog(self.cache.folder / "signals.sqlite")
         self.signal_log = signal_log
+        # Your own strategies (enabled ones run live next to the built-ins).
+        self.strategy_store = StrategyStore(settings.cache_folder / "strategies")
         # A signal only counts as a LIVE sighting if its candle closed this recently. Older ones
         # (e.g. Friday's daily candle seen on Monday, or anything that closed while ForexStrategyBoard was
         # off) would pair an old signal with today's price; they're left for backfill instead.
@@ -148,4 +151,10 @@ class BoardState:
 
     def signals(self, method: str = "rsi", bars: int = 1) -> pd.DataFrame:
         return self._cached(("signals", method, bars),
-                            lambda c: scan(c, self.settings.base_timeframe, method, recent_bars=bars))
+                            lambda c: scan(c, self.settings.base_timeframe, method, recent_bars=bars,
+                                           strategies=self.strategy_store.live()))
+
+    def strategies_changed(self) -> None:
+        """A strategy was saved, enabled or deleted: recompute signals on the next request."""
+        with self._results_lock:
+            self._results = {}

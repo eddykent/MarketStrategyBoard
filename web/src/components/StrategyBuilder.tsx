@@ -1,0 +1,202 @@
+import { useEffect, useRef, useState } from "react";
+import { api, type StrategyFile, type StrategyInfo } from "../api";
+
+type Exit = Record<string, number | string>;
+const EXIT_KINDS: Record<string, string> = { atr: "ATR", pips: "pips", indicator: "indicator", rr: "x the stop" };
+const TIMEFRAMES = ["same", "next", "next2", "15m", "1h", "4h", "D", "W"];
+
+function blank(name: string, id: string): StrategyFile {
+  return {
+    id, name, description: "", enabled: false, filters: [],
+    triggers: [{ name: "Trigger", mirror_name: "Trigger (sell)", when: "RSI(14) crosses_below 30", side: "buy",
+                 style: "reversal" }],
+    exits: { stop: { atr: 1 }, target: { atr: 1 } },
+  };
+}
+
+function slug(s: string) {
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64) || "strategy";
+}
+
+/** Build, edit, enable, import and export your own strategies (built-ins: duplicate to edit). */
+export function StrategyBuilder({ onChanged }: { onChanged: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [list, setList] = useState<StrategyInfo[]>([]);
+  const [draft, setDraft] = useState<StrategyFile | null>(null);
+  const [readOnly, setReadOnly] = useState(false);
+  const [isNew, setIsNew] = useState(false);
+  const [message, setMessage] = useState<{ text: string; bad: boolean } | null>(null);
+
+  const reload = () => api.strategies().then((r) => setList(r.strategies)).catch((e: Error) => say(e.message, true));
+  const say = (text: string, bad = false) => setMessage({ text, bad });
+
+  useEffect(() => {
+    const d = dialog.current;
+    if (!d) return;
+    const onClick = (e: MouseEvent) => { if (e.target === d) d.close(); };
+    d.addEventListener("click", onClick);
+    return () => d.removeEventListener("click", onClick);
+  }, []);
+
+  const open = () => { setMessage(null); reload(); dialog.current?.showModal(); };
+
+  const edit = (s: StrategyInfo) => {
+    setMessage(null);
+    api.strategy(s.id).then((f) => { setDraft(f); setReadOnly(s.builtin); setIsNew(false); })
+      .catch((e: Error) => say(e.message, true));
+  };
+
+  const create = () => {
+    api.strategyName().then(({ name, id }) => { setDraft(blank(name, id)); setReadOnly(false); setIsNew(true); setMessage(null); })
+      .catch((e: Error) => say(e.message, true));
+  };
+
+  const duplicate = () => {
+    if (!draft) return;
+    api.strategyName().then(({ name, id }) => {
+      setDraft({ ...draft, id, name, enabled: false, description: `Copy of ${draft.name}. ${draft.description ?? ""}`.trim() });
+      setReadOnly(false); setIsNew(true); say("A copy: change it, then Save.");
+    });
+  };
+
+  const save = (overwrite: boolean) => {
+    if (!draft) return;
+    api.saveStrategy({ strategy: draft, overwrite })
+      .then((saved) => { setDraft(saved); setIsNew(false); say(`Saved "${saved.name}".`); reload(); onChanged(); })
+      .catch((e: Error) => say(e.message, true));
+  };
+
+  const remove = () => {
+    if (!draft) return;
+    api.deleteStrategy(draft.id).then(() => { setDraft(null); say("Deleted."); reload(); onChanged(); })
+      .catch((e: Error) => say(e.message, true));
+  };
+
+  const importFile = (file: File) => {
+    file.text().then((text) => {
+      let data: StrategyFile;
+      try { data = JSON.parse(text); } catch { say("That file isn't valid JSON.", true); return; }
+      api.saveStrategy({ strategy: data })
+        .then((s) => { say(`Imported "${s.name}" (switched ${s.enabled ? "on" : "off"}).`); reload(); onChanged(); setDraft(s); setIsNew(false); setReadOnly(false); })
+        .catch((e: Error) => {
+          if (/already exists/.test(e.message)) {
+            api.saveStrategy({ strategy: data, keep_both: true })
+              .then((s) => { say(`An id clash: imported as "${s.name}" (${s.id}) so both are kept.`); reload(); onChanged(); })
+              .catch((e2: Error) => say(e2.message, true));
+          } else say(e.message, true);
+        });
+    });
+  };
+
+  const set = (patch: Partial<StrategyFile>) => draft && setDraft({ ...draft, ...patch });
+  const setTrigger = (i: number, patch: Record<string, unknown>) =>
+    draft && setDraft({ ...draft, triggers: draft.triggers.map((t, j) => (j === i ? { ...t, ...patch } : t)) });
+  const setFilter = (i: number, patch: Record<string, unknown>) =>
+    draft && setDraft({ ...draft, filters: draft.filters.map((f, j) => (j === i ? { ...f, ...patch } : f)) });
+  const setExit = (leg: "stop" | "target", kind: string, value: string) => {
+    if (!draft) return;
+    const v: Exit = { [kind]: kind === "indicator" ? value : Number(value) };
+    setDraft({ ...draft, exits: { ...draft.exits, [leg]: v } });
+  };
+
+  const exitRow = (leg: "stop" | "target") => {
+    const [kind, value] = Object.entries(draft!.exits[leg] ?? { atr: 1 })[0];
+    return (
+      <label key={leg}>
+        {leg === "stop" ? "Stop" : "Target"}
+        <span className="row">
+          <input value={String(value)} disabled={readOnly} onChange={(e) => setExit(leg, kind, e.target.value)} />
+          <select value={kind} disabled={readOnly} onChange={(e) => setExit(leg, e.target.value, e.target.value === "indicator" ? "Bollinger(20,2).lower" : "1")}>
+            {Object.entries(EXIT_KINDS).filter(([k]) => leg === "target" || k !== "rr").map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+        </span>
+      </label>
+    );
+  };
+
+  return (
+    <>
+      <button onClick={open}>Strategies</button>
+      <dialog ref={dialog} className="modal wide-modal" aria-labelledby="builder-title">
+        <div className="card-head">
+          <h3 id="builder-title">Strategies</h3>
+          <button className="link" onClick={() => dialog.current?.close()}>Close ✕</button>
+        </div>
+        <div className="builder">
+          <div className="builder-list">
+            <button className="primary small-btn" onClick={create}>+ New strategy</button>
+            <button className="small-btn" onClick={() => fileInput.current?.click()}>Import .json…</button>
+            <input ref={fileInput} type="file" accept=".json,application/json" hidden
+                   onChange={(e) => { const f = e.target.files?.[0]; if (f) importFile(f); e.target.value = ""; }} />
+            <ul>
+              {list.map((s) => (
+                <li key={s.id}>
+                  <button className={draft?.id === s.id ? "active" : undefined} onClick={() => edit(s)}>
+                    {s.name} <span className="muted small">{s.builtin ? "built-in" : s.enabled ? "· live" : "· off"}
+                    {s.error ? " · broken file" : ""}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="builder-form">
+            {message && <p className={message.bad ? "banner" : "muted small"} role={message.bad ? "alert" : undefined}>{message.text}</p>}
+            {!draft && <p className="muted">Choose a strategy, or make a new one. Conditions use the same words as
+              filter regions, e.g. <code>RSI(14) crosses_below 30</code>, <code>close above EMA(200)</code>.</p>}
+            {draft && (
+              <>
+                {readOnly && <p className="muted small">Built-in strategies can't be changed. <button className="link" onClick={duplicate}>Duplicate to edit</button></p>}
+                <label>Name<input value={draft.name} disabled={readOnly}
+                  onChange={(e) => set({ name: e.target.value, ...(isNew ? { id: slug(e.target.value) } : {}) })} /></label>
+                <label>Id<input value={draft.id} disabled={readOnly || !isNew} onChange={(e) => set({ id: slug(e.target.value) })} /></label>
+                <label>About<input value={draft.description ?? ""} disabled={readOnly} onChange={(e) => set({ description: e.target.value })} /></label>
+                <label className="check"><input type="checkbox" checked={!!draft.enabled} disabled={readOnly}
+                  onChange={(e) => set({ enabled: e.target.checked })} /> Run live (signals are logged and get a track record)</label>
+
+                <h4>Triggers <span className="muted small">any of them can create a signal; written for buys, mirrored for sells</span></h4>
+                {draft.triggers.map((t, i) => (
+                  <div key={i} className="builder-row">
+                    <input placeholder="Name" value={String(t.name ?? "")} disabled={readOnly} onChange={(e) => setTrigger(i, { name: e.target.value })} />
+                    <input className="grow mono" placeholder="RSI(14) crosses_below 30" value={String(t.when ?? "")} disabled={readOnly}
+                           onChange={(e) => setTrigger(i, { when: e.target.value })} />
+                    <select value={String(t.side ?? "buy")} disabled={readOnly} onChange={(e) => setTrigger(i, { side: e.target.value })}>
+                      <option value="buy">buy</option><option value="sell">sell</option></select>
+                    <select value={String(t.style ?? "reversal")} disabled={readOnly} onChange={(e) => setTrigger(i, { style: e.target.value })}>
+                      <option value="reversal">reversal</option><option value="momentum">momentum</option></select>
+                    <input placeholder="Mirrored name" value={String(t.mirror_name ?? "")} disabled={readOnly}
+                           onChange={(e) => setTrigger(i, { mirror_name: e.target.value })} />
+                    {!readOnly && draft.triggers.length > 1 &&
+                      <button className="link" aria-label="Remove trigger" onClick={() => set({ triggers: draft.triggers.filter((_, j) => j !== i) })}>✕</button>}
+                  </div>
+                ))}
+                {!readOnly && <button className="link small" onClick={() => set({ triggers: [...draft.triggers, { name: "", when: "", side: "buy", style: "momentum", mirror_name: "" }] })}>+ trigger</button>}
+
+                <h4>Filters <span className="muted small">all must hold; other timeframes use closed candles only</span></h4>
+                {draft.filters.map((f, i) => (
+                  <div key={i} className="builder-row">
+                    <input className="grow mono" placeholder="close above EMA(200)" value={String(f.when ?? "")} disabled={readOnly}
+                           onChange={(e) => setFilter(i, { when: e.target.value })} />
+                    <select value={String(f.timeframe ?? "same")} disabled={readOnly} onChange={(e) => setFilter(i, { timeframe: e.target.value })}>
+                      {TIMEFRAMES.map((t) => <option key={t} value={t}>{t}</option>)}</select>
+                    {!readOnly && <button className="link" aria-label="Remove filter" onClick={() => set({ filters: draft.filters.filter((_, j) => j !== i) })}>✕</button>}
+                  </div>
+                ))}
+                {!readOnly && <button className="link small" onClick={() => set({ filters: [...draft.filters, { when: "", timeframe: "same" }] })}>+ filter</button>}
+
+                <h4>Exits</h4>
+                <div className="builder-exits">{exitRow("stop")}{exitRow("target")}</div>
+
+                <div className="modal-actions">
+                  <a className="link" href={`/api/strategies/${draft.id}?download=true`} download>Export .json</a>
+                  {!readOnly && !isNew && <button className="link" onClick={remove}>Delete</button>}
+                  {!readOnly && <button className="primary" onClick={() => save(!isNew)}>Save</button>}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </dialog>
+    </>
+  );
+}
