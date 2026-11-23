@@ -42,33 +42,73 @@ const METRIC_INFO: Record<string, [string, string]> = {
   xc_ratio: ["XC / XA", ""], cd_xc_ratio: ["CD / XC", ""],
 };
 
-/** The pattern behind a pattern signal: its quality metrics in plain words. */
+const MORE_INFO: Record<string, [string, string]> = {
+  spacing_unevenness: ["Spacing", "how unevenly the swings are spaced in time; 0 = even"],
+  ratio_error: ["Ratio error", "average distance from the textbook ratios, in tolerances; 0 = perfect"],
+  smallest_swing_atr: ["Smallest swing", "the least prominent swing; bigger = clearer"],
+  closes_through_lines: ["Early closes through lines", "closes beyond the lines inside the pattern; 0 = clean"],
+  prior_move_atr: ["Move into it", "over as many candles as the pattern is wide"],
+  prior_trend: ["Prior trend", "reversal patterns need a trend to reverse"],
+  target: ["Target", "the pattern's own projection"],
+  target_atr: ["Target distance", "from the confirming close"],
+  stop_beyond_pattern: ["Stop beyond pattern", "where the pattern would be wrong"],
+  reward_risk: ["Reward : risk", "pattern target vs that stop"],
+  candle_atr: ["Breakout candle", "its size vs ATR"],
+  apex_fraction: ["Towards the apex", "how far to where the lines meet; breaking near 1 is weaker"],
+  age_candles: ["Age", "candles since it confirmed"],
+  status: ["Status", "running, target reached, or failed"],
+};
+
+const GROUPS: [string, string, string][] = [
+  ["accuracy", "Accuracy", "how close it is to the ideal pattern"],
+  ["clarity", "Clarity", "how clearly it stands out from noise"],
+  ["context", "Context", "whether the surroundings suit it"],
+  ["projection", "Projection", "where it points, and the risk"],
+  ["breakout", "Breakout", "how decisively it confirmed"],
+  ["state", "State", "where it is now (looks after the signal: for reading, never an input)"],
+  ["shape", "Shape", "its size and the slope of its lines"],
+];
+
+function show(k: string, v: number | string | null): string {
+  if (v == null) return "–";
+  if (typeof v !== "number") return v;
+  if (k === "target" || k === "stop_beyond_pattern") return price(v);
+  if (k === "reward_risk") return `${+v.toFixed(2)} : 1`;
+  if (k === "apex_fraction" || k === "spacing_unevenness") return `${Math.round(v * 100)}%`;
+  return `${+v.toFixed(2)}${k.endsWith("_atr") ? " ATR" : ""}`;
+}
+
+/** The pattern behind a pattern signal: its quality, grouped as in the design, in plain words. */
 function PatternMetrics({ signal }: { signal: Signal }) {
   const pat = signal.components.find((c) => c.kind === "trigger" && c.pattern)?.pattern;
   if (!pat) return null;
-  const rows = Object.entries(pat.metrics).filter(([k]) => k !== "class");
+  const quality = pat.quality ?? { accuracy: pat.metrics };
   return (
     <div className="pattern-metrics">
       <p className="small"><strong>{pat.name}</strong> quality (sizes in ATR, so they compare across pairs):</p>
-      <table className="plan">
-        <tbody>
-          {rows.map(([k, v]) => {
-            const [label, hint] = METRIC_INFO[k] ?? [k.replace(/_/g, " "), ""];
-            const unit = k.endsWith("_atr") ? " ATR" : "";
-            return (
-              <tr key={k} title={hint || undefined}>
-                <th scope="row">{label}</th>
-                <td className="mono">{typeof v === "number" ? `${+v.toFixed(2)}${unit}` : v}</td>
-                <td className="muted small">{hint}</td>
-              </tr>
-            );
-          })}
-          {pat.target != null && (
-            <tr><th scope="row">Pattern target</th><td className="mono">{price(pat.target)}</td>
-                <td className="muted small">the classic measured move</td></tr>
-          )}
-        </tbody>
-      </table>
+      {GROUPS.filter(([g]) => quality[g] && Object.keys(quality[g]).length).map(([g, title, hint]) => (
+        <details key={g} open={g !== "shape"}>
+          <summary><strong>{title}</strong> <span className="muted small">· {hint}</span></summary>
+          <table className="plan">
+            <tbody>
+              {Object.entries(quality[g]).filter(([k]) => k !== "class").map(([k, v]) => {
+                const [label, tip] = MORE_INFO[k] ?? METRIC_INFO[k] ?? [k.replace(/_/g, " "), ""];
+                return (
+                  <tr key={k}>
+                    <th scope="row">{label}</th>
+                    <td className="mono">{show(k, v)}</td>
+                    <td className="muted small">{tip}</td>
+                  </tr>
+                );
+              })}
+              {g === "context" && (
+                <tr><th scope="row">Strength verdict</th><td>{signal.verdict}</td>
+                    <td className="muted small">on {signal.timeframe}</td></tr>
+              )}
+            </tbody>
+          </table>
+        </details>
+      ))}
     </div>
   );
 }

@@ -257,3 +257,33 @@ def test_pattern_signals_carry_their_metrics():
     assert {"height_atr", "mismatch_atr", "width", "balance", "break_atr"} <= set(pat["metrics"])
     core = builtin("core").run({"15m": candles_15m("2026-01-05", 600, seed=2)}, "15m", ["15m"])
     assert all("pattern" not in c[0] for c in core.components)      # only pattern triggers get one
+
+
+
+def test_quality_groups_on_a_textbook_double_top():
+    from forexstrategyboard.engine.patterns import quality
+    df = path_candles((30, STEP), *DOUBLE_TOP, (30, -STEP))
+    d = next(p for p in double_extremes(df.high, df.low, df.close)).to_dict()
+    q = quality(d, df)
+    assert {"accuracy", "clarity", "context", "projection", "breakout", "state"} <= set(q)
+    assert q["accuracy"]["mismatch_atr"] == 0 and q["accuracy"]["spacing_unevenness"] == 0
+    assert q["clarity"]["closes_through_lines"] == 0 and q["clarity"]["height_atr"] > 1.5
+    assert q["context"]["prior_trend"] == "up"                      # a top needs a rise into it
+    assert q["projection"]["stop_beyond_pattern"] == pytest.approx(df.high.max())
+    assert q["projection"]["reward_risk"] > 0
+    assert q["state"]["status"] == "target reached" and q["state"]["age_candles"] > 0
+
+
+def test_quality_harmonic_ratio_error_is_small_when_built_to_the_ratios():
+    from forexstrategyboard.engine.patterns import quality
+    df = path_candles((20, -STEP), (100, STEP), (70, -STEP), (42, STEP), (51, -(1.072 - 1.0214) / 51),
+                      (30, STEP), start=1.02)
+    d = harmonics(df.high, df.low, df.close)[0].to_dict()
+    assert quality(d, df)["accuracy"]["ratio_error"] < 0.5
+
+
+def test_pattern_signals_carry_grouped_quality():
+    df = path_candles(*DOUBLE_TOP)
+    out = builtin("patterns").run({"15m": df}, "15m", ["15m"])
+    q = out.components.iloc[0][0]["pattern"]["quality"]
+    assert "accuracy" in q and "projection" in q and "state" in q

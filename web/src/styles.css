@@ -252,3 +252,5 @@ tr.row.open td { background: color-mix(in srgb, var(--buy) 12%, var(--surface));
 .plan td { padding: 1px 8px 1px 0; white-space: nowrap; }
 .pattern-metrics { margin-top: 6px; }
 .pattern-metrics td.small { white-space: normal; }
+.pattern-metrics details { margin: 2px 0; }
+.pattern-metrics summary { cursor: pointer; }

@@ -76,7 +76,12 @@ export interface Component {
   right?: number | null;
   value?: number | null;
   passed?: boolean;
-  pattern?: { name: string; metrics: Record<string, number | string>; target: number | null };  // pattern triggers
+  pattern?: {                           // pattern triggers: the pattern that fired
+    name: string;
+    metrics: Record<string, number | string>;
+    target: number | null;
+    quality?: Record<string, Record<string, number | string | null>>;   // grouped: accuracy, clarity, ...
+  };
 }
 
 /** Where the stop and target go (from the strategy's exits) and how big to trade (from [risk] settings). */

@@ -285,6 +285,21 @@ def exit_levels(strategy: Strategy, signals: pd.DataFrame, candles: pd.DataFrame
 
 # --- helpers ----------------------------------------------------------------------------------
 
+def _quality(d: dict, df: pd.DataFrame) -> dict:
+    from forexstrategyboard.engine.patterns import quality
+    return _jsonable(quality(d, df))
+
+
+def _jsonable(x):
+    if isinstance(x, dict):
+        return {k: _jsonable(v) for k, v in x.items()}
+    if isinstance(x, (float, np.floating)):
+        return None if not np.isfinite(x) else round(float(x), 4)
+    if isinstance(x, np.integer):
+        return int(x)
+    return x
+
+
 def _attach_patterns(comps: list, cond: Condition, df: pd.DataFrame, idx: pd.DatetimeIndex, side: int) -> None:
     """If the trigger is a chart pattern, add the pattern that fired on each candle (its name, quality
     metrics and target) to the trigger's component, so the signal can say what it looked like."""
@@ -298,7 +313,8 @@ def _attach_patterns(comps: list, cond: Condition, df: pd.DataFrame, idx: pd.Dat
     for c, t in zip(comps, idx):
         d = by_candle.get(t)
         if d is not None:
-            c[0]["pattern"] = {"name": d["name"], "metrics": d.get("metrics", {}), "target": d.get("target")}
+            c[0]["pattern"] = {"name": d["name"], "metrics": d.get("metrics", {}), "target": d.get("target"),
+                               "quality": _quality(d, df)}
 
 def _style(strategy: Strategy, name: str) -> str:
     return next(t.style for t in strategy.triggers if name in (t.name, t.mirror_name))

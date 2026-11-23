@@ -537,3 +537,129 @@ def trend_events(cls: str):
 def trend_draw(cls: str):
     return lambda c, order: [f.to_dict() for f in trend_patterns(c["high"], c["low"], c["close"], order)
                              if f.metrics.get("class") == cls]
+
+
+# --- quality metrics, grouped as in DESIGN.md ("Every pattern found gets quality metrics") ----------------
+
+_GROUP_OF = {
+    "mismatch_atr": "accuracy", "shoulder_mismatch_atr": "accuracy", "fit_atr": "accuracy", "balance": "accuracy",
+    "height_atr": "clarity", "head_above_atr": "clarity", "xa_atr": "clarity",
+    "break_atr": "breakout",
+    "width": "shape", "class": "shape", "upper_slope_atr": "shape", "lower_slope_atr": "shape",
+    "narrowing_atr": "shape", "neckline_slope_atr": "shape",
+}
+_HARMONIC_KEY = {HARMONIC_NAMES.get(k, k): k for k in HARMONICS}
+
+
+def quality(d: dict, candles: pd.DataFrame) -> dict:
+    """Grouped quality metrics for one found pattern (shared drawing format), from its candles.
+
+    accuracy, clarity, context, projection and breakout use only data up to the confirming candle.
+    `state` looks at candles AFTER it (where the trade went): it's for display only and must never be
+    used as an input to a signal or strategy.
+    """
+    idx = candles.index
+    h, lo, c = (candles[k].to_numpy(float) for k in ("high", "low", "close"))
+    a = atr(candles["high"], candles["low"], candles["close"]).to_numpy(float)
+    fired = idx.get_indexer([pd.Timestamp(d["fired"])])[0]
+    if fired < 0:
+        return {}
+    pts = [(idx.get_indexer([pd.Timestamp(t)])[0], float(p)) for t, p in d["points"]]
+    pos = np.array([q for q, _ in pts])
+    prices = np.array([p for _, p in pts])
+    scale = a[fired] if np.isfinite(a[fired]) and a[fired] > 0 else np.nan
+    side = d["side"]
+    groups: dict[str, dict] = {g: {} for g in ("accuracy", "clarity", "context", "projection", "breakout",
+                                                "state", "shape")}
+    for k, v in d.get("metrics", {}).items():
+        groups[_GROUP_OF.get(k, "accuracy" if k.endswith("_ratio") else "shape")][k] = v
+
+    # Accuracy: how evenly spaced the swings are in time (0 = perfectly even).
+    gaps = np.diff(pos)
+    if len(gaps) > 1 and gaps.mean() > 0:
+        groups["accuracy"]["spacing_unevenness"] = float(gaps.std() / gaps.mean())
+    # Harmonics: each ratio's distance from its ideal, in tolerance units (0 = textbook).
+    label = d["name"].split(" ", 1)[1] if d["name"].startswith(("Bullish ", "Bearish ")) else None
+    if label in _HARMONIC_KEY:
+        errors = []
+        for leg, rule in HARMONICS[_HARMONIC_KEY[label]].items():
+            r = d.get("metrics", {}).get(f"{leg}_ratio")
+            if r is None:
+                continue
+            if isinstance(rule, float):
+                errors.append(abs(r - rule) / HARMONIC_TOLERANCE)
+            else:
+                errors.append(max(rule[0] - r, 0, r - rule[1]) / HARMONIC_TOLERANCE)
+        if errors:
+            groups["accuracy"]["ratio_error"] = float(np.mean(errors))
+
+    # Clarity: the smallest swing (prominence) and closes that broke the pattern's lines inside it.
+    if len(prices) > 1 and np.isfinite(scale):
+        groups["clarity"]["smallest_swing_atr"] = float(np.abs(np.diff(prices)).min() / scale)
+    inside = 0
+    for (ta, pa), (tb, pb) in d.get("lines", []):
+        ia, ib = idx.get_indexer([pd.Timestamp(ta)])[0], idx.get_indexer([pd.Timestamp(tb)])[0]
+        if ia < 0 or ib <= ia:
+            continue
+        t = np.arange(ia, min(ib, fired))                  # before the confirming candle
+        line = pa + (pb - pa) * (t - ia) / (ib - ia)
+        inside += int(((c[t] < line) if side < 0 else (c[t] > line)).sum()) if len(d["lines"]) == 1 else 0
+    if len(d.get("lines", [])) == 2:                       # trend patterns: closes outside either line
+        (ua, upa), (ub, upb) = d["lines"][0]
+        (la, lpa), (lb, lpb) = d["lines"][1]
+        ia, ib = idx.get_indexer([pd.Timestamp(ua)])[0], idx.get_indexer([pd.Timestamp(ub)])[0]
+        if ia >= 0 and ib > ia:
+            t = np.arange(ia, min(ib, fired))
+            upper = upa + (upb - upa) * (t - ia) / (ib - ia)
+            lower = lpa + (lpb - lpa) * (t - ia) / (ib - ia)
+            inside = int(((c[t] > upper) | (c[t] < lower)).sum())
+    groups["clarity"]["closes_through_lines"] = inside
+
+    # Context: the move INTO the pattern, over as many candles as the pattern is wide.
+    width = int(pos[-1] - pos[0]) if len(pos) > 1 else 0
+    start = int(pos[0])
+    if width > 0 and start - width >= 0 and np.isfinite(scale):
+        move = (c[start] - c[start - width]) / scale
+        groups["context"]["prior_move_atr"] = float(move)
+        groups["context"]["prior_trend"] = "up" if move > 2 else "down" if move < -2 else "none"
+
+    # Projection: target, a stop just beyond the pattern's extreme, and the reward:risk between them.
+    entry = c[fired]
+    target = d.get("target")
+    stop = float(prices.max()) if side < 0 else float(prices.min())
+    if target is not None and np.isfinite(scale):
+        groups["projection"]["target"] = float(target)
+        groups["projection"]["target_atr"] = float(abs(target - entry) / scale)
+        groups["projection"]["stop_beyond_pattern"] = stop
+        risk = abs(entry - stop)
+        if risk > 0 and (target - entry) * side > 0 and (entry - stop) * side > 0:
+            groups["projection"]["reward_risk"] = float(abs(target - entry) / risk)
+
+    # Breakout: the confirming candle's size, and for converging lines how close to the apex it broke.
+    if np.isfinite(scale):
+        groups["breakout"]["candle_atr"] = float((h[fired] - lo[fired]) / scale)
+    if len(d.get("lines", [])) == 2:
+        (ua, upa), (ub, upb) = d["lines"][0]
+        (_, lpa), (_, lpb) = d["lines"][1]
+        ia, ib = idx.get_indexer([pd.Timestamp(ua)])[0], idx.get_indexer([pd.Timestamp(ub)])[0]
+        if ib > ia >= 0:
+            gap_a, gap_b = upa - lpa, upb - lpb
+            if gap_b < gap_a:                              # converging: where would the lines meet?
+                apex = ia + (ib - ia) * gap_a / (gap_a - gap_b)
+                groups["breakout"]["apex_fraction"] = float((fired - ia) / (apex - ia))
+
+    # State (display only: looks after the signal): running, target reached or failed, and age.
+    after_h, after_l = h[fired + 1:], lo[fired + 1:]
+    groups["state"]["age_candles"] = int(len(c) - 1 - fired)
+    status = "running"
+    if target is not None and len(after_h):
+        hit_t = (after_h >= target) if side > 0 else (after_l <= target)
+        hit_s = (after_l <= stop) if side > 0 else (after_h >= stop)
+        ft = int(hit_t.argmax()) if hit_t.any() else None
+        fs = int(hit_s.argmax()) if hit_s.any() else None
+        if ft is not None and (fs is None or ft < fs):
+            status = "target reached"
+        elif fs is not None:
+            status = "failed (went beyond the pattern)"
+    groups["state"]["status"] = status
+    return {g: v for g, v in groups.items() if v}
