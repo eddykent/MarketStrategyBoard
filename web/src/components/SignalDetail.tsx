@@ -22,6 +22,57 @@ function money(v: number | null, ccy: string): string {
 
 const price = (v: number) => String(+v.toPrecision(6));
 
+// Plain-English names and hints for pattern quality metrics (sizes are in ATR, so they compare across
+// pairs and timeframes).
+const METRIC_INFO: Record<string, [string, string]> = {
+  height_atr: ["Height", "from the peaks to the neckline"],
+  mismatch_atr: ["Peaks apart", "0 = perfectly level"],
+  shoulder_mismatch_atr: ["Shoulders apart", "0 = perfectly level"],
+  head_above_atr: ["Head above shoulders", ""],
+  neckline_slope_atr: ["Neckline slope", "rise over the pattern; 0 = flat"],
+  width: ["Width", "candles from first to last swing"],
+  balance: ["Balance", "left half / right half; 1 = symmetrical"],
+  break_atr: ["Break size", "how far past the line the confirming candle closed"],
+  upper_slope_atr: ["Upper line slope", "rise over the pattern"],
+  lower_slope_atr: ["Lower line slope", "rise over the pattern"],
+  narrowing_atr: ["Narrowing", "how much the lines close in; negative = widening"],
+  fit_atr: ["Fit", "worst miss of a swing from its line; smaller = cleaner"],
+  xa_atr: ["XA leg", "size of the first leg"],
+  ab_ratio: ["AB / XA", ""], bc_ratio: ["BC / AB", ""], cd_ratio: ["CD / BC", ""], ad_ratio: ["AD / XA", ""],
+  xc_ratio: ["XC / XA", ""], cd_xc_ratio: ["CD / XC", ""],
+};
+
+/** The pattern behind a pattern signal: its quality metrics in plain words. */
+function PatternMetrics({ signal }: { signal: Signal }) {
+  const pat = signal.components.find((c) => c.kind === "trigger" && c.pattern)?.pattern;
+  if (!pat) return null;
+  const rows = Object.entries(pat.metrics).filter(([k]) => k !== "class");
+  return (
+    <div className="pattern-metrics">
+      <p className="small"><strong>{pat.name}</strong> quality (sizes in ATR, so they compare across pairs):</p>
+      <table className="plan">
+        <tbody>
+          {rows.map(([k, v]) => {
+            const [label, hint] = METRIC_INFO[k] ?? [k.replace(/_/g, " "), ""];
+            const unit = k.endsWith("_atr") ? " ATR" : "";
+            return (
+              <tr key={k} title={hint || undefined}>
+                <th scope="row">{label}</th>
+                <td className="mono">{typeof v === "number" ? `${+v.toFixed(2)}${unit}` : v}</td>
+                <td className="muted small">{hint}</td>
+              </tr>
+            );
+          })}
+          {pat.target != null && (
+            <tr><th scope="row">Pattern target</th><td className="mono">{price(pat.target)}</td>
+                <td className="muted small">the classic measured move</td></tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /** Levels, pips, reward:risk and position size for one signal. */
 function Plan({ plan: p, side }: { plan: TradePlan; side: "BUY" | "SELL" }) {
   return (
@@ -67,6 +118,7 @@ export function SignalDetail({ signal: s, timeframes, method, onClose }: Props) 
                                     : "Reversal signal: expects price to turn."}{" "}
             Strategy: <strong>{s.strategy}</strong>.
           </p>
+          <PatternMetrics signal={s} />
         </div>
         <div>
           <h3>Filters</h3>

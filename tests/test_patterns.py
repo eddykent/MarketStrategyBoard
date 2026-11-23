@@ -246,3 +246,14 @@ def test_a_signal_chart_shows_only_its_own_pattern():
     # Asked for directly (the pair chart): focus doesn't hide anything.
     assert len(chart_data(df, "EURUSD", "15m", bars=len(df), refs=["DoubleExtreme.top"],
                           focus=all_tops[1].fired)["patterns"]) == 2
+
+
+
+def test_pattern_signals_carry_their_metrics():
+    df = path_candles(*DOUBLE_TOP)
+    out = builtin("patterns").run({"15m": df}, "15m", ["15m"])
+    pat = out.components.iloc[0][0]["pattern"]
+    assert pat["name"] == "Double top" and pat["target"] is not None
+    assert {"height_atr", "mismatch_atr", "width", "balance", "break_atr"} <= set(pat["metrics"])
+    core = builtin("core").run({"15m": candles_15m("2026-01-05", 600, seed=2)}, "15m", ["15m"])
+    assert all("pattern" not in c[0] for c in core.components)      # only pattern triggers get one

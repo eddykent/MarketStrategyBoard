@@ -189,6 +189,7 @@ class Strategy:
             left, right = _values(cond, evaluators[tf], idx)
             comps = [[{"kind": "trigger", "name": name, "condition": str(cond), "timeframe": tf,
                        "left": _num(lv), "right": _num(rv)}] for lv, rv in zip(left, right)]
+            _attach_patterns(comps, cond, df, idx, side)
             keep = np.ones(len(idx), dtype=bool)
 
             for flt in self.filters:
@@ -283,6 +284,21 @@ def exit_levels(strategy: Strategy, signals: pd.DataFrame, candles: pd.DataFrame
 
 
 # --- helpers ----------------------------------------------------------------------------------
+
+def _attach_patterns(comps: list, cond: Condition, df: pd.DataFrame, idx: pd.DatetimeIndex, side: int) -> None:
+    """If the trigger is a chart pattern, add the pattern that fired on each candle (its name, quality
+    metrics and target) to the trigger's component, so the signal can say what it looked like."""
+    spec = cond.left.indicator
+    if spec is None or spec.draw is None or len(idx) == 0:
+        return
+    by_candle = {}
+    for d in spec.draw(df, *cond.left.params):          # the search is memoised: no second run
+        if d.get("side") == side:
+            by_candle.setdefault(pd.Timestamp(d["fired"]), d)
+    for c, t in zip(comps, idx):
+        d = by_candle.get(t)
+        if d is not None:
+            c[0]["pattern"] = {"name": d["name"], "metrics": d.get("metrics", {}), "target": d.get("target")}
 
 def _style(strategy: Strategy, name: str) -> str:
     return next(t.style for t in strategy.triggers if name in (t.name, t.mirror_name))
