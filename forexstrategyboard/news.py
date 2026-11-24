@@ -14,6 +14,8 @@ Two things come in:
   * `news_cot` on the candles: CFTC positioning of large speculators ("whales"), base currency's 3-year COT
     index minus the quote's (-100..+100; +100 = speculators as long the base / short the quote as they have been
     in 3 years). Weekly: each report counts only from its RELEASE (Friday 15:30 New York), not its Tuesday date.
+  * `news_rate_diff` on the candles: the base currency's central bank policy rate minus the quote's (% a year,
+    from the BIS via Market Mood Board): the carry. Each change counts from the end of the day it took effect.
 
 The engine stays pure: the board attaches `news_mood` as a price field after loading candles, like bid/ask.
 """
@@ -37,7 +39,7 @@ log = logging.getLogger(__name__)
 
 DEFAULT_URL = "http://127.0.0.1:8766"
 CACHE_SECONDS = 600
-NEWS_COLUMNS = ["news_mood", "news_event_to", "news_event_since", "news_cot"]
+NEWS_COLUMNS = ["news_mood", "news_event_to", "news_event_since", "news_cot", "news_rate_diff"]
 
 
 class NewsClient:
@@ -131,6 +133,22 @@ class NewsClient:
         idx = cb.index.union(cq.index)
         return (cb.reindex(idx).ffill() - cq.reindex(idx).ffill()).dropna()
 
+    def rate(self, currency: str) -> pd.Series | None:
+        """One currency's policy rate changes (% a year), indexed by when each became known."""
+        def fetch():
+            ch = self._get("/api/rates", {"currency": currency}).get("changes", [])
+            return pd.Series([c["rate"] for c in ch], dtype="float64",
+                             index=pd.to_datetime([c["available_at"] for c in ch], utc=True)).sort_index()
+        return self._cached(f"rate:{currency}", fetch)
+
+    def pair_rate_diff(self, pair: str) -> pd.Series | None:
+        base, quote = split_pair(pair)
+        rb, rq = self.rate(base), self.rate(quote)
+        if rb is None or rq is None or rb.empty or rq.empty:
+            return None
+        idx = rb.index.union(rq.index)
+        return (rb.reindex(idx).ffill() - rq.reindex(idx).ffill()).dropna().round(4)
+
     # --- on the candles ---------------------------------------------------------------------
 
     def pair_mood(self, pair: str) -> pd.Series | None:
@@ -156,6 +174,7 @@ class NewsClient:
                 vals[known_at < m.index[0]] = float("nan")
                 col = pd.Series(vals, index=df.index)
             out[pair] = df.assign(news_mood=col, news_cot=asof_values(df.index + step, self.pair_cot(pair)),
+                                  news_rate_diff=asof_values(df.index + step, self.pair_rate_diff(pair)),
                                   **event_minutes(df.index, self.event_times(pair)))
         return out
 

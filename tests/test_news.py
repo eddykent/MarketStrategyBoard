@@ -152,3 +152,21 @@ def test_cot_unknown_when_unreachable_or_one_side_missing():
     assert NewsClient(getter=g).attach({"EURUSD": df}, STEP)["EURUSD"]["news_cot"].isna().all()
     from forexstrategyboard.engine.strategy import uses_news
     assert uses_news(Condition.parse("COT below -50"))
+
+
+def test_rate_diff_is_base_minus_quote_from_the_day_after():
+    def g(path, params):
+        if path == "/api/rates":
+            data = {"AUD": [("2026-03-01T00:00:00Z", 4.0), ("2026-03-03T00:00:00Z", 4.25)],
+                    "JPY": [("2026-03-01T00:00:00Z", 1.0)]}[params["currency"]]
+            return {"changes": [{"available_at": t, "rate": r} for t, r in data]}
+        if path == "/api/history":
+            return {"times": [], "mood": []}
+        return {"findings": [], "events": [], "weeks": []}
+    df = candles(n=4 * 24 * 2)                                           # 2 March 00:00 .. 3 March 23:45
+    out = NewsClient(getter=g).attach({"AUDJPY": df}, STEP)["AUDJPY"]["news_rate_diff"]
+    assert out[pd.Timestamp("2026-03-02 23:30", tz="UTC")] == 3.0       # closes 23:45: still the old rate
+    assert out[pd.Timestamp("2026-03-02 23:45", tz="UTC")] == 3.25      # closes 00:00 on the 3rd
+    cond = Condition.parse("RateDiff above 1")
+    assert str(cond.mirrored()) == "RateDiff() below -1"
+    assert cond.evaluate(Evaluator(df.assign(news_rate_diff=out))).all()

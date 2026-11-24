@@ -278,6 +278,11 @@ def retail(positions: Prices, orders: Prices) -> tuple[Prices, Prices]:
     return positions.astype(float), orders.astype(float)
 
 
+def rate_diff(diff: Prices) -> Prices:
+    """Base minus quote policy rate (% a year) as attached to the candles: passed through."""
+    return diff.astype(float)
+
+
 def cot(index: Prices) -> Prices:
     """The pair's COT positioning (base index minus quote index) as attached to the candles: passed through."""
     return index.astype(float)

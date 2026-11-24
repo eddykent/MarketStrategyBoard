@@ -143,6 +143,12 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "snapshot. Usually read contrarian: 'Retail.positions below -20' buys when over 70% of traders are "
               "short. Ignored when there's no book data (needs OANDA)",
               centre=0, bounds=(-50, 50)),
+    Indicator("RateDiff", ind.rate_diff, ("news_rate_diff",), {}, ("value",), "oscillator",
+              "Interest rate differential (the carry): base currency's central bank policy rate minus the quote's, "
+              "% a year (BIS, via Market Mood Board). Holding a pair with a positive differential earns the gap "
+              "(roughly, as swap). e.g. 'RateDiff above 1' only buys pairs that pay to hold (sells mirror). "
+              "Ignored when there's no rate data",
+              centre=0, bounds=(-20, 20)),
     Indicator("Event", ind.event_minutes, ("news_event_to", "news_event_since"), {}, ("to", "since"), "neutral",
               "Minutes until (to) and since (since) the nearest high-impact scheduled release for either currency "
               "(central bank decisions, US CPI/payrolls/GDP/PCE), from Market Mood Board's official calendar. "
