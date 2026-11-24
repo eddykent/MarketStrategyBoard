@@ -238,3 +238,31 @@ def ichimoku(high: Prices, low: Prices, tenkan: int = 9, kijun: int = 26, senkou
     mid = lambda n: (high.rolling(n, min_periods=n).max() + low.rolling(n, min_periods=n).min()) / 2  # noqa: E731
     conv, base = mid(tenkan), mid(kijun)
     return conv, base, ((conv + base) / 2).shift(kijun), mid(senkou).shift(kijun)
+
+
+# --- costs and the clock: for filters that keep strategies out of the spread chaos ---------------------
+
+def spread_atr(high: Prices, low: Prices, close: Prices, bid_open: Prices, ask_open: Prices,
+               bid_close: Prices, ask_close: Prices, n: int = 14) -> Prices:
+    """The spread (the wider of the open and close spreads) as a fraction of ATR: what trading this candle
+    costs, in candle sizes. NaN where bid/ask aren't known (a filter on it then blocks)."""
+    spread = (ask_open - bid_open).where(lambda s: s >= (ask_close - bid_close), ask_close - bid_close)
+    return spread / atr(high, low, close, n)
+
+
+ROLLOVER_NY_MINUTES = 17 * 60          # the FX day turns over at 17:00 New York time
+
+
+def rollover(close: Prices) -> tuple[Prices, Prices]:
+    """Minutes from each candle's OPEN until the next 17:00 New York rollover (`to`), and since the last one
+    (`since`). Daylight saving is handled (New York local time)."""
+    local = close.index.tz_convert("America/New_York")
+    minute = local.hour * 60 + local.minute
+    to = ((ROLLOVER_NY_MINUTES - minute) % 1440).astype(float)
+    since = ((minute - ROLLOVER_NY_MINUTES) % 1440).astype(float)
+
+    def shape(v):
+        if isinstance(close, pd.DataFrame):
+            return pd.DataFrame({c: v for c in close.columns}, index=close.index)
+        return pd.Series(v, index=close.index)
+    return shape(to), shape(since)

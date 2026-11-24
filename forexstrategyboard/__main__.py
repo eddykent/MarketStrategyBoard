@@ -7,6 +7,8 @@
     python -m forexstrategyboard signals           latest signals ranked by strength (--bars N, --agree)
     python -m forexstrategyboard serve             run the local API for the dashboard (http://127.0.0.1:8000)
     python -m forexstrategyboard log [EURUSD]      the signal log, newest first (written while serve runs)
+    python -m forexstrategyboard spreads backfill  download bid/ask for stored candles that lack them
+    python -m forexstrategyboard spreads [EURUSD]   typical spread by hour of day (New York time), in pips
     python -m forexstrategyboard info             show settings (token hidden) and cache status
 """
 
@@ -142,6 +144,44 @@ def cmd_log(args, settings) -> int:
     return 0
 
 
+def cmd_spreads(args, settings) -> int:
+    cache = make_cache(settings)
+    backfill = bool(args.pairs) and args.pairs[0].lower() == "backfill"
+    pairs = [p.upper() for p in args.pairs[1 if backfill else 0:]] or list(PAIRS)
+    if backfill:
+        source = make_source(settings)
+        t0 = time.perf_counter()
+        bad = 0
+        for p in pairs:
+            missing = cache.missing_quotes(p)
+            if not missing:
+                print(f"  {p}  already complete", flush=True)
+                continue
+            try:
+                r = cache.backfill_quotes(p, source)
+            except Exception as e:
+                r = None
+                print(f"  {p}  ERROR: {e}", flush=True)
+            if r is not None:
+                left = cache.missing_quotes(p)
+                print(f"  {p}  ERROR: {r.error}" if r.error else
+                      f"  {p}  filled {r.added:>6} of {missing:>6}" + (f"  ({left} still missing)" if left else ""), flush=True)
+            bad += r is None or bool(r.error)
+        print(f"Done in {time.perf_counter() - t0:.1f}s, {bad} failed.")
+        return 1 if bad else 0
+    from forexstrategyboard.spreads import profile
+    prof = profile({p: cache.load(p) for p in pairs})
+    if not prof["rows"]:
+        print("No bid/ask prices stored yet. Run: python -m forexstrategyboard spreads backfill")
+        return 1
+    print("Median spread in pips by hour of day (New York time; rollover is 17:00 = 22:00 UK)")
+    print("pair    " + " ".join(f"{h:>4}" for h in prof["hours"]) + "   typical  worst")
+    for r in prof["rows"]:
+        cells = " ".join(f"{v:>4.1f}" if v is not None else "   -" for v in r["pips"])
+        print(f"{r['pair']}  {cells}   {r['median']:>7.1f}  {r['worst_hour']:02d}h ({r['worst_ratio']}x)")
+    return 0
+
+
 def cmd_info(args, settings) -> int:
     print(repr(settings))
     cache = make_cache(settings)
@@ -174,6 +214,8 @@ def main(argv=None) -> int:
     p = sub.add_parser("log", help="the signal log: every signal, recorded when first seen")
     p.add_argument("pair", nargs="?", help="only this pair")
     p.add_argument("-n", type=int, default=30, help="how many rows, newest first (default 30)")
+    p = sub.add_parser("spreads", help="bid/ask spreads: backfill the history, or show the typical spread by hour")
+    p.add_argument("pairs", nargs="*", metavar="[backfill] PAIR", help="'backfill' first to download; pairs (default: all 28)")
     sub.add_parser("info", help="settings and cache status")
     args = parser.parse_args(argv)
 
@@ -183,7 +225,7 @@ def main(argv=None) -> int:
         print(f"Settings problem: {e}", file=sys.stderr)
         return 2
     commands = {"update": cmd_update, "show": cmd_show, "strength": cmd_strength, "signals": cmd_signals,
-                "serve": cmd_serve, "log": cmd_log, "info": cmd_info}
+                "serve": cmd_serve, "log": cmd_log, "spreads": cmd_spreads, "info": cmd_info}
     return commands[args.command](args, settings)
 
 

@@ -121,6 +121,12 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
             "rows": [{"currency": cur, "values": [_num(v, 1) for v in row]} for cur, row in snap.iterrows()],
         }
 
+    @app.get("/api/spreads")
+    def spreads():
+        """Typical spread in pips per pair and New York hour (needs bid/ask candles)."""
+        from forexstrategyboard.spreads import profile
+        return profile(state.candles)
+
     @app.get("/api/signals")
     def signals(method: Method = "rsi", bars: int = Query(1, ge=1, le=50), agree: bool = False):
         sig = state.signals(method, bars)

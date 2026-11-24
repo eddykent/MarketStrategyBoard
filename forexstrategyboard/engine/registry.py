@@ -62,8 +62,17 @@ class Indicator:
         if self.kind == "paired" and not self.mirror_outputs:
             raise ValueError(f"{self.name}: a paired indicator needs mirror_outputs")
 
+    @staticmethod
+    def _input(candles: Mapping[str, Prices], f: str) -> Prices:
+        """A price field; bid/ask fields are NaN when the source has none (e.g. CSV files)."""
+        if f in candles:
+            return candles[f]
+        if f.startswith(("bid_", "ask_")):
+            return candles["close"] * float("nan")
+        raise KeyError(f)
+
     def compute(self, candles: Mapping[str, Prices], params: tuple) -> dict[str, Prices]:
-        result = self.func(*(candles[f] for f in self.inputs), *params)
+        result = self.func(*(self._input(candles, f) for f in self.inputs), *params)
         result = result if isinstance(result, tuple) else (result,)
         return dict(zip(self.outputs, result, strict=True))
 
@@ -112,6 +121,13 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
     Indicator("Keltner", ind.keltner, ("high", "low", "close"), {"n": 20, "mult": 2.0, "atr_n": 10},
               ("lower", "mid", "upper"), "price", "Keltner channel: EMA(n) +/- mult x ATR",
               mirror_outputs={"lower": "upper", "mid": "mid", "upper": "lower"}),
+    Indicator("SpreadATR", ind.spread_atr, ("high", "low", "close", "bid_open", "ask_open", "bid_close", "ask_close"),
+              {"n": 14}, ("value",), "neutral",
+              "The spread as a fraction of ATR: what trading costs, in candle sizes (needs bid/ask prices). "
+              "e.g. 'SpreadATR below 0.15' keeps out of the spread chaos"),
+    Indicator("Rollover", ind.rollover, ("close",), {}, ("to", "since"), "neutral",
+              "Minutes until (to) and since (since) the 17:00 New York rollover, when spreads blow out. "
+              "e.g. 'Rollover.to above 60'"),
     Indicator("PSAR", ind.parabolic_sar, ("high", "low"), {"step": 0.02, "max_step": 0.2}, ("value",), "price",
               "Parabolic SAR: a trailing stop under price in uptrends, over it in downtrends"),
     Indicator("Supertrend", ind.supertrend, ("high", "low", "close"), {"n": 10, "mult": 3.0}, ("value",), "price",

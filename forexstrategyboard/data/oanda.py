@@ -1,4 +1,4 @@
-"""OANDA v20 REST adapter: downloads mid-price candles.
+"""OANDA v20 REST adapter: downloads mid, bid and ask candles (one request, price="MBA").
 
 Read-only: this module only ever calls the candles endpoint. It has no code for orders.
 """
@@ -14,7 +14,9 @@ from typing import Callable
 
 import pandas as pd
 
-from forexstrategyboard.data.base import normalise, utc
+from math import nan
+
+from forexstrategyboard.data.base import QUOTE_COLUMNS, normalise, utc
 from forexstrategyboard.markets import split_pair
 
 HOSTS = {
@@ -84,7 +86,7 @@ class OandaSource:
             return None
         return float(candles[-1]["bid"]["c"]), float(candles[-1]["ask"]["c"])
 
-    def fetch(self, pair: str, timeframe: str, start, end=None) -> pd.DataFrame:
+    def fetch(self, pair: str, timeframe: str, start, end=None, quotes: bool = True) -> pd.DataFrame:
         if timeframe not in GRANULARITY:
             raise ValueError(f"OANDA does not support timeframe {timeframe!r}")
         base, quote = split_pair(pair)
@@ -97,7 +99,7 @@ class OandaSource:
         while True:
             params = {
                 "granularity": GRANULARITY[timeframe],
-                "price": "M",
+                "price": "MBA" if quotes else "M",
                 "from": cursor.strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "count": MAX_COUNT,
             }
@@ -108,8 +110,11 @@ class OandaSource:
             for c in candles:
                 if c.get("complete"):
                     m = c["mid"]
-                    rows.append((c["time"], float(m["o"]), float(m["h"]), float(m["l"]), float(m["c"]),
-                                 int(c.get("volume", 0))))
+                    row = [c["time"], float(m["o"]), float(m["h"]), float(m["l"]), float(m["c"]), int(c.get("volume", 0))]
+                    if quotes:
+                        b, a = c.get("bid"), c.get("ask")
+                        row += ([float(b[k]) for k in "ohlc"] + [float(a[k]) for k in "ohlc"]) if b and a else [nan] * 8
+                    rows.append(tuple(row))
 
             # Don't judge "finished" by page size: follow-up pages (includeFirst=false)
             # come back one short. Stop only at a clear end signal.
@@ -122,7 +127,8 @@ class OandaSource:
 
         if not rows:
             return normalise(pd.DataFrame())
-        df = pd.DataFrame(rows, columns=["time", "open", "high", "low", "close", "volume"])
+        df = pd.DataFrame(rows, columns=["time", "open", "high", "low", "close", "volume"]
+                          + (QUOTE_COLUMNS if quotes else []))
         df = df.set_index(pd.to_datetime(df.pop("time"), utc=True))
         if end is not None:
             df = df[df.index <= end]

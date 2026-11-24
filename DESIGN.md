@@ -464,9 +464,77 @@ On start it serves the cached data at once, then downloads anything new in the b
 - [x] Currency strength method: **both built, RSI is the default** (2026-11-22). Over a year of real data they correlate at about 0.84 and agree on direction about 83% of the time, but pick a different strongest currency about 35-40% of the time. Stochastic values run about 2.5x larger, so any thresholds must be set per method.
 - [ ] Weekly (and to a lesser degree daily) strength is thin on 1 year of history: about 52 weekly bars, 14 of them used to warm up the indicator. Fetch more history for D/W, or download D/W candles directly.
 - [ ] Which signals count as "promising" in v0.1, and how they're ranked.
-- [ ] Download bid/ask candles as well as mid, for realistic spreads in backfills and track records?
+- [x] Download bid/ask candles as well as mid (done 2026-11-24: see "Spreads: real bid/ask")
 - [ ] Partial candle exit check: use lower-timeframe bars to settle candles that hit both the stop and the target (see "Backtest fill rules").
 - [ ] Mid-candle signal logging: how often to scan the live candle, and how to store a signal that disappeared (a `repainted` flag, or a `last seen` time?).
 - [ ] Keep the server running more (e.g. start with Windows) so the live log has fewer gaps?
 - [ ] **Mobile app (idea 2026-11-23, not a priority):** a free app plus a paid version with backtests, via the app stores, instead of Gumroad. Needs a hosted backend (the phone shows results; a server runs strategies), and so a data licence that allows redistribution; app-store fees (15-30%) and in-app purchase rules; FCA check applies here too. See the 2026-11-23 discussion.
 - [ ] Desktop packaging for v1.0: browser app plus local server, or a wrapper (e.g. Tauri/Electron)?
+
+## Spreads: real bid/ask, the spread chaos, and stop modes (2026-11-24)
+
+**Data (free core).** OANDA candles are downloaded as `price=MBA` (mid, bid and ask in one request). The cache keeps
+`open/high/low/close` as the MID (so the engine is unchanged) plus `bid_open..bid_close` and `ask_open..ask_close`.
+`python -m forexstrategyboard spreads backfill` fills in bid/ask for older candles (a year of all 28 pairs: about
+110 s). CSV sources have no bid/ask: everything falls back to mid +/- an assumed spread, and spread filters block.
+
+**Spread profile (free).** `spreads [PAIR]` on the command line, `GET /api/spreads`, and the "Spreads by hour" card:
+median spread in pips per pair and New York hour. On a year of OANDA practice data every hour is flat except
+17:00 New York (the rollover, 22:00 UK): EURUSD 4.4 vs 1.7 pips normally (2.6x), AUDNZD 15 vs 2.7 (5.6x),
+GBPJPY 24.7 vs 3.6 (6.9x).
+
+**Spread filters (free, in the builder like any indicator).**
+- `SpreadATR(n)`: the spread (wider of open and close) as a fraction of ATR, i.e. cost in candle sizes.
+  NaN without bid/ask, so a filter on it blocks rather than guessing.
+- `Rollover.to` / `Rollover.since`: minutes until / since 17:00 New York (daylight saving handled).
+
+**Fills (paid backtests, all modes).** Buys fill at the ask, sells at the bid, using the stored bid/ask where known.
+A stop the price GAPS through (the candle opens past it, e.g. after a weekend or at a wide-spread open) fills at
+that open, so a loss can be worse than -1R. A target that the price gaps through fills at the better open.
+
+**Stop modes (paid; `python -m forexstrategyboard_backtest stop-modes [STRATEGY]`, `/api/plugins/backtest/stop-modes`,
+and the Stop modes panel in the builder).** The "chaos window" = candles overlapping 16:45-18:00 New York, plus
+any candle whose spread is over 3x the pair's median. Only on 15m and 1h: on 4h and longer every bar contains
+the rollover.
+
+| mode | inside the window | risk |
+|---|---|---|
+| broker | normal stop on bid/ask | spread spikes take you out |
+| none | no stop at all | real moves in the window (news, flash crashes) run unchecked |
+| mid | stop only if the MID reaches it; exit at the bid/ask then | wide-spread exits |
+| close | exit only on a candle CLOSE past the stop, at that close | can run far before the close |
+| guarded | close-based + a hard disaster stop at k x the stop distance (default 2) | capped tail |
+| flat | no entries in or right before the window; close open trades before it | gives up those trades |
+
+**First findings (core, a year, 15m + 1h, 28 pairs, real bid/ask):**
+
+| mode | trades | avg R | total R | worst trade | losses < -2R |
+|---|---|---|---|---|---|
+| broker | 144,037 | -0.379 | -54,608 | -10.57 | 854 |
+| none | 143,989 | -0.333 | -47,941 | -10.99 | 453 |
+| mid | 143,998 | -0.366 | -52,761 | -11.00 | 1,718 |
+| close | 144,020 | -0.364 | -52,436 | -10.02 | 933 |
+| guarded (2x) | 144,024 | -0.373 | -53,789 | -10.57 | 1,074 |
+| flat | 135,721 | -0.332 | -45,020 | -2.44 | 2 |
+
+- 6,314 of 89,744 losses (7%) were stopped by the spread alone (the mid never reached the stop). Kept open, 40%
+  went on to win and 59% lost anyway: average -0.69R instead of -1R.
+- "No stop" has nearly the best average but the worst single trade: the tail risk is real, not theoretical.
+- "Flat" wins on every count: best average, and its worst trade is -2.4R instead of -10.6R (it is also out of the
+  market over the weekend, since the Friday close is a rollover).
+- The -10R losses in the other modes are gaps through tight 15m stops (weekend opens, wide-spread opens).
+
+**Spread filters on entries (same data, core on 15m + 1h):**
+
+| variant | trades | win % | avg R | total R |
+|---|---|---|---|---|
+| no filter | 144,037 | 37.7 | -0.379 | -54,608 |
+| SpreadATR below 0.25 | 30,960 | 43.5 | -0.207 | -6,401 |
+| SpreadATR below 0.15 | 7,720 | 45.2 | -0.150 | -1,156 |
+| 1h either side of rollover | 135,585 | 38.4 | -0.359 | -48,674 |
+| SpreadATR < 0.15 + rollover | 7,619 | 45.4 | -0.145 | -1,103 |
+
+Cost relative to candle size matters far more than the clock: trading only when the spread is small next to ATR
+cuts the loss per trade by more than half. Core still loses after costs, so costs explain much of the loss but
+not all of it: core itself has no edge on short timeframes. Next: spread filters in the strategy finder's
+filter list; news windows as a second kind of chaos window (with Market Mood Board / an economic calendar).

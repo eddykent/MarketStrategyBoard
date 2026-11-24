@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, type StrategyFile, type StrategyInfo } from "../api";
 import { BacktestPanel, FinderPanel } from "./BacktestPanels";
+import { StopModesPanel } from "./StopModesPanel";
 import { ConditionField } from "./ConditionDialog";
 import { ErrorBoundary } from "./ErrorBoundary";
 
@@ -224,6 +225,7 @@ export function StrategyBuilder({ onChanged, features = [] }: { onChanged: () =>
                   {!readOnly && <button className="primary" onClick={() => save(!isNew)}>Save</button>}
                 </div>
                 {features.includes("backtest") && !isNew && <BacktestPanel key={draft.id} strategyId={draft.id} />}
+                {features.includes("backtest") && !isNew && <StopModesPanel key={"stops-" + draft.id} strategyId={draft.id} />}
               </>
             )}
           </ErrorBoundary></div>

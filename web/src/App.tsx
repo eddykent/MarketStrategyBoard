@@ -4,6 +4,7 @@ import { DEFAULT_SORT, type Forming, SignalList, type Sort } from "./components/
 import { StatusBar } from "./components/StatusBar";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { PairChart } from "./components/PairChart";
+import { SpreadProfile } from "./components/SpreadProfile";
 import { SignalDetail } from "./components/SignalDetail";
 import { SignalModal } from "./components/SignalModal";
 import { StrengthHeatmap } from "./components/StrengthHeatmap";
@@ -114,6 +115,9 @@ export default function App() {
         </SignalModal>
         <ErrorBoundary label="the chart">
           <PairChart pairs={status?.pairs ?? []} timeframes={status?.timeframes ?? []} version={version} />
+        </ErrorBoundary>
+        <ErrorBoundary label="the spreads">
+          <SpreadProfile version={version} />
         </ErrorBoundary>
       </main>
       <footer className="muted small">

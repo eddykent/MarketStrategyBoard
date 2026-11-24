@@ -14,7 +14,7 @@ from typing import Callable, Iterable
 
 import pandas as pd
 
-from forexstrategyboard.data.base import DataSource, normalise, utc
+from forexstrategyboard.data.base import QUOTE_COLUMNS, DataSource, has_quotes, normalise, utc
 from forexstrategyboard.markets import PAIRS, TIMEFRAMES, split_pair
 
 log = logging.getLogger(__name__)
@@ -72,6 +72,8 @@ class CandleCache:
             new = source.fetch(pair, self.timeframe, start)
 
         if len(new):
+            if has_quotes(new) and len(existing) and not has_quotes(existing):
+                existing = existing.assign(**{c: float("nan") for c in QUOTE_COLUMNS})   # older rows: backfill later
             merged = normalise(pd.concat([existing, new]))
             self.save(pair, merged)
         else:
@@ -83,6 +85,32 @@ class CandleCache:
             first=merged.index[0] if len(merged) else None,
             last=merged.index[-1] if len(merged) else None,
         )
+
+    def missing_quotes(self, pair: str) -> int:
+        df = self.load(pair)
+        if df.empty:
+            return 0
+        return int(df["bid_close"].isna().sum()) if has_quotes(df) else len(df)
+
+    def backfill_quotes(self, pair: str, source: DataSource) -> UpdateResult:
+        """Download bid/ask for stored candles that don't have them yet (mid prices are left as they are)."""
+        df = self.load(pair)
+        if df.empty:
+            return UpdateResult(pair, 0, 0, None, None)
+        if not has_quotes(df):
+            df = df.assign(**{c: float("nan") for c in QUOTE_COLUMNS})
+        gaps = df.index[df["bid_close"].isna()]
+        if len(gaps) == 0:
+            return UpdateResult(pair, 0, len(df), df.index[0], df.index[-1])
+        new = source.fetch(pair, self.timeframe, gaps[0], gaps[-1])
+        if not has_quotes(new) or new.empty:
+            return UpdateResult(pair, 0, len(df), df.index[0], df.index[-1], error="the source has no bid/ask prices")
+        q = new[QUOTE_COLUMNS].reindex(df.index)
+        before = int(df["bid_close"].isna().sum())
+        df[QUOTE_COLUMNS] = df[QUOTE_COLUMNS].fillna(q)
+        self.save(pair, df)
+        filled = before - int(df["bid_close"].isna().sum())
+        return UpdateResult(pair, filled, len(df), df.index[0], df.index[-1])
 
     def update_all(self, source: DataSource, history_days: int, pairs: Iterable[str] = PAIRS,
                    now=None, on_result: Callable[[UpdateResult], None] | None = None) -> list[UpdateResult]:

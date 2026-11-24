@@ -29,6 +29,9 @@ def hits(cond: str, ev) -> list[int]:
 def test_every_indicator_computes_its_named_outputs(name):
     spec = INDICATORS[name]
     c = candles()
+    if any(f.startswith(("bid_", "ask_")) for f in spec.inputs):     # needs bid/ask prices: give it some
+        c = c.assign(**{f"{side}_{p}": c[p] + sign * 1e-4 for side, sign in (("bid", -1), ("ask", 1))
+                        for p in ("open", "high", "low", "close")})
     out = spec.compute(c, tuple(spec.params.values()))
     assert list(out) == list(spec.outputs)
     for s in out.values():

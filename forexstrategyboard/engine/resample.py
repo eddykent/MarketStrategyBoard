@@ -26,6 +26,12 @@ NY = "America/New_York"
 SESSION_SHIFT = pd.Timedelta(hours=7)
 
 AGG = {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
+for _side in ("bid", "ask"):
+    AGG.update({f"{_side}_open": "first", f"{_side}_high": "max", f"{_side}_low": "min", f"{_side}_close": "last"})
+
+
+def _agg(candles: pd.DataFrame) -> dict:
+    return {c: how for c, how in AGG.items() if c in candles.columns}
 
 
 def _session_keys(idx: pd.DatetimeIndex, timeframe: str) -> pd.DatetimeIndex:
@@ -76,9 +82,9 @@ def resample(candles: pd.DataFrame, timeframe: str, base: str = "15m") -> pd.Dat
 
     if timeframe in ("4h", "D", "W"):
         keys = _session_keys(candles.index, timeframe)
-        out = candles.groupby(keys).agg(AGG)
+        out = candles.groupby(keys).agg(_agg(candles))
         out.index = _keys_to_utc(out.index)
     else:
-        out = candles.groupby(candles.index.floor(f"{TIMEFRAMES[timeframe]}min")).agg(AGG)
+        out = candles.groupby(candles.index.floor(f"{TIMEFRAMES[timeframe]}min")).agg(_agg(candles))
     out.index.name = "time"
     return out

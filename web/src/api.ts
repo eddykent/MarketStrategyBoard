@@ -219,7 +219,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export interface SpreadRow { pair: string; pips: (number | null)[]; median: number; worst_hour: number;
+  worst_ratio: number | null; candles: number }
+export interface SpreadProfile { hours: number[]; rows: SpreadRow[]; timezone: string; rollover_hour: number }
+
 export const api = {
+  spreads: () => request<SpreadProfile>("/api/spreads"),
   status: () => request<Status>("/api/status"),
   strength: (method: Method) => request<Strength>(`/api/strength?method=${method}`),
   signals: (method: Method, bars: number) =>
