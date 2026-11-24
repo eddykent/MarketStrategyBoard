@@ -40,6 +40,8 @@ def test_every_indicator_computes_its_named_outputs(name):
         c = c.assign(news_cot=-40.0)
     if "news_rate_diff" in spec.inputs:                              # ...and policy rates
         c = c.assign(news_rate_diff=1.5)
+    if "ext_commodity" in spec.inputs:                               # ...and commodity prices
+        c = c.assign(ext_commodity=np.log(c["close"]))
     if "book_retail" in spec.inputs:                                 # ...and OANDA's books
         c = c.assign(book_retail=20.0, book_orders=-5.0)
     out = spec.compute(c, tuple(spec.params.values()))

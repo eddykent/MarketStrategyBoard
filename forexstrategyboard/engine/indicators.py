@@ -283,6 +283,13 @@ def rate_diff(diff: Prices) -> Prices:
     return diff.astype(float)
 
 
+def commodity_change(basket: Prices, n: int) -> Prices:
+    """% change of the pair's commodity basket (log prices, attached by forexstrategyboard/commodities.py)
+    over n candles."""
+    b = basket.astype(float)
+    return 100 * (b - b.shift(n))
+
+
 def cot(index: Prices) -> Prices:
     """The pair's COT positioning (base index minus quote index) as attached to the candles: passed through."""
     return index.astype(float)

@@ -86,11 +86,15 @@ class OandaSource:
             return None
         return float(candles[-1]["bid"]["c"]), float(candles[-1]["ask"]["c"])
 
-    def fetch(self, pair: str, timeframe: str, start, end=None, quotes: bool = True) -> pd.DataFrame:
+    def fetch(self, pair: str | None, timeframe: str, start, end=None, quotes: bool = True,
+              instrument: str | None = None) -> pd.DataFrame:
+        """Candles for a pair, or for any OANDA `instrument` (e.g. "WTICO_USD") when given."""
         if timeframe not in GRANULARITY:
             raise ValueError(f"OANDA does not support timeframe {timeframe!r}")
-        base, quote = split_pair(pair)
-        path = f"/v3/instruments/{base}_{quote}/candles"
+        if instrument is None:
+            base, quote = split_pair(pair)
+            instrument = f"{base}_{quote}"
+        path = f"/v3/instruments/{instrument}/candles"
         start = utc(start)
         end = utc(end) if end is not None else None
 

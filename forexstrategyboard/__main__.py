@@ -229,6 +229,38 @@ def cmd_books(args, settings) -> int:
     return 0
 
 
+def cmd_commodities(args, settings) -> int:
+    import numpy as np
+    import pandas as pd
+    from forexstrategyboard.commodities import INSTRUMENTS, LINKS, CommodityStore
+    store = CommodityStore(settings.cache_folder)
+    if args.update:
+        if settings.provider != "oanda":
+            print("Commodity prices come from OANDA: set provider = 'oanda'.")
+            return 1
+        for name, n in store.update(make_source(settings), args.days or settings.history_days).items():
+            print(f"  {name} ({INSTRUMENTS[name]}): +{n} candles")
+    for name in INSTRUMENTS:
+        df = store.load(name)
+        print(f"  {name:<7}{len(df):>7} hourly candles" + (f", last {df.index[-1]:%Y-%m-%d %H:%M} close {df['close'].iloc[-1]:g}" if len(df) else ""))
+    # does the link hold? daily returns of each linked pair vs its commodity basket
+    cache = make_cache(settings)
+    print("Daily return correlation, pair vs its commodity basket (sign as used by the filter):")
+    for pair in PAIRS:
+        base, quote = pair[:3], pair[3:]
+        if base not in LINKS and quote not in LINKS:
+            continue
+        b = store.pair_basket(pair)
+        c = cache.load(pair)["close"]
+        if b is None or c.empty:
+            continue
+        day = lambda s: s.resample("1D").last().dropna()
+        r = pd.concat([np.log(day(c)).diff(), day(b).diff()], axis=1).dropna()
+        if len(r) > 30:
+            print(f"  {pair}  r = {r.corr().iloc[0, 1]:+.2f}  ({len(r)} days)")
+    return 0
+
+
 def cmd_info(args, settings) -> int:
     print(repr(settings))
     cache = make_cache(settings)
@@ -272,6 +304,9 @@ def main(argv=None) -> int:
     p.add_argument("pairs", nargs="*", metavar="[backfill] PAIR")
     p.add_argument("--days", type=int, default=365)
     p.add_argument("--every", default="4h", help="snapshot spacing for the backfill (e.g. 1h, 4h)")
+    p = sub.add_parser("commodities", help="commodity prices for CAD/AUD (OANDA): show, or --update")
+    p.add_argument("--update", action="store_true")
+    p.add_argument("--days", type=int, default=0, help="history to download the first time (default: history_days)")
     sub.add_parser("info", help="settings and cache status")
     args = parser.parse_args(argv)
 
@@ -281,7 +316,7 @@ def main(argv=None) -> int:
         print(f"Settings problem: {e}", file=sys.stderr)
         return 2
     commands = {"update": cmd_update, "show": cmd_show, "strength": cmd_strength, "signals": cmd_signals,
-                "serve": cmd_serve, "log": cmd_log, "spreads": cmd_spreads, "correlations": cmd_correlations, "books": cmd_books, "info": cmd_info}
+                "serve": cmd_serve, "log": cmd_log, "spreads": cmd_spreads, "correlations": cmd_correlations, "books": cmd_books, "commodities": cmd_commodities, "info": cmd_info}
     return commands[args.command](args, settings)
 
 

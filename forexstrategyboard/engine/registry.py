@@ -68,7 +68,7 @@ class Indicator:
         """A price field; bid/ask fields are NaN when the source has none (e.g. CSV files)."""
         if f in candles:
             return candles[f]
-        if f.startswith(("bid_", "ask_", "news_", "book_")):
+        if f.startswith(("bid_", "ask_", "news_", "book_", "ext_")):
             return candles["close"] * float("nan")
         raise KeyError(f)
 
@@ -149,6 +149,12 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "(roughly, as swap). e.g. 'RateDiff above 1' only buys pairs that pay to hold (sells mirror). "
               "Ignored when there's no rate data",
               centre=0, bounds=(-20, 20)),
+    Indicator("Commodity", ind.commodity_change, ("ext_commodity",), {"n": 24}, ("change",), "oscillator",
+              "The pair's commodity link (OANDA prices): oil for CAD, copper and gold for AUD (none for NZD: no "
+              "dairy price). change = % move of the base currency's commodities minus the quote's over n candles, "
+              "e.g. USDCAD's is minus oil's move. 'Commodity.change above 1' buys when the base currency's "
+              "commodities are rising. Ignored for pairs without a link",
+              centre=0),
     Indicator("Event", ind.event_minutes, ("news_event_to", "news_event_since"), {}, ("to", "since"), "neutral",
               "Minutes until (to) and since (since) the nearest high-impact scheduled release for either currency "
               "(central bank decisions, US CPI/payrolls/GDP/PCE), from Market Mood Board's official calendar. "

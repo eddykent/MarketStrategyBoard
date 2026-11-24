@@ -40,6 +40,8 @@ class BoardState:
         self.news = NewsClient(settings.news_url, settings.news_lag_minutes) if settings.news_enabled else None
         from forexstrategyboard.books import BookStore
         self.books = BookStore(settings.cache_folder)
+        from forexstrategyboard.commodities import CommodityStore
+        self.commodities = CommodityStore(settings.cache_folder)
         # A signal only counts as a LIVE sighting if its candle closed this recently. Older ones
         # (e.g. Friday's daily candle seen on Monday, or anything that closed while ForexStrategyBoard was
         # off) would pair an old signal with today's price; they're left for backfill instead.
@@ -72,10 +74,15 @@ class BoardState:
                 self.last_error = "; ".join(sorted(errors)) if errors else None
             if download and self.settings.provider == "oanda":
                 self._update_books()
+                try:
+                    self.commodities.update(self.source, self.settings.history_days)
+                except Exception:
+                    log.exception("Updating commodity prices failed")
             candles = load_all(self.cache)
             try:
                 step = pd.Timedelta(minutes=TIMEFRAMES[self.settings.base_timeframe])
                 candles = self.books.attach(candles, step)
+                candles = self.commodities.attach(candles, step)
             except Exception:              # optional, like news
                 log.exception("Attaching order/position books failed")
             if self.news is not None:
