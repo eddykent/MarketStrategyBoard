@@ -217,7 +217,8 @@ export interface StrategyFile {
   format_version?: number;
   triggers: Record<string, unknown>[];
   filters: Record<string, unknown>[];
-  exits: Record<string, Record<string, number | string>>;
+  exits: { stop?: Record<string, number | string>; target?: Record<string, number | string>;
+           when?: string };            // when: an exit signal (written for buys, mirrored for sells)
   timeframes?: string[];
 }
 

@@ -577,3 +577,27 @@ in MMB. News windows (scheduled releases) as a second chaos window for the stop 
 - **Stop modes + releases:** the chaos window also covers 30 minutes either side of high-impact releases. Core,
   15m + 1h, a year: "no stop in the window" now has a worst trade of -14.75R (a release ran through it); "out
   before the window" stays best (avg -0.331R, worst -2.44R, 9,220 trades skipped).
+
+## Ideas batch 1 (built 2026-11-24, from Edward's MyNotesBoard ideas)
+
+- **Pivots** (`engine/levels.py`): classic floor pivots from the previous 17:00-New-York trading day: P, R1-R3,
+  S1-S3 (price kind, R<->S mirrored). e.g. `close crosses_above Pivots.r1`.
+- **ICT concepts, from candles** (no order-book data needed): `FVG` (three-candle fair value gap >= min_atr x
+  ATR; bull/bear events + sizes in ATR), `LiquiditySweep` (takes the n-candle low/high, closes back inside),
+  `BOS` (close through the last CONFIRMED swing; its own strictly causal swing finder, because
+  patterns.pivots tidies swings with later candles and failed the look-ahead test), `OrderBlock`
+  (displacement candle after an opposite candle; the block's low/high carried forward).
+- **Cycle** (Fourier): dominant cycle in the last n closes (detrended, Hann window, peak refined between bins),
+  `period`, `sine`, `lead`; turns near `Cycle.sine crosses_above Cycle.lead`.
+- **Exit signals:** strategies can have `exits.when` (a condition for buys, mirrored for sells). Backtests,
+  track records and stop modes close an open trade at the close (bid/ask) of the first candle where it holds
+  (CLOSED, won or lost by R). Builder: "Exit signal" field. The finder doesn't search exit signals yet.
+- **Correlations and lead-lag** (`correlations.py`, `correlations` CLI, `/api/correlations`, dashboard card):
+  same-candle correlations of returns, and lagged ones (leader k candles earlier vs follower now) with a
+  Bonferroni-corrected significance line. First look, 1h, 3,000 candles: strongest lead-lag |r| 0.067 vs a
+  corrected line of 0.0775: no reliable lead-lag (same-candle: EURJPY/GBPJPY 0.90, EURUSD/GBPUSD 0.84).
+
+**Next (batch 2, Market Mood Board):** CFTC Commitments of Traders ("whales"), OANDA retail positioning, rate
+differentials, commodity prices. **Batch 3 (add-on):** alpha / annualised Sharpe, portfolio weights across
+strategies. ARIMA and forecasting go to the planned ML board. Not possible as hoped: Twitter (paid API), eToro
+(no public positions API); Reddit needs a registered app.

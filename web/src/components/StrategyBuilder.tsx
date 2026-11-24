@@ -218,6 +218,13 @@ export function StrategyBuilder({ onChanged, features = [] }: { onChanged: () =>
 
                 <h4>Exits</h4>
                 <div className="builder-exits">{exitRow("stop")}{exitRow("target")}</div>
+                <label className="builder-exit-when">
+                  Exit signal <span className="muted small">(optional: close an open trade when this happens; written
+                  for buys, mirrored for sells)</span>
+                  <ConditionField value={String(draft.exits?.when ?? "")} disabled={readOnly} allowPatterns={false}
+                                  placeholder="e.g. RSI(14) crosses_above 70"
+                                  onChange={(t) => set({ exits: { ...(draft.exits ?? {}), when: t || undefined } })} />
+                </label>
 
                 <div className="modal-actions">
                   <a className="link" href={`/api/strategies/${draft.id}?download=true`} download>Export .json</a>

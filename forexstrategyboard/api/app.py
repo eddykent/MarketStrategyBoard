@@ -123,6 +123,17 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
             "rows": [{"currency": cur, "values": [_num(v, 1) for v in row]} for cur, row in snap.iterrows()],
         }
 
+    @app.get("/api/correlations")
+    def correlations(tf: str = "1h", bars: int = Query(2000, ge=100, le=20000), lag: int = Query(3, ge=1, le=10),
+                     top: int = Query(15, ge=1, le=100)):
+        """Pair correlations and lead-lag on candle returns (forexstrategyboard/correlations.py)."""
+        from forexstrategyboard.correlations import summary
+        if tf not in TIMEFRAMES:
+            raise HTTPException(404, f"Unknown timeframe {tf}")
+        if not state.candles:
+            raise HTTPException(404, "No candles yet")
+        return summary(state.candles, tf, state.settings.base_timeframe, bars, lag, top)
+
     @app.get("/api/spreads")
     def spreads():
         """Typical spread in pips per pair and New York hour (needs bid/ask candles)."""

@@ -25,6 +25,7 @@ from typing import Callable, Literal, Mapping
 import pandas as pd
 
 from forexstrategyboard.engine import indicators as ind
+from forexstrategyboard.engine import levels as lv
 from forexstrategyboard.engine import patterns as pat
 
 Prices = pd.Series | pd.DataFrame
@@ -134,6 +135,32 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "Minutes until (to) and since (since) the nearest high-impact scheduled release for either currency "
               "(central bank decisions, US CPI/payrolls/GDP/PCE), from Market Mood Board's official calendar. "
               "e.g. 'Event.to above 60' stays out in the hour before a release. Ignored when there's no calendar"),
+    Indicator("Pivots", lv.pivots_daily, ("high", "low", "close"), {}, ("p", "r1", "r2", "r3", "s1", "s2", "s3"), "price",
+              "Classic daily floor pivots from the previous trading day (17:00 New York): P and resistances R1-R3 / "
+              "supports S1-S3. e.g. 'close crosses_above Pivots.r1'",
+              mirror_outputs={"p": "p", "r1": "s1", "r2": "s2", "r3": "s3", "s1": "r1", "s2": "r2", "s3": "r3"}),
+    Indicator("FVG", lv.fvg, ("high", "low", "close"), {"min_atr": 0.3, "n": 14},
+              ("bull", "bear", "bull_size", "bear_size"), "paired",
+              "ICT fair value gap: a three-candle gap at least min_atr x ATR wide, 1 on the candle that completes it; "
+              "sizes in ATR. e.g. 'FVG.bull above 0'",
+              bounds=None, mirror_outputs={"bull": "bear", "bear": "bull", "bull_size": "bear_size", "bear_size": "bull_size"}),
+    Indicator("LiquiditySweep", lv.liquidity_sweep, ("high", "low", "close"), {"n": 20}, ("bull", "bear"), "paired",
+              "ICT liquidity sweep (stop hunt): takes out the n-candle low but closes back above it (bull), or the "
+              "high and closes back below (bear). 1 on that candle", bounds=(0, 1),
+              mirror_outputs={"bull": "bear", "bear": "bull"}),
+    Indicator("BOS", lv.break_of_structure, ("high", "low", "close"), {"order": 5}, ("bull", "bear"), "paired",
+              "ICT break of structure: the close crosses the last CONFIRMED swing high (bull) or low (bear). "
+              "1 on that candle", bounds=(0, 1), mirror_outputs={"bull": "bear", "bear": "bull"}),
+    Indicator("OrderBlock", lv.order_block, ("open", "high", "low", "close"), {"mult": 1.5, "n": 14},
+              ("bull", "bear", "low", "high"), "paired",
+              "ICT order block: a displacement candle (body >= mult x ATR, closing past the last candle) right after "
+              "an opposite candle. bull/bear = 1 on the displacement; low/high = that opposite candle's range "
+              "(the block), carried forward. e.g. 'close below OrderBlock.high' for a retest",
+              mirror_outputs={"bull": "bear", "bear": "bull", "low": "high", "high": "low"}),
+    Indicator("Cycle", lv.cycle, ("close",), {"n": 64, "min_period": 6}, ("period", "sine", "lead"), "oscillator",
+              "Dominant cycle from a rolling Fourier transform of the last n closes: period (candles) and the sine of "
+              "its phase with a 45-degree lead. Turns often come near 'Cycle.sine crosses_above Cycle.lead'. "
+              "(A filter on period shouldn't be mirrored.)", centre=0),
     Indicator("Rollover", ind.rollover, ("close",), {}, ("to", "since"), "neutral",
               "Minutes until (to) and since (since) the 17:00 New York rollover, when spreads blow out. "
               "e.g. 'Rollover.to above 60'"),

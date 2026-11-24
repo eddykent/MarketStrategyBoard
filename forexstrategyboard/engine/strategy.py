@@ -249,11 +249,18 @@ def uses_news(cond: Condition) -> bool:
 #   {"pips": 20}                          20 pips from the entry
 #   {"indicator": "Bollinger(20,2).lower"} at that series' value on the signal candle (mirrored for sells)
 #   {"rr": 2}                             target only: 2x the stop distance (reward:risk 2)
+# and optionally "when": a condition (written for buys, mirrored for sells) that closes an open trade at the
+# close of the candle where it holds: an exit signal, e.g. "RSI(14) crosses_above 70".
 DEFAULT_EXITS = {"stop": {"atr": 1.0}, "target": {"atr": 1.0}}
 EXIT_KINDS = {"atr", "pips", "indicator", "rr"}
 
 
 def _check_exits(exits: dict) -> None:
+    when = exits.get("when")
+    if when not in (None, ""):
+        if not isinstance(when, str):
+            raise ValueError("exits.when must be a condition, e.g. 'RSI(14) crosses_above 70'")
+        Condition.parse(when)                      # written for buys; mirrored for sells
     for leg in ("stop", "target"):
         spec = exits.get(leg)
         if not isinstance(spec, dict) or len(spec) != 1 or next(iter(spec)) not in EXIT_KINDS:
@@ -266,6 +273,20 @@ def _check_exits(exits: dict) -> None:
             Ref.parse(value)
         elif not isinstance(value, (int, float)) or value <= 0:
             raise ValueError(f"exits.{leg}.{kind} must be a positive number")
+
+
+def exit_masks(strategy: Strategy, candles: pd.DataFrame) -> tuple[np.ndarray, np.ndarray] | None:
+    """Exit signals: (for buys, for sells) True on candles where the strategy's `exits.when` holds (the buy
+    version, and its mirror for sells). A trade still open then is closed at that candle's close.
+    None when the strategy has no exit condition."""
+    when = strategy.exits.get("when")
+    if not when:
+        return None
+    cond = Condition.parse(when)
+    ev = Evaluator(candles)
+    buy = cond.evaluate(ev).reindex(candles.index, fill_value=False).to_numpy(bool)
+    sell = cond.mirrored().evaluate(ev).reindex(candles.index, fill_value=False).to_numpy(bool)
+    return buy, sell
 
 
 def exit_levels(strategy: Strategy, signals: pd.DataFrame, candles: pd.DataFrame, pair: str) -> pd.DataFrame:

@@ -5,6 +5,7 @@ import { StatusBar } from "./components/StatusBar";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { PairChart } from "./components/PairChart";
 import { SpreadProfile } from "./components/SpreadProfile";
+import { CorrelationsCard } from "./components/CorrelationsCard";
 import { SignalDetail } from "./components/SignalDetail";
 import { SignalModal } from "./components/SignalModal";
 import { StrengthHeatmap } from "./components/StrengthHeatmap";
@@ -118,6 +119,9 @@ export default function App() {
         </ErrorBoundary>
         <ErrorBoundary label="the spreads">
           <SpreadProfile version={version} />
+        </ErrorBoundary>
+        <ErrorBoundary label="the correlations">
+          <CorrelationsCard version={version} />
         </ErrorBoundary>
       </main>
       <footer className="muted small">

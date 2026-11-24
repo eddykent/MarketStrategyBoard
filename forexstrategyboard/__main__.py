@@ -182,6 +182,23 @@ def cmd_spreads(args, settings) -> int:
     return 0
 
 
+def cmd_correlations(args, settings) -> int:
+    from forexstrategyboard.board import load_all
+    from forexstrategyboard.correlations import summary
+    s = summary(load_all(make_cache(settings)), args.tf, settings.base_timeframe, args.bars, args.lag, args.top)
+    print(f"{s['timeframe']} candle returns, {s['bars']} candles ({s['from'][:10]} to {s['to'][:10]})")
+    print("Most correlated (same candle):")
+    for d in s["most_correlated"]:
+        print(f"  {d['a']} / {d['b']}  {d['r']:+.3f}")
+    print(f"Lead-lag (leader's return k candles earlier vs follower's now); notable above |r| {s['significance']}"
+          " after correcting for the number of combinations tried:")
+    for d in s["lead_lag"]:
+        print(f"  {d['leader']} -> {d['follower']}  lag {d['lag']}  r {d['r']:+.4f}  {'NOTABLE' if d['notable'] else ''}")
+    if not any(d["notable"] for d in s["lead_lag"]):
+        print("  Nothing passes the corrected line: no reliable lead-lag at this timeframe.")
+    return 0
+
+
 def cmd_info(args, settings) -> int:
     print(repr(settings))
     cache = make_cache(settings)
@@ -216,6 +233,11 @@ def main(argv=None) -> int:
     p.add_argument("-n", type=int, default=30, help="how many rows, newest first (default 30)")
     p = sub.add_parser("spreads", help="bid/ask spreads: backfill the history, or show the typical spread by hour")
     p.add_argument("pairs", nargs="*", metavar="[backfill] PAIR", help="'backfill' first to download; pairs (default: all 28)")
+    p = sub.add_parser("correlations", help="pair correlations and lead-lag on candle returns")
+    p.add_argument("--tf", default="1h")
+    p.add_argument("--bars", type=int, default=2000)
+    p.add_argument("--lag", type=int, default=3)
+    p.add_argument("--top", type=int, default=15)
     sub.add_parser("info", help="settings and cache status")
     args = parser.parse_args(argv)
 
@@ -225,7 +247,7 @@ def main(argv=None) -> int:
         print(f"Settings problem: {e}", file=sys.stderr)
         return 2
     commands = {"update": cmd_update, "show": cmd_show, "strength": cmd_strength, "signals": cmd_signals,
-                "serve": cmd_serve, "log": cmd_log, "spreads": cmd_spreads, "info": cmd_info}
+                "serve": cmd_serve, "log": cmd_log, "spreads": cmd_spreads, "correlations": cmd_correlations, "info": cmd_info}
     return commands[args.command](args, settings)
 
 

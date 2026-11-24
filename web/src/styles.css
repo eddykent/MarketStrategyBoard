@@ -356,3 +356,9 @@ tr.row.open td { background: color-mix(in srgb, var(--buy) 12%, var(--surface));
 .heatmap.spreads th { padding: 2px; font-size: 11px; line-height: 1.2; }
 .heatmap.spreads th.rollover { color: var(--neg); }
 .backtest td.best { color: var(--pos); font-weight: 700; }
+
+/* Correlations and lead-lag */
+.corr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.corr-grid h4 { margin: 0 0 4px; }
+.corr-grid tr.best td { color: var(--pos); font-weight: 700; }
+.corr-foot { grid-column: 1 / -1; margin: 0; }
