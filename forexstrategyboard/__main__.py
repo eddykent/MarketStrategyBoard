@@ -261,6 +261,14 @@ def cmd_commodities(args, settings) -> int:
     return 0
 
 
+def cmd_service(args, settings) -> int:
+    from forexstrategyboard import service
+    actions = {"install": lambda: service.install(args.port, args.dev_key), "remove": service.remove,
+               "start": lambda: service.start(args.port), "stop": service.stop, "status": lambda: service.status(args.port)}
+    print(actions[args.action]())
+    return 0
+
+
 def cmd_info(args, settings) -> int:
     print(repr(settings))
     cache = make_cache(settings)
@@ -287,7 +295,7 @@ def main(argv=None) -> int:
                    help="only signals whose filters all passed")
     p.add_argument("--method", choices=["rsi", "stoch"], default="rsi")
     p = sub.add_parser("serve", help="run the local API for the dashboard")
-    p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-refresh", action="store_true", help="serve cached data only, never download")
     p.add_argument("--no-browser", action="store_true", help="don't open the dashboard in a browser")
     p = sub.add_parser("log", help="the signal log: every signal, recorded when first seen")
@@ -307,6 +315,10 @@ def main(argv=None) -> int:
     p = sub.add_parser("commodities", help="commodity prices for CAD/AUD (OANDA): show, or --update")
     p.add_argument("--update", action="store_true")
     p.add_argument("--days", type=int, default=0, help="history to download the first time (default: history_days)")
+    p = sub.add_parser("service", help="start the board at logon in the background (Windows): install, status, start, stop, remove")
+    p.add_argument("action", nargs="?", default="status", choices=["install", "status", "start", "stop", "remove"])
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--dev-key", action="store_true", help="development only: unlock the backtest add-on's dev licence")
     sub.add_parser("info", help="settings and cache status")
     args = parser.parse_args(argv)
 
@@ -316,7 +328,7 @@ def main(argv=None) -> int:
         print(f"Settings problem: {e}", file=sys.stderr)
         return 2
     commands = {"update": cmd_update, "show": cmd_show, "strength": cmd_strength, "signals": cmd_signals,
-                "serve": cmd_serve, "log": cmd_log, "spreads": cmd_spreads, "correlations": cmd_correlations, "books": cmd_books, "commodities": cmd_commodities, "info": cmd_info}
+                "serve": cmd_serve, "log": cmd_log, "spreads": cmd_spreads, "correlations": cmd_correlations, "books": cmd_books, "commodities": cmd_commodities, "service": cmd_service, "info": cmd_info}
     return commands[args.command](args, settings)
 
 
