@@ -1,0 +1,72 @@
+"""What the outside-data filters actually receive (Edward, 2026-11-24: "see vaguely what data is sent to the filters
+so bugs can be spotted"). For each field attached to the candles: how much of the last week is filled in, how
+many pairs have a value now, and the latest values per pair. An empty or patchy field shows at a glance (the USD
+timeout of 2026-11-24 left every USD pair's news empty for days without anyone seeing it).
+"""
+
+from __future__ import annotations
+
+import math
+import time
+
+import numpy as np
+import pandas as pd
+
+# column on the candles -> (filter that reads it, where it comes from)
+FIELDS = {
+    "news_mood": ("NewsMood", "Market Mood Board /api/history"),
+    "news_consensus": ("NewsClusters.consensus", "Market Mood Board /api/history"),
+    "news_stories": ("NewsClusters.stories", "Market Mood Board /api/history"),
+    "news_volume": ("NewsVolume", "Market Mood Board /api/history"),
+    "news_risk": ("RiskMood", "Market Mood Board /api/risk"),
+    "news_event_to": ("Event.to", "Market Mood Board /api/calendar"),
+    "news_cot": ("COT", "Market Mood Board /api/cot"),
+    "news_rate_diff": ("RateDiff", "Market Mood Board /api/rates"),
+    "book_retail": ("Retail.positions", "OANDA order/position books"),
+    "ext_commodity": ("Commodity", "OANDA commodity candles"),
+}
+
+
+def _num(x) -> float | None:
+    return None if x is None or (isinstance(x, float) and math.isnan(x)) else round(float(x), 4)
+
+
+def summary(candles: dict[str, pd.DataFrame], days: float = 7) -> dict:
+    fields = []
+    for col, (flt, source) in FIELDS.items():
+        per_pair, filled, total = [], 0, 0
+        for pair, df in sorted(candles.items()):
+            if df is None or not len(df):
+                continue
+            recent = df[df.index >= df.index[-1] - pd.Timedelta(days=days)]
+            s = recent[col] if col in recent else pd.Series(np.nan, index=recent.index)
+            filled += int(s.notna().sum())
+            total += len(s)
+            last_ok = s.last_valid_index()
+            per_pair.append({"pair": pair, "latest": _num(s.iloc[-1]) if len(s) else None,
+                             "last_value_at": last_ok.isoformat() if last_ok is not None else None,
+                             "coverage": round(float(s.notna().mean()), 3) if len(s) else 0.0})
+        cov = filled / total if total else 0.0
+        now_vals = [p["latest"] for p in per_pair if p["latest"] is not None]
+        missing = [p["pair"] for p in per_pair if p["latest"] is None]
+        fields.append({
+            "column": col, "filter": flt, "source": source, "coverage": round(cov, 3),
+            "pairs_now": len(now_vals), "pairs": len(per_pair), "missing_now": missing,
+            "min": _num(min(now_vals)) if now_vals else None, "median": _num(float(np.median(now_vals))) if now_vals else None,
+            "max": _num(max(now_vals)) if now_vals else None,
+            "state": "empty" if not now_vals else "patchy" if missing or cov < 0.8 else "ok",
+            "per_pair": per_pair})
+    return {"days": days, "fields": fields}
+
+
+def sources(news) -> dict:
+    """The news client's fetches: what is cached, how old, and the last error."""
+    if news is None:
+        return {"news": "off in settings"}
+    now = time.monotonic()
+    cached = []
+    with news._lock:
+        for key, (at, value) in news._cache.items():
+            cached.append({"what": key, "age_s": round(now - at), "ok": value is not None})
+    return {"url": news.url, "last_error": news.last_error, "lag_minutes": news.lag.total_seconds() / 60,
+            "cached": sorted(cached, key=lambda c: c["what"])}

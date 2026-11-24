@@ -365,3 +365,10 @@ tr.row.open td { background: color-mix(in srgb, var(--buy) 12%, var(--surface));
 .metric-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; margin: 8px 0; }
 .metric-groups table { margin: 0; }
 .metric-groups tr[title] th { text-decoration: underline dotted var(--muted); cursor: help; }
+
+.warn-row td { background: color-mix(in srgb, var(--warn-bg) 60%, transparent); }
+.pill.ok { background: var(--good-bg); color: var(--good-fg); }
+.pill.patchy { background: var(--warn-bg); color: var(--warn-fg); }
+.pill.empty { background: var(--neutral-bg); color: var(--neg); }
+.feeds-pairs .pair-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px;
+  font-family: var(--f-mono, monospace); font-size: 12px; }

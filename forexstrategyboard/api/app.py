@@ -83,6 +83,12 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
     plugins = plugins if plugins is not None else discover()
     app.state.plugins = plugins
 
+    @app.get("/api/feeds")
+    def feeds_view(days: float = 7):
+        """What the outside-data filters receive right now: coverage and latest values per field and pair."""
+        from forexstrategyboard import feeds
+        return {**feeds.summary(state.candles, days), "sources": feeds.sources(state.news)}
+
     @app.get("/api/status")
     def status():
         return {
