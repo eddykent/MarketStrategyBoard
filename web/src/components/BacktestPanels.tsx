@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { api, type StrategyFile } from "../api";
+import { MetricGroups, OverTimeCharts, type Metrics, type OverTime } from "./BacktestMetrics";
 
 // The paid add-on's backtest and strategy finder. The free app only displays what the add-on returns.
 
@@ -11,17 +12,17 @@ interface Backtest {
   trades: number; summary?: string; win_rate?: number; expectancy_r?: number; total_r?: number;
   profit_factor?: number | null; max_drawdown_r?: number; longest_losing_streak?: number; start?: string; end?: string;
   money?: { start: number; end: number; risk_percent: number; max_drawdown_pct: number };
-  equity?: { time: string[]; r: number[]; money: number[] };
+  equity?: { time: string[]; r: number[]; money: number[]; drawdown_r: number[] };
+  monthly?: OverTime["monthly"]; rolling?: OverTime["rolling"]; metrics?: Metrics;
   by_timeframe?: { key: string; trades: number; total_r: number; win_rate: number }[];
   limitations?: string;
 }
 
-/** A full backtest of one saved strategy: stats, equity curve, results by timeframe. */
+/** A full backtest of one saved strategy: headline stats, winning and losing over time, every metric, by timeframe. */
 export function BacktestPanel({ strategyId }: { strategyId: string }) {
   const [data, setData] = useState<Backtest | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const el = useRef<HTMLDivElement>(null);
 
   const run = () => {
     setBusy(true); setError(null);
@@ -29,23 +30,6 @@ export function BacktestPanel({ strategyId }: { strategyId: string }) {
       .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.detail ?? r.statusText); return j; })
       .then(setData).catch((e: Error) => setError(e.message)).finally(() => setBusy(false));
   };
-
-  useEffect(() => {
-    if (!data?.equity || !el.current) return;
-    const node = el.current;
-    import("plotly.js-finance-dist-min").then(({ default: Plotly }) => {
-      const cs = getComputedStyle(document.documentElement);
-      const c = (n: string) => cs.getPropertyValue(n).trim();
-      Plotly.react(node, [
-        { type: "scatter", mode: "lines", name: "Equity (R)", x: data.equity!.time, y: data.equity!.r,
-          line: { color: c("--buy"), width: 2 } },
-      ], { height: 220, margin: { l: 40, r: 10, t: 10, b: 30 }, paper_bgcolor: c("--surface"), plot_bgcolor: c("--surface"),
-           font: { color: c("--text"), size: 11 }, showlegend: false,
-           xaxis: { gridcolor: c("--border") }, yaxis: { gridcolor: c("--border"), title: { text: "R" } } },
-      { displaylogo: false, responsive: true });
-    });
-  }, [data]);
-
   return (
     <div className="backtest">
       <div className="row-between">
@@ -67,7 +51,10 @@ export function BacktestPanel({ strategyId }: { strategyId: string }) {
             <div><span>Money ({data.money?.risk_percent}% risk)</span>
               <strong>{Math.round(data.money?.start ?? 0).toLocaleString()} → {Math.round(data.money?.end ?? 0).toLocaleString()}</strong></div>
           </div>
-          <div ref={el} />
+          {data.equity && data.monthly && data.rolling && (
+            <OverTimeCharts data={{ equity: data.equity, monthly: data.monthly, rolling: data.rolling }} />
+          )}
+          {data.metrics && <MetricGroups metrics={data.metrics} />}
           <table className="track-record">
             <thead><tr><th>Timeframe</th><th className="num">Trades</th><th className="num">Won</th><th className="num">Total</th></tr></thead>
             <tbody>{data.by_timeframe?.map((t) => (

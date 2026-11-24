@@ -362,3 +362,6 @@ tr.row.open td { background: color-mix(in srgb, var(--buy) 12%, var(--surface));
 .corr-grid h4 { margin: 0 0 4px; }
 .corr-grid tr.best td { color: var(--pos); font-weight: 700; }
 .corr-foot { grid-column: 1 / -1; margin: 0; }
+.metric-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; margin: 8px 0; }
+.metric-groups table { margin: 0; }
+.metric-groups tr[title] th { text-decoration: underline dotted var(--muted); cursor: help; }
