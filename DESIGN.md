@@ -615,6 +615,13 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
   OANDA publishes books for 14 of the 28 pairs (the majors and the big EUR/GBP/AUD crosses with USD/JPY); the
   other 14 (e.g. CADJPY, NZDJPY, AUDNZD) get no Retail value, so the filter is ignored there. A year at 4-hour
   spacing (about 1,600 snapshots per pair) took 28 minutes.
+  **First study (2026-11-24, 14 pairs, 1 year, 4-hourly, entry 20 min after each snapshot):** retail long %
+  only ranged 56-65% on every pair all year, so a fixed 70/30 rule never fired. Fading each pair's own extremes
+  (z > 1.5 vs its last ~30 days) made +0.3 bp (4h), +1.1 bp (1 day), +4.2 bp (1 week) per trade, t < 1.1 on
+  non-overlapping samples: no edge, and about a 1.7 bp spread eats the short horizons. Correlation of positioning
+  with the next move: 0.00. **Caveat:** the token is a practice account, and the practice server's books may
+  reflect demo traders rather than real clients (the flat ~62% long everywhere suggests so). Worth re-running
+  with a live-account token before writing Retail off.
 - **RateDiff** (`news_rate_diff`, from Market Mood Board's BIS policy rates): base rate minus quote rate,
   % a year (the carry). Each change counts from the end of the day it took effect.
 - **Commodity** (`commodities.py`, `ext_commodity`): OANDA hourly candles for oil (CAD), copper and gold (AUD);
