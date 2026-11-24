@@ -42,12 +42,12 @@ log = logging.getLogger(__name__)
 
 DEFAULT_URL = "http://127.0.0.1:8766"
 CACHE_SECONDS = 600
-NEWS_COLUMNS = ["news_mood", "news_risk", "news_consensus", "news_stories", "news_event_to", "news_event_since", "news_cot", "news_rate_diff"]
+NEWS_COLUMNS = ["news_mood", "news_volume", "news_risk", "news_consensus", "news_stories", "news_event_to", "news_event_since", "news_cot", "news_rate_diff"]
 
 
 class NewsClient:
     def __init__(self, url: str = DEFAULT_URL, lag_minutes: float = 15, days: float = 7, step_hours: float = 1,
-                 timeout: float = 5, getter=None):
+                 timeout: float = 30, getter=None):
         self.url = url.rstrip("/")
         self.lag = pd.Timedelta(minutes=lag_minutes)
         self.days, self.step_hours, self.timeout = days, step_hours, timeout
@@ -85,6 +85,7 @@ class NewsClient:
             idx = pd.to_datetime(d["times"], utc=True)
             n = len(idx)
             cols = {"mood": d["mood"], "up": d.get("up") or [None] * n, "down": d.get("down") or [None] * n,
+                    "new": d.get("new_stories") or [None] * n,
                     "stories": d.get("stories_24h") or d.get("active_stories") or [None] * n}
             return pd.DataFrame(cols, index=idx, dtype="float64").sort_index()
         return self._cached(f"hist:{currency}", fetch)
@@ -172,6 +173,19 @@ class NewsClient:
             return None
         return (mb - mq.reindex(mb.index)).dropna()
 
+    def pair_volume(self, pair: str) -> pd.Series | None:
+        """News flow for the pair: stories in the last 6 hours / the usual 6-hour count over the days before
+        (at least 2 days of baseline). 1 = normal, 2 = twice the usual flow."""
+        base, quote = split_pair(pair)
+        hb, hq = self.history(base), self.history(quote)
+        if hb is None or hq is None or hb["new"].isna().all():
+            return None
+        v = (hb["new"].fillna(0) + hq["new"].reindex(hb.index).fillna(0))
+        per = max(1, round(6 / self.step_hours))
+        recent = v.rolling(per).sum()
+        usual = recent.shift(per).rolling(round(24 * 7 / self.step_hours), min_periods=round(48 / self.step_hours)).mean()
+        return (recent / usual.where(usual >= 1)).round(3).dropna()     # a near-empty baseline makes no sense of spikes
+
     def risk(self) -> pd.Series | None:
         """Market Mood Board's risk on / risk off gauge (the same for every pair)."""
         def fetch():
@@ -211,6 +225,7 @@ class NewsClient:
             col = self._known(self.pair_mood(pair), df.index, step)
             cl = self.pair_clusters(pair)
             df = df.assign(news_risk=self._known(self.risk(), df.index, step),
+                           news_volume=self._known(self.pair_volume(pair), df.index, step),
                            news_consensus=self._known(None if cl is None else cl["consensus"], df.index, step),
                            news_stories=self._known(None if cl is None else cl["stories"], df.index, step))
             out[pair] = df.assign(news_mood=col, news_cot=asof_values(df.index + step, self.pair_cot(pair)),

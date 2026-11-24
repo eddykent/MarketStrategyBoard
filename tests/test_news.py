@@ -207,3 +207,19 @@ def test_risk_gauge_on_every_pair():
     assert out["AUDJPY"]["news_risk"].iloc[0] == 0.4 and out["EURUSD"]["news_risk"].iloc[-1] == -0.3
     cond = Condition.parse("RiskMood above 0.1")
     assert str(cond.mirrored()) == "RiskMood() below -0.1"
+
+
+
+def test_news_volume_ratio_spikes():
+    n = 24 * 4
+    times = [(T0 + pd.Timedelta(hours=h)).isoformat() for h in range(n)]
+    eur = [1] * (n - 6) + [6] * 6            # a storm in the last six hours
+    def g(path, params):
+        if path == "/api/history":
+            new = eur if params["instrument"] == "EUR" else [1] * n
+            return {"times": times, "mood": [0.0] * n, "new_stories": new}
+        return {"findings": [], "events": [], "weeks": [], "changes": [], "risk": [], "times": []}
+    nc = NewsClient(getter=g)
+    v = nc.pair_volume("EURUSD")
+    assert abs(v.iloc[-1] - (6 * 6 + 6) / 12) < 1e-6 and abs(v.iloc[-7] - 1.0) < 1e-6
+    assert str(Condition.parse("NewsVolume below 2").mirrored()) == "NewsVolume() below 2"

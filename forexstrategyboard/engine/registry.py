@@ -155,6 +155,10 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "e.g. USDCAD's is minus oil's move. 'Commodity.change above 1' buys when the base currency's "
               "commodities are rising. Ignored for pairs without a link",
               centre=0),
+    Indicator("NewsVolume", ind.news_volume, ("news_volume",), {}, ("ratio",), "neutral",
+              "News flow about the pair (Market Mood Board): stories in the last 6 hours over the usual 6-hour count "
+              "(1 = normal). A spike warns of volatility whichever way the news points: 'NewsVolume below 2' stays "
+              "out of news storms, 'NewsVolume above 2' looks for them. Same for buys and sells. Ignored without news"),
     Indicator("RiskMood", ind.risk_mood, ("news_risk",), {}, ("value",), "oscillator",
               "Risk on / risk off (Market Mood Board): the mood of the risk currencies (AUD, NZD) and US indices "
               "minus the safe havens (JPY, CHF), about -2..+2, above 0 = risk on. The same for every pair; it "
