@@ -601,3 +601,40 @@ in MMB. News windows (scheduled releases) as a second chaos window for the stop 
 differentials, commodity prices. **Batch 3 (add-on):** alpha / annualised Sharpe, portfolio weights across
 strategies. ARIMA and forecasting go to the planned ML board. Not possible as hoped: Twitter (paid API), eToro
 (no public positions API); Reddit needs a registered app.
+
+## Ideas batch 2: outside data as filters (built 2026-11-24)
+
+Each comes in as a column on the candles, is ignored (with a note on the signal) when unknown, and mirrors for sells.
+- **COT** (`news_cot`, from Market Mood Board): base currency's 3-year CFTC COT index minus the quote's (-100..+100),
+  counted from the Friday 15:30 New York release. First study (1 year of 15m data, 28 pairs): fading extremes
+  (|COT| > 50) gave no reliable edge at 1, 2 or 4 weeks (t < 1). A context tool, not a signal.
+- **Retail** (`books.py`, `book_retail` / `book_orders`): OANDA's order and position books, % of OANDA's retail
+  traders long and % of pending orders that are buys (each minus 50). Read-only, same token; history goes back
+  years (one request per snapshot). `books backfill [--days 365 --every 4h]`; the live refresh tops up hourly.
+  Each snapshot counts 20 minutes after its time. Usually read contrarian.
+- **RateDiff** (`news_rate_diff`, from Market Mood Board's BIS policy rates): base rate minus quote rate,
+  % a year (the carry). Each change counts from the end of the day it took effect.
+
+## Still to do (updated 2026-11-24)
+
+### Done
+- ✓ v0.1-v0.3: strength heatmap, signals, charts, track records, chart patterns with quality metrics
+- ✓ v0.4 news: Market Mood Board news, economic calendar, NewsMood / Event filters, news lines on charts
+- ✓ v0.5 strategy builder; v0.6 backtests, finder and stop modes (paid add-on)
+- ✓ Real bid/ask candles, spread profile, SpreadATR filter
+- ✓ Exit signals, pivots, ICT concepts (FVG, sweeps, BOS, order blocks), Fourier cycle (Kept #8, #15)
+- ✓ Correlations and lead-lag up to 10 lags (Kept #8)
+- ✓ COT, Retail (order/position books, Kept #30) and RateDiff filters
+
+### Not done yet
+- **Batch 2 (finishing):** commodity prices (oil for CAD, metals for AUD, dairy for NZD) as filters
+- **Batch 3 (add-on):** alpha and annualised Sharpe; portfolio weights across strategies; group correlated
+  pairs and trade only one per group (Kept #19)
+- Fourier denoise indicator: low-pass the price on a trailing window, then read slope and steepness (Kept #27)
+- Match AIR's chart patterns, checked for causality (Kept #22)
+- Finder: search news, Event, COT/Retail/RateDiff and exit-signal filters; track record split by news
+- Retail and COT studies on longer history (daily candles back to 2021)
+- Rename to MarketStrategyBoard? Decide once, before selling (Kept #23, low priority)
+- Housekeeping: remove `build/lib` and anything still named fxboard (Kept #28; list first)
+- Open questions above: FCA position, OANDA terms, partial-candle exits, desktop packaging
+- v1.0: packaging for Gumroad (installer; Kept #21 on C++ vs packaging)
