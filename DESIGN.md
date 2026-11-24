@@ -659,6 +659,8 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
   before a close 0.5 ATR through) 46.3% (1h) / 46.9% (4h) vs 45.5% / 46.5% for made-up levels at the same
   distances: no better than random (z 1.2 / 0.3); 3+ swing zones no better either. A first, unfair baseline
   (made-up levels under the candle's low) had zones looking WORSE than random (z -5.2)
+- ✓ Charts and signals open in 2-3.5 s again (were 17-20 s): the wait was Market Mood Board's sentiment call, now
+  windowed; the chart itself takes 0.5 s and news is kept 10 minutes per pair
 - ✓ Data feeds card (`/api/feeds`, `feeds.py`): for every outside-data filter, how much of the week is filled
   in, how many pairs have a value now, latest values per pair; partial fields (books, commodity links) only
   flag pairs that lost data. Found on day one: Market Mood Board timeouts after the backfill, and failed
