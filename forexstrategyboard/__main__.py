@@ -261,6 +261,21 @@ def cmd_commodities(args, settings) -> int:
     return 0
 
 
+def cmd_news_reaction(args, settings) -> int:
+    from forexstrategyboard.board import load_all
+    from forexstrategyboard.news import NewsClient
+    from forexstrategyboard.reactions import currency_indices, stories, study
+    nc = NewsClient(settings.news_url, settings.news_lag_minutes)
+    st = stories(nc._get, args.min_score)
+    res = study(currency_indices(load_all(make_cache(settings))), st, args.lag)
+    print(f"{res['stories']} strong stories (|score| >= {args.min_score}, live, once per story), {res['from']} to {res['to']}")
+    print("Signed move of the currency's index after the story (+ = the way the news pointed), basis points:")
+    for h, r in res["horizons"].items():
+        print(f"  {h:>3}: {r['independent']:4d} independent ({r['stories']} stories)  mean {r['mean_bp']:+6.2f} bp  "
+              f"hit {100 * r['hit_rate']:4.1f}%  t = {r['t']}  (typical move {r['typical_move_bp']} bp)")
+    return 0
+
+
 def cmd_service(args, settings) -> int:
     from forexstrategyboard import service
     actions = {"install": lambda: service.install(args.port, args.dev_key), "remove": service.remove,
@@ -315,6 +330,9 @@ def main(argv=None) -> int:
     p = sub.add_parser("commodities", help="commodity prices for CAD/AUD (OANDA): show, or --update")
     p.add_argument("--update", action="store_true")
     p.add_argument("--days", type=int, default=0, help="history to download the first time (default: history_days)")
+    p = sub.add_parser("news-reaction", help="study: how currencies moved after strongly good or bad news")
+    p.add_argument("--min-score", type=float, default=0.5)
+    p.add_argument("--lag", type=float, default=15, help="minutes after the story before the clock starts")
     p = sub.add_parser("service", help="start the board at logon in the background (Windows): install, status, start, stop, remove")
     p.add_argument("action", nargs="?", default="status", choices=["install", "status", "start", "stop", "remove"])
     p.add_argument("--port", type=int, default=8765)
@@ -328,7 +346,7 @@ def main(argv=None) -> int:
         print(f"Settings problem: {e}", file=sys.stderr)
         return 2
     commands = {"update": cmd_update, "show": cmd_show, "strength": cmd_strength, "signals": cmd_signals,
-                "serve": cmd_serve, "log": cmd_log, "spreads": cmd_spreads, "correlations": cmd_correlations, "books": cmd_books, "commodities": cmd_commodities, "service": cmd_service, "info": cmd_info}
+                "serve": cmd_serve, "log": cmd_log, "spreads": cmd_spreads, "correlations": cmd_correlations, "books": cmd_books, "commodities": cmd_commodities, "service": cmd_service, "news-reaction": cmd_news_reaction, "info": cmd_info}
     return commands[args.command](args, settings)
 
 

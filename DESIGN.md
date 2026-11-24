@@ -644,6 +644,11 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
 - ✓ NewsClusters filter (Market Mood Board v0.5): consensus (how one-sided the last few hours of news are, 0..1,
   same for buys and sells) and stories (distinct, last 24 h). NewsMood stays. Charts show one marker per story
   (copies across sources folded in, "N sources" in the hover). Not testable yet: news is dense only from Nov 2026
+- ✓ `news-reaction` study (`reactions.py`, Kept #38): how each currency's index moved after strong stories.
+  First run (2026-11-24, 1,192 strong live stories over a month, each currency's index vs the other seven,
+  clock from 15 min after the story): 1 h -0.02 bp (t -0.09), 4 h +0.26 bp (t 0.53), 1 day +2.0 bp (t 1.74)
+  against typical moves of 2.8 / 5.7 / 15.9 bp. No reaction within hours; a weak, not significant hint at a
+  day. |score| >= 0.8 is no better. Re-run as the news history grows
 - ✓ NewsVolume filter: news flow vs usual (Kept #37). Also fixed: USD news timed out (history took 5.8 s against a
   5 s timeout), so NewsMood and NewsClusters were silently missing on every USD pair; timeout now 30 s
 - ✓ RiskMood filter: Market Mood Board's risk on / risk off gauge, the same for every pair (Kept #20)
