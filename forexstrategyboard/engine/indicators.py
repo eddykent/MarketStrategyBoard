@@ -271,3 +271,8 @@ def rollover(close: Prices) -> tuple[Prices, Prices]:
 def news_mood(news: Prices) -> Prices:
     """The pair's news mood as attached to the candles (see forexstrategyboard/news.py): passed through."""
     return news.astype(float)
+
+
+def event_minutes(to: Prices, since: Prices) -> tuple[Prices, Prices]:
+    """Minutes to / since the nearest scheduled release, as attached to the candles: passed through."""
+    return to.astype(float), since.astype(float)

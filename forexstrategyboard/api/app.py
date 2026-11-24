@@ -194,13 +194,16 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
                              refs=refs, zones=zones, focus=utc(focus) if focus else None)
         except ValueError as e:
             raise HTTPException(422, str(e))
-        out["news"] = []
+        out["news"], out["events"] = [], []
         times = out.get("candles", {}).get("time") or []
         if state.news is not None and times:
             from forexstrategyboard.news import stories_between
             step = pd.Timedelta(minutes=TIMEFRAMES[tf])
             out["news"] = [n for n in stories_between(state.news.stories(pair), utc(times[0]), utc(times[-1]) + step)
                            if n["neutral"] is None or n["neutral"] <= news_neutral_max]   # clear-cut stories only
+            lo, hi = utc(times[0]).isoformat(), (utc(times[-1]) + step).isoformat()
+            out["events"] = [e for e in state.news.events(pair, impact=None)
+                             if lo <= pd.Timestamp(e["time"]).isoformat() <= hi]
         return out
 
     @app.get("/api/candles/{pair}")

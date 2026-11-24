@@ -130,6 +130,10 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "candle's close (15 minute lag). With the news: 'NewsMood above 0.1' (buy on good news, sell on bad). "
               "Contrarian: 'NewsMood below -0.1' (buy on bad news, sell on good). Ignored when there's no news",
               centre=0, bounds=(-2, 2)),
+    Indicator("Event", ind.event_minutes, ("news_event_to", "news_event_since"), {}, ("to", "since"), "neutral",
+              "Minutes until (to) and since (since) the nearest high-impact scheduled release for either currency "
+              "(central bank decisions, US CPI/payrolls/GDP/PCE), from Market Mood Board's official calendar. "
+              "e.g. 'Event.to above 60' stays out in the hour before a release. Ignored when there's no calendar"),
     Indicator("Rollover", ind.rollover, ("close",), {}, ("to", "since"), "neutral",
               "Minutes until (to) and since (since) the 17:00 New York rollover, when spreads blow out. "
               "e.g. 'Rollover.to above 60'"),

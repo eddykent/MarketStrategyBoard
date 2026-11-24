@@ -181,6 +181,7 @@ export interface Chart {
   patterns: ChartPattern[];
   zones?: ChartFilter[];                // filter regions asked for with `zones`
   news?: NewsStory[];                   // from Market Mood Board, when it's running
+  events?: CalendarEvent[];             // scheduled releases (Market Mood Board's official calendar)
 }
 
 /** A headline about either currency of the pair, placed at when Market Mood Board first had it. */
@@ -273,3 +274,9 @@ export const api = {
     request<TrackRecordResult>(`/api/plugins/backtest/track-record?${new URLSearchParams(q)}`),
   refresh: () => request<{ refreshing: boolean }>("/api/refresh", { method: "POST" }),
 };
+
+/** A scheduled release from Market Mood Board's official calendar. */
+export interface CalendarEvent {
+  key: string; source: string; currency: string; kind: string; title: string;
+  time: string; impact: "high" | "medium"; time_known: boolean; url: string;
+}

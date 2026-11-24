@@ -32,7 +32,7 @@ log = logging.getLogger(__name__)
 
 DEFAULT_URL = "http://127.0.0.1:8766"
 CACHE_SECONDS = 600
-NEWS_COLUMNS = ["news_mood"]
+NEWS_COLUMNS = ["news_mood", "news_event_to", "news_event_since"]
 
 
 class NewsClient:
@@ -92,6 +92,21 @@ class NewsClient:
             return out
         return self._cached(f"stories:{pair}", fetch) or []
 
+    def events(self, pair: str, impact: str | None = "high") -> list[dict]:
+        """Scheduled releases for either currency of the pair (Market Mood Board's official calendar), sorted by
+        time: [{time, currency, title, impact, time_known, source, url}]. Empty when unreachable."""
+        def fetch():
+            d = self._get("/api/calendar", {"pair": pair, "impact": impact})
+            return sorted(d.get("events", []), key=lambda e: e["time"])
+        return self._cached(f"events:{pair}:{impact}", fetch) or []
+
+    def event_times(self, pair: str) -> pd.DatetimeIndex | None:
+        """High-impact release times for the pair, or None when Market Mood Board can't be reached."""
+        ev = self.events(pair)
+        if not ev and self.last_error:
+            return None
+        return pd.DatetimeIndex(pd.to_datetime([e["time"] for e in ev], utc=True)).sort_values()
+
     # --- on the candles ---------------------------------------------------------------------
 
     def pair_mood(self, pair: str) -> pd.Series | None:
@@ -116,8 +131,27 @@ class NewsClient:
                 # beyond Market Mood Board's window there is no mood: keep NaN rather than a stale value
                 vals[known_at < m.index[0]] = float("nan")
                 col = pd.Series(vals, index=df.index)
-            out[pair] = df.assign(news_mood=col)
+            out[pair] = df.assign(news_mood=col, **event_minutes(df.index, self.event_times(pair)))
         return out
+
+
+def event_minutes(index: pd.DatetimeIndex, events: pd.DatetimeIndex | None) -> dict[str, pd.Series]:
+    """Minutes from each candle's OPEN until the next scheduled release (`news_event_to`) and since the last one
+    (`news_event_since`). Scheduled times are known in advance, so no lag. NaN when unknown (no calendar)."""
+    nan = pd.Series(float("nan"), index=index)
+    if events is None or len(index) == 0:
+        return {"news_event_to": nan, "news_event_since": nan.copy()}
+    ev = pd.DatetimeIndex(events).as_unit("ns").asi8     # both in ns: pandas may store seconds or microseconds
+    t = pd.DatetimeIndex(index).as_unit("ns").asi8
+    nxt = ev.searchsorted(t, side="left")
+    prv = ev.searchsorted(t, side="right") - 1
+    to = pd.Series(float("nan"), index=index)
+    since = to.copy()
+    ok = nxt < len(ev)
+    to[ok] = (ev[nxt[ok]] - t[ok]) / 6e10
+    ok = prv >= 0
+    since[ok] = (t[ok] - ev[prv[ok]]) / 6e10
+    return {"news_event_to": to, "news_event_since": since}
 
 
 def stories_between(stories: list[dict], start: pd.Timestamp, end: pd.Timestamp) -> list[dict]:

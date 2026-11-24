@@ -53,7 +53,8 @@ def test_mood_is_fetched_once_per_currency_and_cached():
     getter, calls = fake({"EUR": [0.1], "USD": [0.0], "JPY": [0.2]})
     nc = NewsClient(getter=getter)
     nc.attach({"EURUSD": candles(), "USDJPY": candles(), "EURJPY": candles()}, STEP)
-    assert sorted(p["instrument"] for _, p in calls) == ["EUR", "JPY", "USD"]
+    assert sorted(p["instrument"] for path, p in calls if path == "/api/history") == ["EUR", "JPY", "USD"]
+    assert sorted(p["pair"] for path, p in calls if path == "/api/calendar") == ["EURJPY", "EURUSD", "USDJPY"]
 
 
 def test_news_mood_filter_mirrors_for_sells_and_resamples():
@@ -101,3 +102,20 @@ def test_news_filters_are_ignored_without_news_and_say_so():
     assert f["passed"] and f["ignored"] == "no news"
     blocked = st.run({"15m": df.assign(news_mood=-0.5)}, "15m", ["15m"])   # news known and bad: blocks buys
     assert (blocked["direction"] < 0).all()
+
+
+def test_minutes_to_and_since_releases_whatever_the_time_units():
+    from forexstrategyboard.news import event_minutes
+    idx = pd.date_range("2026-03-03 13:00", periods=4, freq="15min", tz="UTC")
+    ev = pd.DatetimeIndex([pd.Timestamp("2026-03-03 13:30", tz="UTC")]).as_unit("s")   # seconds, not ns
+    m = event_minutes(idx, ev)
+    assert list(m["news_event_to"]) == [30, 15, 0, float("nan")] or (
+        list(m["news_event_to"][:3]) == [30, 15, 0] and np.isnan(m["news_event_to"].iloc[3]))
+    assert np.isnan(m["news_event_since"].iloc[0]) and list(m["news_event_since"][2:]) == [0, 15]
+    assert event_minutes(idx, None)["news_event_to"].isna().all()       # no calendar: unknown
+
+
+def test_event_filter_is_ignored_without_a_calendar():
+    from forexstrategyboard.engine.strategy import uses_news
+    assert uses_news(Condition.parse("Event.to above 60"))
+    assert not Condition.parse("Event.to above 60").evaluate(Evaluator(candles())).any()   # NaN: the strategy ignores it

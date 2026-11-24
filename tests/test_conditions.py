@@ -34,6 +34,8 @@ def test_every_indicator_computes_its_named_outputs(name):
                         for p in ("open", "high", "low", "close")})
     if "news_mood" in spec.inputs:                                   # news comes from Market Mood Board
         c = c.assign(news_mood=0.1)
+    if "news_event_to" in spec.inputs:                               # ...and so does the calendar
+        c = c.assign(news_event_to=90.0, news_event_since=300.0)
     out = spec.compute(c, tuple(spec.params.values()))
     assert list(out) == list(spec.outputs)
     for s in out.values():

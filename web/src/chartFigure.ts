@@ -205,6 +205,19 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
                 marker: { symbol: "triangle-down", size: 8, color: hc }, text: ht,
                 hovertemplate: "%{text}<extra></extra>", showlegend: true });
   }
+  // Scheduled releases (official calendar): a solid amber line at the release time, labelled at the top.
+  // Medium-impact ones are thinner and dashed. Hover the label for the full title.
+  for (const e of chart.events ?? []) {
+    const high = e.impact === "high";
+    shapes.push({ type: "line", xref: "x", yref: "y domain", x0: e.time, x1: e.time, y0: 0, y1: 1, layer: "below",
+                  line: { color: alpha(css("--warn-fg") || "#c98a00", high ? 0.7 : 0.4), width: high ? 1.5 : 1,
+                          dash: high ? "solid" : "dash" } });
+    if (high) {
+      annotations.push({ x: e.time, y: 1, xref: "x", yref: "y domain", yanchor: "bottom", showarrow: false,
+                         text: e.currency, font: { size: 9, color: css("--warn-fg") || "#c98a00" },
+                         hovertext: `${e.title}${e.time_known ? "" : " (time not fixed)"}`, captureevents: true });
+    }
+  }
   panels.forEach((p, i) => {
     for (const level of p.levels) {
       shapes.push({ type: "line", xref: "paper", x0: 0, x1: 1, yref: axis(i), y0: level, y1: level,

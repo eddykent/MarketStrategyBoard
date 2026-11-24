@@ -569,3 +569,11 @@ in MMB. News windows (scheduled releases) as a second chaos window for the stop 
   bad news and sells on good news; `NewsMood above 0.1` follows the news.
 - **Economic calendar (decided 2026-11-24):** official calendars, collected by Market Mood Board (fundamentals),
   read by ForexStrategyBoard (technicals) over its API, like news.
+- **Economic calendar in ForexStrategyBoard (2026-11-24):** `news.py` reads Market Mood Board's `/api/calendar`
+  (high-impact releases for either currency). Candles get `news_event_to` / `news_event_since` (minutes from the
+  candle's open to the next / since the last release; scheduled, so no lag). Filter indicator `Event` (`Event.to`,
+  `Event.since`), e.g. `Event.to above 60`; ignored like news when there's no calendar. Charts: an amber line at
+  each release (labelled with the currency, hover for the title; medium impact dashed).
+- **Stop modes + releases:** the chaos window also covers 30 minutes either side of high-impact releases. Core,
+  15m + 1h, a year: "no stop in the window" now has a worst trade of -14.75R (a release ran through it); "out
+  before the window" stays best (avg -0.331R, worst -2.44R, 9,220 trades skipped).
