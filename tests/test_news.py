@@ -170,3 +170,26 @@ def test_rate_diff_is_base_minus_quote_from_the_day_after():
     cond = Condition.parse("RateDiff above 1")
     assert str(cond.mirrored()) == "RateDiff() below -1"
     assert cond.evaluate(Evaluator(df.assign(news_rate_diff=out))).all()
+
+
+def test_news_clusters_consensus_for_a_pair_and_one_marker_per_story():
+    from forexstrategyboard.news import one_per_story
+    def g(path, params):
+        if path == "/api/history":
+            # EUR: good news (up 2, down 0); USD: bad news (up 0, down 1) -> EURUSD all one way
+            h = {"EUR": ([0.5, 0.5], [2.0, 2.0], [0.0, 0.0], [3, 3]),
+                 "USD": ([-0.2, 0.3], [0.0, 1.0], [1.0, 0.0], [2, 2])}[params["instrument"]]
+            return {"times": [T0.isoformat(), (T0 + pd.Timedelta(hours=1)).isoformat()],
+                    "mood": h[0], "up": h[1], "down": h[2], "active_stories": h[3]}
+        return {"findings": [], "events": [], "weeks": [], "changes": []}
+    df = NewsClient(getter=g, lag_minutes=0).attach({"EURUSD": candles()}, STEP)["EURUSD"]
+    assert df["news_consensus"].iloc[0] == 1.0 and df["news_stories"].iloc[0] == 5
+    later = df["news_consensus"][pd.Timestamp("2026-03-02 01:00", tz="UTC")]
+    assert later == round(abs((2 + 0) - (0 + 1)) / 3, 3)                   # 2 up vs 1 down: 0.333
+    cond = Condition.parse("NewsClusters.consensus above 0.6")
+    assert str(cond.mirrored()) == str(cond)                                 # same for buys and sells
+    assert cond.evaluate(Evaluator(df)).sum() == 3                           # candles closing by 00:45
+    copies = [{"time": "2026-03-02T01:05:00+00:00", "title": "ECB holds - Reuters", "cluster": 7},
+              {"time": "2026-03-02T01:00:00+00:00", "title": "ECB holds", "cluster": 7},
+              {"time": "2026-03-02T02:00:00+00:00", "title": "Fed speaks", "cluster": 9}]
+    assert [s["title"] for s in one_per_story(copies)] == ["Fed speaks", "ECB holds"]

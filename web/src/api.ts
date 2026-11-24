@@ -195,6 +195,9 @@ export interface NewsStory {
   effect: number | null;                // + good for the pair (for buying it), - bad
   neutral: number | null;
   backlog: boolean;                     // already in the feed when first read: its time isn't live
+  cluster?: number | null;              // Market Mood Board v0.5: the story; copies are folded into one
+  articles?: number;                    // copies of this story
+  sources?: number;                     // how many sources carried it
 }
 
 /** One entry of the engine's indicator registry (GET /api/indicators). */

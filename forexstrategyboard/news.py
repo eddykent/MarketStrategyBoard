@@ -14,6 +14,9 @@ Two things come in:
   * `news_cot` on the candles: CFTC positioning of large speculators ("whales"), base currency's 3-year COT
     index minus the quote's (-100..+100; +100 = speculators as long the base / short the quote as they have been
     in 3 years). Weekly: each report counts only from its RELEASE (Friday 15:30 New York), not its Tuesday date.
+  * `news_consensus` / `news_stories` on the candles (Market Mood Board v0.5): how one-sided the pair's news is
+    (0 = evenly split, 1 = every story points the same way; good base news and bad quote news both count as
+    "up") and how many distinct stories (clusters) are behind the mood. Same lag rule as the mood.
   * `news_rate_diff` on the candles: the base currency's central bank policy rate minus the quote's (% a year,
     from the BIS via Market Mood Board): the carry. Each change counts from the end of the day it took effect.
 
@@ -39,7 +42,7 @@ log = logging.getLogger(__name__)
 
 DEFAULT_URL = "http://127.0.0.1:8766"
 CACHE_SECONDS = 600
-NEWS_COLUMNS = ["news_mood", "news_event_to", "news_event_since", "news_cot", "news_rate_diff"]
+NEWS_COLUMNS = ["news_mood", "news_consensus", "news_stories", "news_event_to", "news_event_since", "news_cot", "news_rate_diff"]
 
 
 class NewsClient:
@@ -75,13 +78,21 @@ class NewsClient:
 
     # --- what Market Mood Board knows -----------------------------------------------------
 
-    def mood(self, currency: str) -> pd.Series | None:
-        """Mood of one currency over the last `days`, one value per `step_hours` (None if unreachable)."""
+    def history(self, currency: str) -> pd.DataFrame | None:
+        """One currency's mood, up/down evidence and active stories over the last `days` (None if unreachable)."""
         def fetch():
             d = self._get("/api/history", {"instrument": currency, "days": self.days, "step_hours": self.step_hours})
-            s = pd.Series(d["mood"], index=pd.to_datetime(d["times"], utc=True), dtype="float64")
-            return s.sort_index()
-        return self._cached(f"mood:{currency}", fetch)
+            idx = pd.to_datetime(d["times"], utc=True)
+            n = len(idx)
+            cols = {"mood": d["mood"], "up": d.get("up") or [None] * n, "down": d.get("down") or [None] * n,
+                    "stories": d.get("stories_24h") or d.get("active_stories") or [None] * n}
+            return pd.DataFrame(cols, index=idx, dtype="float64").sort_index()
+        return self._cached(f"hist:{currency}", fetch)
+
+    def mood(self, currency: str) -> pd.Series | None:
+        """Mood of one currency over the last `days`, one value per `step_hours` (None if unreachable)."""
+        h = self.history(currency)
+        return None if h is None else h["mood"]
 
     def stories(self, pair: str, limit: int = 200) -> list[dict]:
         """Headlines about either side of the pair, newest first, with their effect on the pair."""
@@ -95,7 +106,10 @@ class NewsClient:
                 out.append({"time": pd.Timestamp(when).tz_convert("UTC").isoformat(), "title": f.get("title", ""),
                             "url": f.get("url"), "source": f.get("source"), "side": f.get("side"),
                             "currency": f.get("instrument"), "effect": f.get("effect"),
-                            "neutral": f.get("neutral"), "backlog": f.get("origin") == "backlog"})
+                            "neutral": f.get("neutral"), "backlog": f.get("origin") == "backlog",
+                            "cluster": (f.get("cluster") or {}).get("id"),
+                            "articles": (f.get("cluster") or {}).get("articles", f.get("copies", 1)),
+                            "sources": (f.get("cluster") or {}).get("sources", 1)})
             return out
         return self._cached(f"stories:{pair}", fetch) or []
 
@@ -158,21 +172,39 @@ class NewsClient:
             return None
         return (mb - mq.reindex(mb.index)).dropna()
 
+    def pair_clusters(self, pair: str) -> pd.DataFrame | None:
+        """The pair's news consensus (0..1) and number of distinct stories, at each history step."""
+        base, quote = split_pair(pair)
+        hb, hq = self.history(base), self.history(quote)
+        if hb is None or hq is None:
+            return None
+        hq = hq.reindex(hb.index)
+        up, down = hb["up"] + hq["down"], hb["down"] + hq["up"]
+        total = up + down
+        cons = ((up - down).abs() / total).where(total > 0)
+        return pd.DataFrame({"consensus": cons.round(3), "stories": hb["stories"] + hq["stories"]}).dropna(how="all")
+
+    def _known(self, s: pd.Series | None, index: pd.DatetimeIndex, step: pd.Timedelta) -> pd.Series:
+        """The value known at each candle's close minus the lag; NaN before Market Mood Board's window."""
+        col = pd.Series(float("nan"), index=index)
+        if s is None or not len(s) or not len(index):
+            return col
+        known_at = index + step - self.lag
+        pos = s.index.searchsorted(known_at, side="right") - 1
+        ok = pos >= 0
+        vals = col.to_numpy().copy()
+        vals[ok] = s.to_numpy()[pos[ok]]
+        vals[known_at < s.index[0]] = float("nan")           # no stale values from before the window
+        return pd.Series(vals, index=index)
+
     def attach(self, candles: dict[str, pd.DataFrame], step: pd.Timedelta) -> dict[str, pd.DataFrame]:
-        """Add `news_mood` to each pair's base candles (NaN where unknown). Returns new frames."""
+        """Add the news columns to each pair's base candles (NaN where unknown). Returns new frames."""
         out = {}
         for pair, df in candles.items():
-            m = self.pair_mood(pair)
-            col = pd.Series(float("nan"), index=df.index)
-            if m is not None and len(m) and len(df):
-                known_at = df.index + step - self.lag          # the candle's close, minus the lag
-                pos = m.index.searchsorted(known_at, side="right") - 1
-                ok = pos >= 0
-                vals = col.to_numpy().copy()
-                vals[ok] = m.to_numpy()[pos[ok]]
-                # beyond Market Mood Board's window there is no mood: keep NaN rather than a stale value
-                vals[known_at < m.index[0]] = float("nan")
-                col = pd.Series(vals, index=df.index)
+            col = self._known(self.pair_mood(pair), df.index, step)
+            cl = self.pair_clusters(pair)
+            df = df.assign(news_consensus=self._known(None if cl is None else cl["consensus"], df.index, step),
+                           news_stories=self._known(None if cl is None else cl["stories"], df.index, step))
             out[pair] = df.assign(news_mood=col, news_cot=asof_values(df.index + step, self.pair_cot(pair)),
                                   news_rate_diff=asof_values(df.index + step, self.pair_rate_diff(pair)),
                                   **event_minutes(df.index, self.event_times(pair)))
@@ -207,6 +239,16 @@ def event_minutes(index: pd.DatetimeIndex, events: pd.DatetimeIndex | None) -> d
     ok = prv >= 0
     since[ok] = (t[ok] - ev[prv[ok]]) / 6e10
     return {"news_event_to": to, "news_event_since": since}
+
+
+def one_per_story(stories: list[dict]) -> list[dict]:
+    """Copies of one story (a Market Mood Board cluster) shown once: the first copy we had, with the count."""
+    seen: dict = {}
+    for s in sorted(stories, key=lambda s: s["time"]):
+        key = s.get("cluster") or s["title"]
+        if key not in seen:
+            seen[key] = s
+    return sorted(seen.values(), key=lambda s: s["time"], reverse=True)
 
 
 def stories_between(stories: list[dict], start: pd.Timestamp, end: pd.Timestamp) -> list[dict]:

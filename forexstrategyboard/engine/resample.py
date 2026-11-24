@@ -28,6 +28,8 @@ SESSION_SHIFT = pd.Timedelta(hours=7)
 AGG = {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
 AGG["news_mood"] = "last"                       # known at the bar's close
 AGG["news_cot"] = "last"
+AGG["news_consensus"] = "last"
+AGG["news_stories"] = "last"
 AGG["news_rate_diff"] = "last"
 AGG["book_retail"] = "last"
 AGG["ext_commodity"] = "last"

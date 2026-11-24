@@ -155,6 +155,13 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "e.g. USDCAD's is minus oil's move. 'Commodity.change above 1' buys when the base currency's "
               "commodities are rising. Ignored for pairs without a link",
               centre=0),
+    Indicator("NewsClusters", ind.news_clusters, ("news_consensus", "news_stories"), {}, ("consensus", "stories"),
+              "neutral",
+              "How one-sided the pair's recent news is (Market Mood Board v0.5: same story across sources counted once, last few hours weigh most): "
+              "consensus 0 = evenly split, 1 = every story points the same way (good base and bad quote news both "
+              "count as up); stories = distinct stories in the last 24 hours. Pair it with NewsMood: 'NewsClusters."
+              "consensus above 0.6' stands aside when the news conflicts, 'NewsClusters.stories above 2' needs more "
+              "than one story. Same for buys and sells. Ignored when there's no news"),
     Indicator("Event", ind.event_minutes, ("news_event_to", "news_event_since"), {}, ("to", "since"), "neutral",
               "Minutes until (to) and since (since) the nearest high-impact scheduled release for either currency "
               "(central bank decisions, US CPI/payrolls/GDP/PCE), from Market Mood Board's official calendar. "

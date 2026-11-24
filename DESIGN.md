@@ -641,6 +641,9 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
 - ✓ Correlations and lead-lag up to 10 lags (Kept #8)
 - ✓ Backtest metrics (~35: CAGR, Sharpe, Sortino, Calmar, SQN, Kelly, t-test, alpha/beta vs buy and hold...)
   and winning/losing over time (equity + drawdown, R per month, rolling win rate and R per trade)
+- ✓ NewsClusters filter (Market Mood Board v0.5): consensus (how one-sided the last few hours of news are, 0..1,
+  same for buys and sells) and stories (distinct, last 24 h). NewsMood stays. Charts show one marker per story
+  (copies across sources folded in, "N sources" in the hover). Not testable yet: news is dense only from Nov 2026
 - ✓ Batch 2: COT, Retail (order/position books, Kept #30), RateDiff and Commodity filters
 
 ### Not done yet

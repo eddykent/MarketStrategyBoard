@@ -173,7 +173,8 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
                   x0: new Date(t - step * 0.6).toISOString(), x1: new Date(t + step * 0.6).toISOString(),
                   fillcolor: css("--keyinfo") });
   }
-  // News: a marker where Market Mood Board first had each story (stories on the same candle share one),
+  // News: a marker where Market Mood Board first had each story (copies across sources are one story, and
+  // stories on the same candle share one marker),
   // plus a faint vertical line when that candle's news is strong (net effect >= 0.6 either way).
   // Blue = good for the pair, red = bad, grey = neutral; hover lists the headlines.
   const news = chart.news ?? [];
@@ -197,9 +198,9 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
       hx.push(at); hy.push(top); hc.push(colour);
       const lines = group.slice(0, 6).map((s) =>
         `${s.effect === null ? "  ·" : (s.effect > 0 ? "+" : "") + s.effect.toFixed(2)} ${s.currency ?? ""}: ${s.title.slice(0, 90)}` +
-        (s.backlog ? " (backlog)" : ""));
+        ((s.sources ?? 1) > 1 ? ` (${s.sources} sources)` : "") + (s.backlog ? " (backlog)" : ""));
       if (group.length > 6) lines.push(`…and ${group.length - 6} more`);
-      ht.push(`News (${group.length}):<br>${lines.join("<br>")}`);
+      ht.push(`News (${group.length} ${group.length === 1 ? "story" : "stories"}):<br>${lines.join("<br>")}`);
     }
     data.push({ type: "scatter", mode: "markers", name: "News", x: hx, y: hy, xaxis: "x", yaxis: "y",
                 marker: { symbol: "triangle-down", size: 8, color: hc }, text: ht,
