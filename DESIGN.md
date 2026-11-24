@@ -639,10 +639,11 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
 - ✓ Real bid/ask candles, spread profile, SpreadATR filter
 - ✓ Exit signals, pivots, ICT concepts (FVG, sweeps, BOS, order blocks), Fourier cycle (Kept #8, #15)
 - ✓ Correlations and lead-lag up to 10 lags (Kept #8)
+- ✓ Backtest metrics (~35: CAGR, Sharpe, Sortino, Calmar, SQN, Kelly, t-test, alpha/beta vs buy and hold...)
+  and winning/losing over time (equity + drawdown, R per month, rolling win rate and R per trade)
 - ✓ Batch 2: COT, Retail (order/position books, Kept #30), RateDiff and Commodity filters
 
 ### Not done yet
-- Alpha and annualised Sharpe in the add-on's backtest stats
 - PARKED (Edward, 2026-11-24): portfolio weights across strategies and one trade per group of correlated pairs
   (Kept #19). Probably a separate tool, most useful once stocks come into ForexStrategyBoard
 - Fourier denoise indicator: low-pass the price on a trailing window, then read slope and steepness (Kept #27)
