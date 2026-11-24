@@ -614,6 +614,11 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
   Each snapshot counts 20 minutes after its time. Usually read contrarian.
 - **RateDiff** (`news_rate_diff`, from Market Mood Board's BIS policy rates): base rate minus quote rate,
   % a year (the carry). Each change counts from the end of the day it took effect.
+- **Commodity** (`commodities.py`, `ext_commodity`): OANDA hourly candles for oil (CAD), copper and gold (AUD);
+  no NZD link (OANDA has no dairy price). The pair's basket is base minus quote in log price; `Commodity.change`
+  = % move over n candles. `commodities --update` also checks the link: daily return correlation with the basket
+  over a year is AUDUSD +0.63, AUDCAD +0.57, EURCAD +0.43, but USDCAD about 0: oil rose with the US dollar this
+  year (EURUSD vs oil -0.36), cancelling CAD's oil link. Use it on AUD pairs and CAD crosses.
 
 ## Still to do (updated 2026-11-24)
 
@@ -624,15 +629,16 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
 - ✓ Real bid/ask candles, spread profile, SpreadATR filter
 - ✓ Exit signals, pivots, ICT concepts (FVG, sweeps, BOS, order blocks), Fourier cycle (Kept #8, #15)
 - ✓ Correlations and lead-lag up to 10 lags (Kept #8)
-- ✓ COT, Retail (order/position books, Kept #30) and RateDiff filters
+- ✓ Batch 2: COT, Retail (order/position books, Kept #30), RateDiff and Commodity filters
 
 ### Not done yet
-- **Batch 2 (finishing):** commodity prices (oil for CAD, metals for AUD, dairy for NZD) as filters
 - **Batch 3 (add-on):** alpha and annualised Sharpe; portfolio weights across strategies; group correlated
   pairs and trade only one per group (Kept #19)
 - Fourier denoise indicator: low-pass the price on a trailing window, then read slope and steepness (Kept #27)
-- Match AIR's chart patterns, checked for causality (Kept #22)
-- Finder: search news, Event, COT/Retail/RateDiff and exit-signal filters; track record split by news
+- AIR's MatchPattern: nearest-neighbour "analog" forecast (last 10 moves, 20 closest past windows, what
+  happened next). Rolling windows only: a match's outcome must have finished before the candle, so a zero
+  distance can never happen; prove it with a look-ahead test (Kept #22)
+- Finder: search news, Event, COT/Retail/RateDiff/Commodity and exit-signal filters; track record split by news
 - Retail and COT studies on longer history (daily candles back to 2021)
 - Rename to MarketStrategyBoard? Decide once, before selling (Kept #23, low priority)
 - Housekeeping: remove `build/lib` and anything still named fxboard (Kept #28; list first)
