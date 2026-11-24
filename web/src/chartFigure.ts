@@ -174,7 +174,7 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
                   fillcolor: css("--keyinfo") });
   }
   // News: a marker where Market Mood Board first had each story (stories on the same candle share one),
-  // plus a vertical line when that candle's news is strong (net effect >= 0.3 either way).
+  // plus a faint vertical line when that candle's news is strong (net effect >= 0.6 either way).
   // Blue = good for the pair, red = bad, grey = neutral; hover lists the headlines.
   const news = chart.news ?? [];
   if (news.length && x.length) {
@@ -190,9 +190,9 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
       const net = group.reduce((a, s) => a + (s.effect ?? 0), 0) / group.length;
       const colour = net > 0.1 ? css("--buy") : net < -0.1 ? css("--sell") : muted;
       const at = new Date(k + step / 2).toISOString();
-      if (Math.abs(net) >= 0.3) {       // full-height lines for strong news only; the rest is a marker
+      if (Math.abs(net) >= 0.6) {       // full-height lines for strong news only; the rest is a marker
         shapes.push({ type: "line", xref: "x", yref: "y domain", x0: at, x1: at, y0: 0, y1: 1, layer: "below",
-                      line: { color: alpha(colour, 0.55), width: Math.min(1 + group.length * 0.5, 4), dash: "dot" } });
+                      line: { color: alpha(colour, 0.3), width: group.length > 2 ? 2 : 1, dash: "dot" } });
       }
       hx.push(at); hy.push(top); hc.push(colour);
       const lines = group.slice(0, 6).map((s) =>

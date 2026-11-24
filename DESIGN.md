@@ -554,7 +554,7 @@ Without MMB running, news is unknown: `news_mood` is NaN, a news filter blocks, 
 - **Charts:** `/api/chart/{pair}` returns `news` (stories about either currency in the chart's range, from
   `/api/sentiment?instrument=PAIR`, with `effect` on the pair). Default: clear-cut stories only
   (`news_neutral_max=0.7`). Drawn as a marker at the top of the price panel per candle (hover lists the
-  headlines), and a full-height dotted line where that candle's net effect is strong (|net| >= 0.3).
+  headlines), and a full-height dotted line where that candle's net effect is strong (|net| >= 0.6, faint).
   Blue = good for the pair, red = bad. Click "News" in the legend to hide the markers.
 - `/api/status` reports `news` (url, error, lag).
 
