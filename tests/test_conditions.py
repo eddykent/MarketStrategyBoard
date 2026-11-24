@@ -40,6 +40,8 @@ def test_every_indicator_computes_its_named_outputs(name):
         c = c.assign(news_cot=-40.0)
     if "news_rate_diff" in spec.inputs:                              # ...and policy rates
         c = c.assign(news_rate_diff=1.5)
+    if "news_risk" in spec.inputs:                                   # ...and the risk gauge
+        c = c.assign(news_risk=0.3)
     if "news_consensus" in spec.inputs:                              # ...and news clusters
         c = c.assign(news_consensus=0.7, news_stories=4.0)
     if "ext_commodity" in spec.inputs:                               # ...and commodity prices

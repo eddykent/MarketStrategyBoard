@@ -290,6 +290,11 @@ def commodity_change(basket: Prices, n: int) -> Prices:
     return 100 * (b - b.shift(n))
 
 
+def risk_mood(risk: Prices) -> Prices:
+    """Market Mood Board's risk on / risk off gauge as attached to the candles: passed through."""
+    return risk.astype(float)
+
+
 def news_clusters(consensus: Prices, stories: Prices) -> tuple[Prices, Prices]:
     """The pair's news consensus and story count as attached to the candles: passed through."""
     return consensus.astype(float), stories.astype(float)

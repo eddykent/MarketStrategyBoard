@@ -193,3 +193,17 @@ def test_news_clusters_consensus_for_a_pair_and_one_marker_per_story():
               {"time": "2026-03-02T01:00:00+00:00", "title": "ECB holds", "cluster": 7},
               {"time": "2026-03-02T02:00:00+00:00", "title": "Fed speaks", "cluster": 9}]
     assert [s["title"] for s in one_per_story(copies)] == ["Fed speaks", "ECB holds"]
+
+
+
+def test_risk_gauge_on_every_pair():
+    def g(path, params):
+        if path == "/api/risk":
+            return {"times": [T0.isoformat(), (T0 + pd.Timedelta(hours=1)).isoformat()], "risk": [0.4, -0.3]}
+        if path == "/api/history":
+            return {"times": [], "mood": []}
+        return {"findings": [], "events": [], "weeks": [], "changes": []}
+    out = NewsClient(getter=g, lag_minutes=0).attach({"AUDJPY": candles(), "EURUSD": candles()}, STEP)
+    assert out["AUDJPY"]["news_risk"].iloc[0] == 0.4 and out["EURUSD"]["news_risk"].iloc[-1] == -0.3
+    cond = Condition.parse("RiskMood above 0.1")
+    assert str(cond.mirrored()) == "RiskMood() below -0.1"

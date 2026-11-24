@@ -42,7 +42,7 @@ log = logging.getLogger(__name__)
 
 DEFAULT_URL = "http://127.0.0.1:8766"
 CACHE_SECONDS = 600
-NEWS_COLUMNS = ["news_mood", "news_consensus", "news_stories", "news_event_to", "news_event_since", "news_cot", "news_rate_diff"]
+NEWS_COLUMNS = ["news_mood", "news_risk", "news_consensus", "news_stories", "news_event_to", "news_event_since", "news_cot", "news_rate_diff"]
 
 
 class NewsClient:
@@ -172,6 +172,13 @@ class NewsClient:
             return None
         return (mb - mq.reindex(mb.index)).dropna()
 
+    def risk(self) -> pd.Series | None:
+        """Market Mood Board's risk on / risk off gauge (the same for every pair)."""
+        def fetch():
+            d = self._get("/api/risk", {"days": self.days, "step_hours": self.step_hours})
+            return pd.Series(d["risk"], index=pd.to_datetime(d["times"], utc=True), dtype="float64").sort_index().dropna()
+        return self._cached("risk", fetch)
+
     def pair_clusters(self, pair: str) -> pd.DataFrame | None:
         """The pair's news consensus (0..1) and number of distinct stories, at each history step."""
         base, quote = split_pair(pair)
@@ -203,7 +210,8 @@ class NewsClient:
         for pair, df in candles.items():
             col = self._known(self.pair_mood(pair), df.index, step)
             cl = self.pair_clusters(pair)
-            df = df.assign(news_consensus=self._known(None if cl is None else cl["consensus"], df.index, step),
+            df = df.assign(news_risk=self._known(self.risk(), df.index, step),
+                           news_consensus=self._known(None if cl is None else cl["consensus"], df.index, step),
                            news_stories=self._known(None if cl is None else cl["stories"], df.index, step))
             out[pair] = df.assign(news_mood=col, news_cot=asof_values(df.index + step, self.pair_cot(pair)),
                                   news_rate_diff=asof_values(df.index + step, self.pair_rate_diff(pair)),

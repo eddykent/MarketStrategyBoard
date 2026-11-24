@@ -29,6 +29,7 @@ AGG = {"open": "first", "high": "max", "low": "min", "close": "last", "volume": 
 AGG["news_mood"] = "last"                       # known at the bar's close
 AGG["news_cot"] = "last"
 AGG["news_consensus"] = "last"
+AGG["news_risk"] = "last"
 AGG["news_stories"] = "last"
 AGG["news_rate_diff"] = "last"
 AGG["book_retail"] = "last"

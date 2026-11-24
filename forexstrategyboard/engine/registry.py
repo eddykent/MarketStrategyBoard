@@ -155,6 +155,12 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "e.g. USDCAD's is minus oil's move. 'Commodity.change above 1' buys when the base currency's "
               "commodities are rising. Ignored for pairs without a link",
               centre=0),
+    Indicator("RiskMood", ind.risk_mood, ("news_risk",), {}, ("value",), "oscillator",
+              "Risk on / risk off (Market Mood Board): the mood of the risk currencies (AUD, NZD) and US indices "
+              "minus the safe havens (JPY, CHF), about -2..+2, above 0 = risk on. The same for every pair; it "
+              "matters for risk pairs: 'RiskMood above 0.1' buys AUDJPY in a risk-on market (sells mirror). "
+              "Ignored when there's no news",
+              centre=0, bounds=(-3, 3)),
     Indicator("NewsClusters", ind.news_clusters, ("news_consensus", "news_stories"), {}, ("consensus", "stories"),
               "neutral",
               "How one-sided the pair's recent news is (Market Mood Board v0.5: same story across sources counted once, last few hours weigh most): "
