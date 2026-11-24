@@ -644,6 +644,13 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
 - ✓ NewsClusters filter (Market Mood Board v0.5): consensus (how one-sided the last few hours of news are, 0..1,
   same for buys and sells) and stories (distinct, last 24 h). NewsMood stays. Charts show one marker per story
   (copies across sources folded in, "N sources" in the hover). Not testable yet: news is dense only from Nov 2026
+- ✓ Match (AIR's MatchPattern, Kept #22, `engine/analogs.py`): the 20 past stretches most like the last 10 moves
+  (volatility-scaled), from a rolling haystack of the last 500 candles whose next 5 candles had already happened,
+  so no match can be itself; bias / move / error. Passes the look-ahead test. Real data (28 pairs, 1 year): no
+  edge, |bias| >= 0.4 right 50-52% at 15m/1h/4h. Speed: 29 s for all pairs on 15m
+- ✓ Smooth / SmoothSlope (Fourier denoise, Kept #27): each trailing window mirrored, only the 4 slowest waves kept;
+  value, slope and curve (in typical one-candle moves; usually ~0.04, steepest tenth above 0.1). Real data: steep
+  slopes right 48.5-48.7% over the next 5 candles at 1h/4h (+0.4 to +0.7 bp): a description of trend, not a forecast
 - ✓ Data feeds card (`/api/feeds`, `feeds.py`): for every outside-data filter, how much of the week is filled
   in, how many pairs have a value now, latest values per pair; partial fields (books, commodity links) only
   flag pairs that lost data. Found on day one: Market Mood Board timeouts after the backfill, and failed
@@ -660,10 +667,6 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
 - ✓ Housekeeping (Kept #28): the old build folder (with an fxboard copy) and the FXBoard data folder removed
 
 ### Not done yet
-- Fourier denoise indicator: low-pass the price on a trailing window, then read slope and steepness (Kept #27)
-- AIR's MatchPattern: nearest-neighbour "analog" forecast (last 10 moves, 20 closest past windows, what
-  happened next). Rolling windows only: a match's outcome must have finished before the candle, so a zero
-  distance can never happen; prove it with a look-ahead test (Kept #22)
 - Finder: search news, Event, COT/Retail/RateDiff/Commodity and exit-signal filters; track record split by news
 - Retail and COT studies on longer history (daily candles back to 2021)
 - Rename to MarketStrategyBoard? Decide once, before selling (Kept #23, low priority)

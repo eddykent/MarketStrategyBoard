@@ -26,6 +26,7 @@ import pandas as pd
 
 from forexstrategyboard.engine import indicators as ind
 from forexstrategyboard.engine import levels as lv
+from forexstrategyboard.engine import analogs as an
 from forexstrategyboard.engine import patterns as pat
 
 Prices = pd.Series | pd.DataFrame
@@ -202,6 +203,20 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "Dominant cycle from a rolling Fourier transform of the last n closes: period (candles) and the sine of "
               "its phase with a 45-degree lead. Turns often come near 'Cycle.sine crosses_above Cycle.lead'. "
               "(A filter on period shouldn't be mirrored.)", centre=0),
+    Indicator("Match", an.match, ("close",), {"n": 10, "ahead": 5, "k": 20, "lookback": 500}, ("bias", "move", "error"),
+              "oscillator",
+              "AIR's MatchPattern: the k past stretches most like the last n moves (scaled by volatility), from the "
+              "last `lookback` candles, using only stretches whose next `ahead` candles had already happened. "
+              "bias = how many went up next (-1..+1), move = their average next move (in volatility units), "
+              "error = how close they were. e.g. 'Match.bias above 0.4' and 'Match.error below 0.8'. "
+              "(A filter on error shouldn't be mirrored.)", centre=0),
+    Indicator("Smooth", an.smooth_value, ("close",), {"n": 64, "keep": 4}, ("value",), "price",
+              "Fourier-denoised price: each trailing window of n closes keeps only its `keep` slowest waves (mirrored "
+              "so the latest end isn't distorted). e.g. 'close crosses_above Smooth'"),
+    Indicator("SmoothSlope", an.smooth_slope, ("close",), {"n": 64, "keep": 4}, ("slope", "curve"), "oscillator",
+              "Direction and steepness of the denoised price: slope = its change per candle, curve = the change in "
+              "slope, both in typical one-candle moves (usually ~0.04; above 0.1 is the steepest tenth). e.g. 'SmoothSlope.slope above 0.1' (rising steadily), "
+              "'SmoothSlope.curve crosses_above 0' (turning up)", centre=0),
     Indicator("Rollover", ind.rollover, ("close",), {}, ("to", "since"), "neutral",
               "Minutes until (to) and since (since) the 17:00 New York rollover, when spreads blow out. "
               "e.g. 'Rollover.to above 60'"),
