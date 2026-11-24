@@ -13,6 +13,10 @@ import numpy as np
 import pandas as pd
 
 # column on the candles -> (filter that reads it, where it comes from)
+# fields every pair should have; the others only exist for some pairs (OANDA books: 14 pairs; commodity links: AUD
+# and CAD pairs), so there a pair that never had a value isn't a fault, only one that had values and lost them is
+EVERY_PAIR = {"news_mood", "news_consensus", "news_stories", "news_volume", "news_risk", "news_event_to", "news_cot",
+              "news_rate_diff"}
 FIELDS = {
     "news_mood": ("NewsMood", "Market Mood Board /api/history"),
     "news_consensus": ("NewsClusters.consensus", "Market Mood Board /api/history"),
@@ -46,15 +50,18 @@ def summary(candles: dict[str, pd.DataFrame], days: float = 7) -> dict:
             per_pair.append({"pair": pair, "latest": _num(s.iloc[-1]) if len(s) else None,
                              "last_value_at": last_ok.isoformat() if last_ok is not None else None,
                              "coverage": round(float(s.notna().mean()), 3) if len(s) else 0.0})
-        cov = filled / total if total else 0.0
+        every = col in EVERY_PAIR
+        had = [p for p in per_pair if every or p["last_value_at"] is not None]      # pairs that should have it
+        cov = (sum(p["coverage"] for p in had) / len(had)) if had else 0.0
         now_vals = [p["latest"] for p in per_pair if p["latest"] is not None]
-        missing = [p["pair"] for p in per_pair if p["latest"] is None]
+        missing = [p["pair"] for p in had if p["latest"] is None]
         fields.append({
             "column": col, "filter": flt, "source": source, "coverage": round(cov, 3),
-            "pairs_now": len(now_vals), "pairs": len(per_pair), "missing_now": missing,
+            "pairs_now": len(now_vals), "pairs": len(had), "missing_now": missing,
+            "not_available": [] if every else [p["pair"] for p in per_pair if p["last_value_at"] is None],
             "min": _num(min(now_vals)) if now_vals else None, "median": _num(float(np.median(now_vals))) if now_vals else None,
             "max": _num(max(now_vals)) if now_vals else None,
-            "state": "empty" if not now_vals else "patchy" if missing or cov < 0.8 else "ok",
+            "state": "empty" if not now_vals else "patchy" if missing or cov < 0.6 else "ok",
             "per_pair": per_pair})
     return {"days": days, "fields": fields}
 

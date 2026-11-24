@@ -42,6 +42,7 @@ log = logging.getLogger(__name__)
 
 DEFAULT_URL = "http://127.0.0.1:8766"
 CACHE_SECONDS = 600
+FAILED_CACHE_SECONDS = 60      # a failed fetch is retried after a minute, not remembered for ten
 NEWS_COLUMNS = ["news_mood", "news_volume", "news_risk", "news_consensus", "news_stories", "news_event_to", "news_event_since", "news_cot", "news_rate_diff"]
 
 
@@ -64,7 +65,7 @@ class NewsClient:
     def _cached(self, key: str, fetch):
         with self._lock:
             hit = self._cache.get(key)
-            if hit and time.monotonic() - hit[0] < CACHE_SECONDS:
+            if hit and time.monotonic() - hit[0] < (CACHE_SECONDS if hit[1] is not None else FAILED_CACHE_SECONDS):
                 return hit[1]
         try:
             value = fetch()

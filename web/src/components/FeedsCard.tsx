@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 interface PerPair { pair: string; latest: number | null; last_value_at: string | null; coverage: number }
 interface Field {
   column: string; filter: string; source: string; coverage: number; pairs_now: number; pairs: number;
-  missing_now: string[]; min: number | null; median: number | null; max: number | null;
+  missing_now: string[]; not_available: string[]; min: number | null; median: number | null; max: number | null;
   state: "ok" | "patchy" | "empty"; per_pair: PerPair[];
 }
 interface Feeds {
@@ -45,8 +45,9 @@ export function FeedsCard({ version }: { version: string | null }) {
                 <tr key={f.column} className={f.state === "ok" ? undefined : "warn-row"}>
                   <td><code>{f.filter}</code></td><td className="muted">{f.source}</td>
                   <td className="num">{Math.round(f.coverage * 100)}%</td>
-                  <td className="num" title={f.missing_now.length ? `No value now: ${f.missing_now.join(", ")}` : undefined}>
-                    {f.pairs_now}/{f.pairs}</td>
+                  <td className="num" title={[f.missing_now.length ? `No value now: ${f.missing_now.join(", ")}` : "",
+                      f.not_available.length ? `Not available for: ${f.not_available.join(", ")}` : ""].filter(Boolean).join(" · ") || undefined}>
+                    {f.pairs_now}/{f.pairs}{f.not_available.length > 0 && <span className="muted"> of {f.pairs + f.not_available.length}</span>}</td>
                   <td className="num">{fmt(f.min)}</td><td className="num">{fmt(f.median)}</td><td className="num">{fmt(f.max)}</td>
                   <td><span className={`pill ${f.state}`}>{f.state}</span>{" "}
                     <button className="link small" onClick={() => setShow(show === f.column ? null : f.column)}>
