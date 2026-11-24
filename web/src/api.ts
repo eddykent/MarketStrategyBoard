@@ -178,6 +178,20 @@ export interface Chart {
   filters: ChartFilter[];
   patterns: ChartPattern[];
   zones?: ChartFilter[];                // filter regions asked for with `zones`
+  news?: NewsStory[];                   // from Market Mood Board, when it's running
+}
+
+/** A headline about either currency of the pair, placed at when Market Mood Board first had it. */
+export interface NewsStory {
+  time: string;
+  title: string;
+  url: string | null;
+  source: string | null;
+  side: "base" | "quote" | null;
+  currency: string | null;
+  effect: number | null;                // + good for the pair (for buying it), - bad
+  neutral: number | null;
+  backlog: boolean;                     // already in the feed when first read: its time isn't live
 }
 
 /** One entry of the engine's indicator registry (GET /api/indicators). */

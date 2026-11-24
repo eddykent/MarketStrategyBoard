@@ -538,3 +538,26 @@ Cost relative to candle size matters far more than the clock: trading only when 
 cuts the loss per trade by more than half. Core still loses after costs, so costs explain much of the loss but
 not all of it: core itself has no edge on short timeframes. Next: spread filters in the strategy finder's
 filter list; news windows as a second kind of chaos window (with Market Mood Board / an economic calendar).
+
+## News from Market Mood Board (built 2026-11-24)
+
+Market Mood Board (MMB) stays a separate app; ForexStrategyBoard reads its API (`forexstrategyboard/news.py`).
+Without MMB running, news is unknown: `news_mood` is NaN, a news filter blocks, charts show no news.
+
+- Settings `[news]`: `enabled` (default true), `url` (default http://127.0.0.1:8766), `lag_minutes` (default 15).
+- **On the candles:** after loading, the board attaches `news_mood` to each pair's base candles: MMB's mood of the
+  base currency minus the quote's (-2..+2), from `/api/history` (7 days, hourly), cached 10 minutes. The lag rule
+  (MMB DESIGN, "a news lag"): a candle closing at t uses the mood computed at or before t - lag. Before MMB's
+  window: NaN, never a stale value. Resampled as the last value (known at the bar's close).
+- **Filter:** `NewsMood` (oscillator, centre 0, mirrored for sells), e.g. `NewsMood above 0.1`. Mood already fades
+  on MMB's side (half-life 24 h) and counts each story once however many outlets carry it (story clustering).
+- **Charts:** `/api/chart/{pair}` returns `news` (stories about either currency in the chart's range, from
+  `/api/sentiment?instrument=PAIR`, with `effect` on the pair). Default: clear-cut stories only
+  (`news_neutral_max=0.7`). Drawn as a marker at the top of the price panel per candle (hover lists the
+  headlines), and a full-height dotted line where that candle's net effect is strong (|net| >= 0.3).
+  Blue = good for the pair, red = bad. Click "News" in the legend to hide the markers.
+- `/api/status` reports `news` (url, error, lag).
+
+**Known limits / next:** MMB's history covers days, not a year, so backtests with news filters only judge the
+recent weeks. MMB tags many general stock articles to USD (the "$" sign): noisy for USD pairs; worth tightening
+in MMB. News windows (scheduled releases) as a second chaos window for the stop modes needs an economic calendar.

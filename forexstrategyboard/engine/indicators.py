@@ -266,3 +266,8 @@ def rollover(close: Prices) -> tuple[Prices, Prices]:
             return pd.DataFrame({c: v for c in close.columns}, index=close.index)
         return pd.Series(v, index=close.index)
     return shape(to), shape(since)
+
+
+def news_mood(news: Prices) -> Prices:
+    """The pair's news mood as attached to the candles (see forexstrategyboard/news.py): passed through."""
+    return news.astype(float)

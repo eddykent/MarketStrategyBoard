@@ -100,6 +100,8 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
             "last_error": state.last_error,
             "failed_pairs": state.failed_pairs,
             "plugins": plugins.describe(),
+            "news": None if state.news is None else {"url": state.news.url, "error": state.news.last_error,
+                                                     "lag_minutes": state.news.lag.total_seconds() / 60},
         }
 
     @app.post("/api/refresh", status_code=HTTP_202_ACCEPTED)
@@ -172,7 +174,8 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
     def chart(pair: str, tf: str = "1h", bars: int = Query(300, ge=10, le=3000), end: str | None = None,
               conditions: list[str] = Query([]), side: Literal["BUY", "SELL"] | None = None,
               strategy: str = "core", method: Method = "rsi", refs: list[str] = Query([]),
-              zones: list[str] = Query([]), focus: str | None = None):
+              zones: list[str] = Query([]), focus: str | None = None,
+              news_neutral_max: float = Query(0.7, ge=0, le=1)):
         """Candles + the series a signal's conditions use + signal markers. See forexstrategyboard/chart.py."""
         pair = pair.upper()
         if pair not in PAIRS:
@@ -185,12 +188,20 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
         except FileNotFoundError:
             raise HTTPException(404, f"Unknown strategy {strategy!r}")
         try:
-            return chart_data(base, pair, tf, state.settings.base_timeframe, bars, utc(end) if end else None,
-                              conditions, [strat], side={"BUY": 1, "SELL": -1}.get(side or ""),
-                              filter_strategy=strat, strength=state.strength_history(method), method=method,
-                              refs=refs, zones=zones, focus=utc(focus) if focus else None)
+            out = chart_data(base, pair, tf, state.settings.base_timeframe, bars, utc(end) if end else None,
+                             conditions, [strat], side={"BUY": 1, "SELL": -1}.get(side or ""),
+                             filter_strategy=strat, strength=state.strength_history(method), method=method,
+                             refs=refs, zones=zones, focus=utc(focus) if focus else None)
         except ValueError as e:
             raise HTTPException(422, str(e))
+        out["news"] = []
+        times = out.get("candles", {}).get("time") or []
+        if state.news is not None and times:
+            from forexstrategyboard.news import stories_between
+            step = pd.Timedelta(minutes=TIMEFRAMES[tf])
+            out["news"] = [n for n in stories_between(state.news.stories(pair), utc(times[0]), utc(times[-1]) + step)
+                           if n["neutral"] is None or n["neutral"] <= news_neutral_max]   # clear-cut stories only
+        return out
 
     @app.get("/api/candles/{pair}")
     def candles(pair: str, tf: str = "1h", bars: int = Query(200, ge=1, le=5000)):

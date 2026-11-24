@@ -36,6 +36,8 @@ class BoardState:
         self.signal_log = signal_log
         # Your own strategies (enabled ones run live next to the built-ins).
         self.strategy_store = StrategyStore(settings.cache_folder / "strategies")
+        from forexstrategyboard.news import NewsClient
+        self.news = NewsClient(settings.news_url, settings.news_lag_minutes) if settings.news_enabled else None
         # A signal only counts as a LIVE sighting if its candle closed this recently. Older ones
         # (e.g. Friday's daily candle seen on Monday, or anything that closed while ForexStrategyBoard was
         # off) would pair an old signal with today's price; they're left for backfill instead.
@@ -67,6 +69,12 @@ class BoardState:
                 errors = {r.error for r in results if r.error}
                 self.last_error = "; ".join(sorted(errors)) if errors else None
             candles = load_all(self.cache)
+            if self.news is not None:
+                try:
+                    step = pd.Timedelta(minutes=TIMEFRAMES[self.settings.base_timeframe])
+                    candles = self.news.attach(candles, step)
+                except Exception:          # news is optional: never let it stop a refresh
+                    log.exception("Attaching news failed")
             with self._results_lock:
                 self.candles, self._results = candles, {}
             self.last_refresh = datetime.now(timezone.utc)

@@ -26,6 +26,7 @@ NY = "America/New_York"
 SESSION_SHIFT = pd.Timedelta(hours=7)
 
 AGG = {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
+AGG["news_mood"] = "last"
 for _side in ("bid", "ask"):
     AGG.update({f"{_side}_open": "first", f"{_side}_high": "max", f"{_side}_low": "min", f"{_side}_close": "last"})
 

@@ -34,6 +34,9 @@ class Settings:
     account_balance: float = 10_000.0     # [risk]: used to size positions, never sent anywhere
     account_currency: str = "GBP"
     risk_percent: float = 1.0             # % of the balance risked per trade
+    news_enabled: bool = True             # [news]: read Market Mood Board's API when it's running
+    news_url: str = "http://127.0.0.1:8766"
+    news_lag_minutes: float = 15.0
     source: Path | None = None  # which file these settings were loaded from
 
     def __post_init__(self) -> None:
@@ -84,6 +87,7 @@ def load_settings(path: Path | str | None = None) -> Settings:
 
     data, csv, oanda = raw.get("data", {}), raw.get("csv", {}), raw.get("oanda", {})
     risk = raw.get("risk", {})
+    news = raw.get("news", {})
     defaults = Settings()
     return Settings(
         provider=data.get("provider", defaults.provider),
@@ -96,5 +100,8 @@ def load_settings(path: Path | str | None = None) -> Settings:
         account_balance=float(risk.get("account_balance", defaults.account_balance)),
         account_currency=str(risk.get("account_currency", defaults.account_currency)).upper(),
         risk_percent=float(risk.get("risk_percent", defaults.risk_percent)),
+        news_enabled=bool(news.get("enabled", defaults.news_enabled)),
+        news_url=str(news.get("url", defaults.news_url)),
+        news_lag_minutes=float(news.get("lag_minutes", defaults.news_lag_minutes)),
         source=path,
     )

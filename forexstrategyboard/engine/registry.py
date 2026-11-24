@@ -67,7 +67,7 @@ class Indicator:
         """A price field; bid/ask fields are NaN when the source has none (e.g. CSV files)."""
         if f in candles:
             return candles[f]
-        if f.startswith(("bid_", "ask_")):
+        if f.startswith(("bid_", "ask_", "news_")):
             return candles["close"] * float("nan")
         raise KeyError(f)
 
@@ -125,6 +125,10 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               {"n": 14}, ("value",), "neutral",
               "The spread as a fraction of ATR: what trading costs, in candle sizes (needs bid/ask prices). "
               "e.g. 'SpreadATR below 0.15' keeps out of the spread chaos"),
+    Indicator("NewsMood", ind.news_mood, ("news_mood",), {}, ("value",), "oscillator",
+              "The pair's news mood from Market Mood Board: base currency minus quote, -2..+2, known at the "
+              "candle's close (15 minute lag). Needs Market Mood Board running. e.g. 'NewsMood above 0.1'",
+              centre=0, bounds=(-2, 2)),
     Indicator("Rollover", ind.rollover, ("close",), {}, ("to", "since"), "neutral",
               "Minutes until (to) and since (since) the 17:00 New York rollover, when spreads blow out. "
               "e.g. 'Rollover.to above 60'"),

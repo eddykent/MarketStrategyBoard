@@ -173,6 +173,38 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
                   x0: new Date(t - step * 0.6).toISOString(), x1: new Date(t + step * 0.6).toISOString(),
                   fillcolor: css("--keyinfo") });
   }
+  // News: a marker where Market Mood Board first had each story (stories on the same candle share one),
+  // plus a vertical line when that candle's news is strong (net effect >= 0.3 either way).
+  // Blue = good for the pair, red = bad, grey = neutral; hover lists the headlines.
+  const news = chart.news ?? [];
+  if (news.length && x.length) {
+    const first = Date.parse(x[0]);
+    const buckets = new Map<number, typeof news>();
+    for (const s of news) {
+      const k = first + Math.floor((Date.parse(s.time) - first) / step) * step;
+      buckets.set(k, [...(buckets.get(k) ?? []), s]);
+    }
+    const top = Math.max(...chart.candles.high);
+    const hx: string[] = [], hy: number[] = [], ht: string[] = [], hc: string[] = [];
+    for (const [k, group] of buckets) {
+      const net = group.reduce((a, s) => a + (s.effect ?? 0), 0) / group.length;
+      const colour = net > 0.1 ? css("--buy") : net < -0.1 ? css("--sell") : muted;
+      const at = new Date(k + step / 2).toISOString();
+      if (Math.abs(net) >= 0.3) {       // full-height lines for strong news only; the rest is a marker
+        shapes.push({ type: "line", xref: "x", yref: "y domain", x0: at, x1: at, y0: 0, y1: 1, layer: "below",
+                      line: { color: alpha(colour, 0.55), width: Math.min(1 + group.length * 0.5, 4), dash: "dot" } });
+      }
+      hx.push(at); hy.push(top); hc.push(colour);
+      const lines = group.slice(0, 6).map((s) =>
+        `${s.effect === null ? "  ·" : (s.effect > 0 ? "+" : "") + s.effect.toFixed(2)} ${s.currency ?? ""}: ${s.title.slice(0, 90)}` +
+        (s.backlog ? " (backlog)" : ""));
+      if (group.length > 6) lines.push(`…and ${group.length - 6} more`);
+      ht.push(`News (${group.length}):<br>${lines.join("<br>")}`);
+    }
+    data.push({ type: "scatter", mode: "markers", name: "News", x: hx, y: hy, xaxis: "x", yaxis: "y",
+                marker: { symbol: "triangle-down", size: 8, color: hc }, text: ht,
+                hovertemplate: "%{text}<extra></extra>", showlegend: true });
+  }
   panels.forEach((p, i) => {
     for (const level of p.levels) {
       shapes.push({ type: "line", xref: "paper", x0: 0, x1: 1, yref: axis(i), y0: level, y1: level,

@@ -1,0 +1,84 @@
+"""News from Market Mood Board: the mood on the candles (with the lag rule), filters, and chart stories."""
+
+import numpy as np
+import pandas as pd
+
+from forexstrategyboard.engine.conditions import Condition
+from forexstrategyboard.engine.registry import Evaluator
+from forexstrategyboard.engine.resample import resample
+from forexstrategyboard.news import NewsClient, stories_between
+
+T0 = pd.Timestamp("2026-03-02 00:00", tz="UTC")
+STEP = pd.Timedelta("15min")
+
+
+def fake(moods: dict[str, list[float]], findings=None, start=T0):
+    calls = []
+
+    def getter(path, params):
+        calls.append((path, params))
+        if path == "/api/history":
+            m = moods[params["instrument"]]
+            return {"times": [(start + pd.Timedelta(hours=h)).isoformat() for h in range(len(m))], "mood": m}
+        return {"findings": findings or []}
+    return getter, calls
+
+
+def candles(n=16, start=T0):
+    idx = pd.date_range(start, periods=n, freq="15min", tz="UTC")
+    return pd.DataFrame({"open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 1}, index=idx)
+
+
+def test_pair_mood_is_base_minus_quote_and_respects_the_lag():
+    getter, _ = fake({"EUR": [0.0, 0.5, 0.5, 0.5], "USD": [0.0, -0.2, -0.2, -0.2]})
+    nc = NewsClient(getter=getter, lag_minutes=15)
+    out = nc.attach({"EURUSD": candles()}, STEP)["EURUSD"]["news_mood"]
+    # the 01:00 mood (0.7) is first usable by the candle closing at 01:15 (open 01:00): close - lag = 01:00
+    assert out[pd.Timestamp("2026-03-02 00:45", tz="UTC")] == 0.0
+    assert out[pd.Timestamp("2026-03-02 01:00", tz="UTC")] == 0.7
+    no_lag = NewsClient(getter=getter, lag_minutes=0).attach({"EURUSD": candles()}, STEP)["EURUSD"]["news_mood"]
+    assert no_lag[pd.Timestamp("2026-03-02 00:45", tz="UTC")] == 0.7      # closes at 01:00 exactly
+
+
+def test_before_the_news_window_and_when_unreachable_it_is_unknown():
+    getter, _ = fake({"EUR": [0.1, 0.1], "USD": [0.0, 0.0]}, start=T0 + pd.Timedelta(hours=2))
+    out = NewsClient(getter=getter).attach({"EURUSD": candles()}, STEP)["EURUSD"]["news_mood"]
+    assert out.iloc[:8].isna().all()
+    offline = NewsClient()          # conftest: no real Market Mood Board in tests
+    assert offline.attach({"EURUSD": candles()}, STEP)["EURUSD"]["news_mood"].isna().all()
+    assert "not reachable" in offline.last_error
+
+
+def test_mood_is_fetched_once_per_currency_and_cached():
+    getter, calls = fake({"EUR": [0.1], "USD": [0.0], "JPY": [0.2]})
+    nc = NewsClient(getter=getter)
+    nc.attach({"EURUSD": candles(), "USDJPY": candles(), "EURJPY": candles()}, STEP)
+    assert sorted(p["instrument"] for _, p in calls) == ["EUR", "JPY", "USD"]
+
+
+def test_news_mood_filter_mirrors_for_sells_and_resamples():
+    getter, _ = fake({"EUR": [0.0, 0.4, -0.4, -0.4], "USD": [0.0, 0.0, 0.0, 0.0]})
+    df = NewsClient(getter=getter, lag_minutes=0).attach({"EURUSD": candles()}, STEP)["EURUSD"]
+    cond = Condition.parse("NewsMood above 0.1")
+    buy = cond.evaluate(Evaluator(df))
+    sell = cond.mirrored().evaluate(Evaluator(df))
+    assert str(cond.mirrored()) == "NewsMood() below -0.1"
+    assert buy.sum() == 4 and sell.sum() > 0 and not (buy & sell).any()
+    h = resample(df, "1h")
+    assert h["news_mood"].iloc[1] == df["news_mood"].iloc[7]               # the value known at the bar's close
+
+
+def test_without_news_the_filter_blocks():
+    assert not Condition.parse("NewsMood above 0.1").evaluate(Evaluator(candles())).any()
+
+
+def test_stories_carry_their_effect_and_time():
+    findings = [{"available_at": "2026-03-02T01:05:00Z", "first_seen": "2026-03-02T01:05:00Z", "title": "Euro jumps",
+                 "url": "u", "source": "s", "side": "base", "instrument": "EUR", "effect": 0.8, "neutral": 0.1,
+                 "origin": "live"},
+                {"first_seen": "2026-03-01T01:05:00Z", "title": "Old", "side": "quote", "effect": -0.2}]
+    getter, _ = fake({}, findings)
+    st = NewsClient(getter=getter).stories("EURUSD")
+    assert st[0]["effect"] == 0.8 and st[0]["time"].startswith("2026-03-02T01:05")
+    inside = stories_between(st, T0, T0 + pd.Timedelta(hours=4))
+    assert [s["title"] for s in inside] == ["Euro jumps"]
