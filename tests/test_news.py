@@ -119,3 +119,36 @@ def test_event_filter_is_ignored_without_a_calendar():
     from forexstrategyboard.engine.strategy import uses_news
     assert uses_news(Condition.parse("Event.to above 60"))
     assert not Condition.parse("Event.to above 60").evaluate(Evaluator(candles())).any()   # NaN: the strategy ignores it
+
+
+def cot_getter(index: dict[str, list[tuple[str, float]]]):
+    """index: currency -> [(release time, cot_index)]"""
+    def getter(path, params):
+        if path == "/api/cot":
+            return {"weeks": [{"available_at": t, "cot_index": v} for t, v in index.get(params["currency"], [])]}
+        if path == "/api/history":
+            return {"times": [], "mood": []}
+        return {"findings": [], "events": []}
+    return getter
+
+
+def test_cot_counts_from_the_friday_release_and_is_base_minus_quote():
+    days = pd.date_range("2026-03-02", periods=7 * 96, freq="15min", tz="UTC")           # Mon..Sun
+    df = pd.DataFrame({"open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 1}, index=days)
+    g = cot_getter({"EUR": [("2026-02-27T20:30:00Z", 90.0), ("2026-03-06T20:30:00Z", 10.0)],
+                    "USD": [("2026-02-27T20:30:00Z", 30.0), ("2026-03-06T20:30:00Z", 50.0)]})
+    out = NewsClient(getter=g).attach({"EURUSD": df}, STEP)["EURUSD"]["news_cot"]
+    assert out[pd.Timestamp("2026-03-06 20:00", tz="UTC")] == 60.0       # closes 20:15: last week's report
+    assert out[pd.Timestamp("2026-03-06 20:15", tz="UTC")] == -40.0      # closes 20:30: the new release
+    cond = Condition.parse("COT below -30")
+    assert str(cond.mirrored()) == "COT() above 30"
+    assert cond.evaluate(Evaluator(df.assign(news_cot=out))).sum() == out.lt(-30).sum() > 0
+
+
+def test_cot_unknown_when_unreachable_or_one_side_missing():
+    df = candles()
+    assert NewsClient().attach({"EURUSD": df}, STEP)["EURUSD"]["news_cot"].isna().all()
+    g = cot_getter({"EUR": [("2026-02-27T20:30:00Z", 90.0)]})
+    assert NewsClient(getter=g).attach({"EURUSD": df}, STEP)["EURUSD"]["news_cot"].isna().all()
+    from forexstrategyboard.engine.strategy import uses_news
+    assert uses_news(Condition.parse("COT below -50"))

@@ -11,6 +11,10 @@ Two things come in:
   * stories: headlines about either currency, with when we first had them and their effect on the pair
     (+ good for the pair, i.e. for buying it), for the vertical lines on charts.
 
+  * `news_cot` on the candles: CFTC positioning of large speculators ("whales"), base currency's 3-year COT
+    index minus the quote's (-100..+100; +100 = speculators as long the base / short the quote as they have been
+    in 3 years). Weekly: each report counts only from its RELEASE (Friday 15:30 New York), not its Tuesday date.
+
 The engine stays pure: the board attaches `news_mood` as a price field after loading candles, like bid/ask.
 """
 
@@ -24,6 +28,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import numpy as np
 import pandas as pd
 
 from forexstrategyboard.markets import split_pair
@@ -32,7 +37,7 @@ log = logging.getLogger(__name__)
 
 DEFAULT_URL = "http://127.0.0.1:8766"
 CACHE_SECONDS = 600
-NEWS_COLUMNS = ["news_mood", "news_event_to", "news_event_since"]
+NEWS_COLUMNS = ["news_mood", "news_event_to", "news_event_since", "news_cot"]
 
 
 class NewsClient:
@@ -107,6 +112,25 @@ class NewsClient:
             return None
         return pd.DatetimeIndex(pd.to_datetime([e["time"] for e in ev], utc=True)).sort_values()
 
+    def cot(self, currency: str) -> pd.Series | None:
+        """One currency's weekly COT index, indexed by RELEASE time (None if unreachable)."""
+        def fetch():
+            weeks = [w for w in self._get("/api/cot", {"currency": currency}).get("weeks", [])
+                     if w.get("cot_index") is not None]
+            s = pd.Series([w["cot_index"] for w in weeks], dtype="float64",
+                          index=pd.to_datetime([w["available_at"] for w in weeks], utc=True))
+            return s.sort_index()
+        return self._cached(f"cot:{currency}", fetch)
+
+    def pair_cot(self, pair: str) -> pd.Series | None:
+        """Base COT index minus quote COT index, at each release time (either side's latest report)."""
+        base, quote = split_pair(pair)
+        cb, cq = self.cot(base), self.cot(quote)
+        if cb is None or cq is None or cb.empty or cq.empty:
+            return None
+        idx = cb.index.union(cq.index)
+        return (cb.reindex(idx).ffill() - cq.reindex(idx).ffill()).dropna()
+
     # --- on the candles ---------------------------------------------------------------------
 
     def pair_mood(self, pair: str) -> pd.Series | None:
@@ -131,8 +155,20 @@ class NewsClient:
                 # beyond Market Mood Board's window there is no mood: keep NaN rather than a stale value
                 vals[known_at < m.index[0]] = float("nan")
                 col = pd.Series(vals, index=df.index)
-            out[pair] = df.assign(news_mood=col, **event_minutes(df.index, self.event_times(pair)))
+            out[pair] = df.assign(news_mood=col, news_cot=asof_values(df.index + step, self.pair_cot(pair)),
+                                  **event_minutes(df.index, self.event_times(pair)))
         return out
+
+
+def asof_values(known_at: pd.DatetimeIndex, s: pd.Series | None) -> pd.Series:
+    """The latest value of `s` at or before each `known_at` (NaN before its first value or when s is None),
+    indexed like the candles (known_at - step)."""
+    vals = np.full(len(known_at), np.nan)
+    if s is not None and len(s):
+        pos = s.index.searchsorted(known_at, side="right") - 1
+        ok = pos >= 0
+        vals[ok] = s.to_numpy()[pos[ok]]
+    return vals
 
 
 def event_minutes(index: pd.DatetimeIndex, events: pd.DatetimeIndex | None) -> dict[str, pd.Series]:

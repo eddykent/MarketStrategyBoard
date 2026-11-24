@@ -131,6 +131,12 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "candle's close (15 minute lag). With the news: 'NewsMood above 0.1' (buy on good news, sell on bad). "
               "Contrarian: 'NewsMood below -0.1' (buy on bad news, sell on good). Ignored when there's no news",
               centre=0, bounds=(-2, 2)),
+    Indicator("COT", ind.cot, ("news_cot",), {}, ("value",), "oscillator",
+              "Big speculators' positioning (CFTC Commitments of Traders, weekly, via Market Mood Board): the base "
+              "currency's 3-year COT index minus the quote's, -100..+100. Counts from the Friday release, not the "
+              "Tuesday data date. Contrarian (crowded trades unwind): 'COT below -50' buys when speculators are "
+              "heavily short the pair. Trend: 'COT above 20'. Ignored when there's no COT data",
+              centre=0, bounds=(-100, 100)),
     Indicator("Event", ind.event_minutes, ("news_event_to", "news_event_since"), {}, ("to", "since"), "neutral",
               "Minutes until (to) and since (since) the nearest high-impact scheduled release for either currency "
               "(central bank decisions, US CPI/payrolls/GDP/PCE), from Market Mood Board's official calendar. "

@@ -273,6 +273,11 @@ def news_mood(news: Prices) -> Prices:
     return news.astype(float)
 
 
+def cot(index: Prices) -> Prices:
+    """The pair's COT positioning (base index minus quote index) as attached to the candles: passed through."""
+    return index.astype(float)
+
+
 def event_minutes(to: Prices, since: Prices) -> tuple[Prices, Prices]:
     """Minutes to / since the nearest scheduled release, as attached to the candles: passed through."""
     return to.astype(float), since.astype(float)
