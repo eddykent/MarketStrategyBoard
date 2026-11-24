@@ -38,6 +38,8 @@ class BoardState:
         self.strategy_store = StrategyStore(settings.cache_folder / "strategies")
         from forexstrategyboard.news import NewsClient
         self.news = NewsClient(settings.news_url, settings.news_lag_minutes) if settings.news_enabled else None
+        from forexstrategyboard.books import BookStore
+        self.books = BookStore(settings.cache_folder)
         # A signal only counts as a LIVE sighting if its candle closed this recently. Older ones
         # (e.g. Friday's daily candle seen on Monday, or anything that closed while ForexStrategyBoard was
         # off) would pair an old signal with today's price; they're left for backfill instead.
@@ -68,7 +70,14 @@ class BoardState:
                 self.failed_pairs = [r.pair for r in results if r.error]
                 errors = {r.error for r in results if r.error}
                 self.last_error = "; ".join(sorted(errors)) if errors else None
+            if download and self.settings.provider == "oanda":
+                self._update_books()
             candles = load_all(self.cache)
+            try:
+                step = pd.Timedelta(minutes=TIMEFRAMES[self.settings.base_timeframe])
+                candles = self.books.attach(candles, step)
+            except Exception:              # optional, like news
+                log.exception("Attaching order/position books failed")
             if self.news is not None:
                 try:
                     step = pd.Timedelta(minutes=TIMEFRAMES[self.settings.base_timeframe])
@@ -89,6 +98,19 @@ class BoardState:
         finally:
             self.refreshing = False
             self._refresh_lock.release()
+
+    def _update_books(self) -> None:
+        """Top up OANDA's order/position book snapshots (hourly, back up to 3 days; a few requests per hour)."""
+        get = getattr(self.source, "_get", None)
+        if get is None:
+            return
+        from forexstrategyboard.markets import PAIRS
+        start = pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=3)
+        for pair in PAIRS:
+            try:
+                self.books.update(get, pair, start, every="1h", threads=4)
+            except Exception:
+                log.exception("Updating the %s books failed", pair)
 
     def _log_live(self, latest: pd.DataFrame) -> None:
         """Write the newest signals to the live log, with the bid/ask at this moment.

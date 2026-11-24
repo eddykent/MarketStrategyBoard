@@ -68,7 +68,7 @@ class Indicator:
         """A price field; bid/ask fields are NaN when the source has none (e.g. CSV files)."""
         if f in candles:
             return candles[f]
-        if f.startswith(("bid_", "ask_", "news_")):
+        if f.startswith(("bid_", "ask_", "news_", "book_")):
             return candles["close"] * float("nan")
         raise KeyError(f)
 
@@ -137,6 +137,12 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "Tuesday data date. Contrarian (crowded trades unwind): 'COT below -50' buys when speculators are "
               "heavily short the pair. Trend: 'COT above 20'. Ignored when there's no COT data",
               centre=0, bounds=(-100, 100)),
+    Indicator("Retail", ind.retail, ("book_retail", "book_orders"), {}, ("positions", "orders"), "oscillator",
+              "OANDA's retail clients (order and position books): positions = % of traders long minus 50, orders = "
+              "% of pending orders that are buys minus 50 (-50..+50, 0 = evenly split). Counts 20 minutes after each "
+              "snapshot. Usually read contrarian: 'Retail.positions below -20' buys when over 70% of traders are "
+              "short. Ignored when there's no book data (needs OANDA)",
+              centre=0, bounds=(-50, 50)),
     Indicator("Event", ind.event_minutes, ("news_event_to", "news_event_since"), {}, ("to", "since"), "neutral",
               "Minutes until (to) and since (since) the nearest high-impact scheduled release for either currency "
               "(central bank decisions, US CPI/payrolls/GDP/PCE), from Market Mood Board's official calendar. "

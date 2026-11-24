@@ -233,7 +233,7 @@ class Strategy:
         return out
 
 
-NEWS_INDICATORS = frozenset({"NEWSMOOD", "EVENT", "COT"})          # registry names, upper case
+NEWS_INDICATORS = frozenset({"NEWSMOOD", "EVENT", "COT", "RETAIL"})   # outside data: ignored when unknown          # registry names, upper case
 
 
 def uses_news(cond: Condition) -> bool:

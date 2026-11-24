@@ -273,6 +273,11 @@ def news_mood(news: Prices) -> Prices:
     return news.astype(float)
 
 
+def retail(positions: Prices, orders: Prices) -> tuple[Prices, Prices]:
+    """OANDA's retail positioning as attached to the candles (see forexstrategyboard/books.py): passed through."""
+    return positions.astype(float), orders.astype(float)
+
+
 def cot(index: Prices) -> Prices:
     """The pair's COT positioning (base index minus quote index) as attached to the candles: passed through."""
     return index.astype(float)

@@ -38,6 +38,8 @@ def test_every_indicator_computes_its_named_outputs(name):
         c = c.assign(news_event_to=90.0, news_event_since=300.0)
     if "news_cot" in spec.inputs:                                    # ...and COT positioning
         c = c.assign(news_cot=-40.0)
+    if "book_retail" in spec.inputs:                                 # ...and OANDA's books
+        c = c.assign(book_retail=20.0, book_orders=-5.0)
     out = spec.compute(c, tuple(spec.params.values()))
     assert list(out) == list(spec.outputs)
     for s in out.values():

@@ -199,6 +199,36 @@ def cmd_correlations(args, settings) -> int:
     return 0
 
 
+def cmd_books(args, settings) -> int:
+    import pandas as pd
+    from forexstrategyboard.books import BookStore
+    store = BookStore(settings.cache_folder)
+    backfill = bool(args.pairs) and args.pairs[0].lower() == "backfill"
+    pairs = [p.upper() for p in args.pairs[1 if backfill else 0:]] or list(PAIRS)
+    if backfill:
+        if settings.provider != "oanda":
+            print("Order/position books come from OANDA: set provider = 'oanda'.")
+            return 1
+        get = make_source(settings)._get
+        start = pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=args.days)
+        t0 = time.perf_counter()
+        for p in pairs:
+            n = store.update(get, p, start, every=args.every)
+            print(f"  {p}  +{n} snapshots ({len(store.load(p))} stored)", flush=True)
+        print(f"Done in {time.perf_counter() - t0:.0f}s.")
+        return 0
+    print("OANDA retail clients, latest snapshot: % of traders long, % of pending orders that are buys")
+    for p in pairs:
+        b = store.load(p)
+        if len(b):
+            r = b.iloc[-1]
+            print(f"  {p}  {b.index[-1]:%Y-%m-%d %H:%M}  long {r.retail_long:5.1f}%  buy orders {r.orders_long:5.1f}%"
+                  f"  ({len(b)} snapshots since {b.index[0]:%Y-%m-%d})")
+        else:
+            print(f"  {p}  none yet (run: books backfill)")
+    return 0
+
+
 def cmd_info(args, settings) -> int:
     print(repr(settings))
     cache = make_cache(settings)
@@ -238,6 +268,10 @@ def main(argv=None) -> int:
     p.add_argument("--bars", type=int, default=2000)
     p.add_argument("--lag", type=int, default=3)
     p.add_argument("--top", type=int, default=15)
+    p = sub.add_parser("books", help="OANDA order/position books (retail positioning): show, or backfill history")
+    p.add_argument("pairs", nargs="*", metavar="[backfill] PAIR")
+    p.add_argument("--days", type=int, default=365)
+    p.add_argument("--every", default="4h", help="snapshot spacing for the backfill (e.g. 1h, 4h)")
     sub.add_parser("info", help="settings and cache status")
     args = parser.parse_args(argv)
 
@@ -247,7 +281,7 @@ def main(argv=None) -> int:
         print(f"Settings problem: {e}", file=sys.stderr)
         return 2
     commands = {"update": cmd_update, "show": cmd_show, "strength": cmd_strength, "signals": cmd_signals,
-                "serve": cmd_serve, "log": cmd_log, "spreads": cmd_spreads, "correlations": cmd_correlations, "info": cmd_info}
+                "serve": cmd_serve, "log": cmd_log, "spreads": cmd_spreads, "correlations": cmd_correlations, "books": cmd_books, "info": cmd_info}
     return commands[args.command](args, settings)
 
 
