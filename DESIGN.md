@@ -642,8 +642,9 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
 - ✓ Batch 2: COT, Retail (order/position books, Kept #30), RateDiff and Commodity filters
 
 ### Not done yet
-- **Batch 3 (add-on):** alpha and annualised Sharpe; portfolio weights across strategies; group correlated
-  pairs and trade only one per group (Kept #19)
+- Alpha and annualised Sharpe in the add-on's backtest stats
+- PARKED (Edward, 2026-11-24): portfolio weights across strategies and one trade per group of correlated pairs
+  (Kept #19). Probably a separate tool, most useful once stocks come into ForexStrategyBoard
 - Fourier denoise indicator: low-pass the price on a trailing window, then read slope and steepness (Kept #27)
 - AIR's MatchPattern: nearest-neighbour "analog" forecast (last 10 moves, 20 closest past windows, what
   happened next). Rolling windows only: a match's outcome must have finished before the candle, so a zero
