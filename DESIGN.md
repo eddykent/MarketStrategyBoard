@@ -612,6 +612,9 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
   traders long and % of pending orders that are buys (each minus 50). Read-only, same token; history goes back
   years (one request per snapshot). `books backfill [--days 365 --every 4h]`; the live refresh tops up hourly.
   Each snapshot counts 20 minutes after its time. Usually read contrarian.
+  OANDA publishes books for 14 of the 28 pairs (the majors and the big EUR/GBP/AUD crosses with USD/JPY); the
+  other 14 (e.g. CADJPY, NZDJPY, AUDNZD) get no Retail value, so the filter is ignored there. A year at 4-hour
+  spacing (about 1,600 snapshots per pair) took 28 minutes.
 - **RateDiff** (`news_rate_diff`, from Market Mood Board's BIS policy rates): base rate minus quote rate,
   % a year (the carry). Each change counts from the end of the day it took effect.
 - **Commodity** (`commodities.py`, `ext_commodity`): OANDA hourly candles for oil (CAD), copper and gold (AUD);

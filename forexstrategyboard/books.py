@@ -57,6 +57,7 @@ def snapshot(get, pair: str, at: pd.Timestamp | None = None) -> tuple[pd.Timesta
 class BookStore:
     def __init__(self, folder: Path | str):
         self.folder = Path(folder) / "books"
+        self.unsupported: set[str] = set()      # pairs OANDA has no books for (found once per run)
 
     def path(self, pair: str) -> Path:
         split_pair(pair)
@@ -83,8 +84,14 @@ class BookStore:
     def update(self, get, pair: str, start: pd.Timestamp, end: pd.Timestamp | None = None,
                every: str = "1h", threads: int = 8) -> int:
         """Fetch the snapshots on an `every` grid from start to end that we don't have yet (weekends skipped)."""
+        if pair in self.unsupported:
+            return 0
         end = end or pd.Timestamp.now(tz="UTC")
         have = self.load(pair).index
+        if not len(have) and snapshot(get, pair) is None:
+            # OANDA publishes books for about half the pairs (majors and big crosses): ask once, then skip
+            self.unsupported.add(pair)
+            return 0
         grid = pd.date_range(start.ceil(every), end.floor(every), freq=every, tz="UTC")
         grid = grid[(grid.day_of_week < 5) | ((grid.day_of_week == 6) & (grid.hour >= 22))]   # FX week: Sun 22:00..Fri
         if len(have):

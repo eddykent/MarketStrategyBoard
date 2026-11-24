@@ -21,7 +21,7 @@ def getter(values):
 
     def get(path, params):
         calls.append(path)
-        t = params.get("time")
+        t = params.get("time") or (max(values) if values else None)
         if t not in values:
             raise RuntimeError("no snapshot")
         r, o = values[t]
@@ -44,9 +44,9 @@ def test_update_fetches_only_missing_weekday_snapshots(tmp_path):
     s = BookStore(tmp_path)
     start, end = pd.Timestamp("2026-03-02 10:00", tz="UTC"), pd.Timestamp("2026-03-02 12:00", tz="UTC")
     assert s.update(get, "EURUSD", start, end, threads=1) == 3
-    assert s.update(get, "EURUSD", start, end, threads=1) == 0 and len(calls) == 6       # nothing new requested
+    assert s.update(get, "EURUSD", start, end, threads=1) == 0 and len(calls) == 8       # probe (2) + 3 snapshots; nothing new requested
     sat = pd.Timestamp("2026-03-07 10:00", tz="UTC")
-    assert s.update(get, "EURUSD", sat, sat + pd.Timedelta(hours=3), threads=1) == 0 and len(calls) == 6
+    assert s.update(get, "EURUSD", sat, sat + pd.Timedelta(hours=3), threads=1) == 0 and len(calls) == 8
 
 
 def test_snapshot_counts_twenty_minutes_later_and_filter_mirrors(tmp_path):
@@ -68,3 +68,12 @@ def test_without_books_it_is_unknown(tmp_path):
     df = BookStore(tmp_path).attach({"EURUSD": candles()}, STEP)["EURUSD"]
     assert df["book_retail"].isna().all()
     assert not Condition.parse("Retail.positions above 20").evaluate(Evaluator(candles())).any()
+
+
+def test_pairs_without_books_are_asked_once(tmp_path):
+    get, calls = getter({})
+    s = BookStore(tmp_path)
+    t = pd.Timestamp("2026-03-02 10:00", tz="UTC")
+    assert s.update(get, "CADJPY", t, t + pd.Timedelta(hours=5)) == 0
+    assert s.update(get, "CADJPY", t, t + pd.Timedelta(hours=5)) == 0
+    assert len(calls) == 1 and "CADJPY" in s.unsupported
