@@ -645,6 +645,7 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
   same for buys and sells) and stories (distinct, last 24 h). NewsMood stays. Charts show one marker per story
   (copies across sources folded in, "N sources" in the hover). Not testable yet: news is dense only from Nov 2026
 - ✓ Batch 2: COT, Retail (order/position books, Kept #30), RateDiff and Commodity filters
+- ✓ Housekeeping (Kept #28): the old build folder (with an fxboard copy) and the FXBoard data folder removed
 
 ### Not done yet
 - PARKED (Edward, 2026-11-24): portfolio weights across strategies and one trade per group of correlated pairs
@@ -656,6 +657,5 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
 - Finder: search news, Event, COT/Retail/RateDiff/Commodity and exit-signal filters; track record split by news
 - Retail and COT studies on longer history (daily candles back to 2021)
 - Rename to MarketStrategyBoard? Decide once, before selling (Kept #23, low priority)
-- Housekeeping: remove `build/lib` and anything still named fxboard (Kept #28; list first)
 - Open questions above: FCA position, OANDA terms, partial-candle exits, desktop packaging
 - v1.0: packaging for Gumroad (installer; Kept #21 on C++ vs packaging)
