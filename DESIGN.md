@@ -651,6 +651,14 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
 - ✓ Smooth / SmoothSlope (Fourier denoise, Kept #27): each trailing window mirrored, only the 4 slowest waves kept;
   value, slope and curve (in typical one-candle moves; usually ~0.04, steepest tenth above 0.1). Real data: steep
   slopes right 48.5-48.7% over the next 5 candles at 1h/4h (+0.4 to +0.7 bp): a description of trend, not a forecast
+- ✓ More pivots: PivotsW and PivotsM (previous week / month), Camarilla (R1-R4/S1-S4) and FibPivots (daily)
+- ✓ Support and resistance (SR: the nearest zone below / above as prices; SRZone: distance in ATR and strength):
+  confirmed swing highs/lows of the last 300 candles (only from the candle that confirms each), merged within
+  0.25 ATR, at least 2 swings; a broken resistance becomes support by itself. Recomputed only when a swing
+  arrives or ages out. `scripts/sr_study.py`-style check (28 pairs, 1 year): after a touch, zones held (1 ATR away
+  before a close 0.5 ATR through) 46.3% (1h) / 46.9% (4h) vs 45.5% / 46.5% for made-up levels at the same
+  distances: no better than random (z 1.2 / 0.3); 3+ swing zones no better either. A first, unfair baseline
+  (made-up levels under the candle's low) had zones looking WORSE than random (z -5.2)
 - ✓ Data feeds card (`/api/feeds`, `feeds.py`): for every outside-data filter, how much of the week is filled
   in, how many pairs have a value now, latest values per pair; partial fields (books, commodity links) only
   flag pairs that lost data. Found on day one: Market Mood Board timeouts after the backfill, and failed

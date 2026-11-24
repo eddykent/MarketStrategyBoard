@@ -181,6 +181,33 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "Classic daily floor pivots from the previous trading day (17:00 New York): P and resistances R1-R3 / "
               "supports S1-S3. e.g. 'close crosses_above Pivots.r1'",
               mirror_outputs={"p": "p", "r1": "s1", "r2": "s2", "r3": "s3", "s1": "r1", "s2": "r2", "s3": "r3"}),
+    Indicator("PivotsW", lv.pivots_weekly, ("high", "low", "close"), {}, ("p", "r1", "r2", "r3", "s1", "s2", "s3"), "price",
+              "Classic floor pivots from the previous trading week. e.g. 'close above PivotsW.p'",
+              mirror_outputs={"p": "p", "r1": "s1", "r2": "s2", "r3": "s3", "s1": "r1", "s2": "r2", "s3": "r3"}),
+    Indicator("PivotsM", lv.pivots_monthly, ("high", "low", "close"), {}, ("p", "r1", "r2", "r3", "s1", "s2", "s3"), "price",
+              "Classic floor pivots from the previous month. e.g. 'close crosses_above PivotsM.r1'",
+              mirror_outputs={"p": "p", "r1": "s1", "r2": "s2", "r3": "s3", "s1": "r1", "s2": "r2", "s3": "r3"}),
+    Indicator("Camarilla", lv.camarilla, ("high", "low", "close"), {},
+              ("r1", "r2", "r3", "r4", "s1", "s2", "s3", "s4"), "price",
+              "Camarilla levels from the previous day: C +/- range x 1.1 / (12, 6, 4, 2). Fades at R3/S3, breakouts "
+              "through R4/S4. e.g. 'close crosses_below Camarilla.s3'",
+              mirror_outputs={"r1": "s1", "r2": "s2", "r3": "s3", "r4": "s4", "s1": "r1", "s2": "r2", "s3": "r3", "s4": "r4"}),
+    Indicator("FibPivots", lv.fib_pivots, ("high", "low", "close"), {}, ("p", "r1", "r2", "r3", "s1", "s2", "s3"), "price",
+              "Fibonacci pivots from the previous day: P +/- 0.382, 0.618 and 1.0 x the range",
+              mirror_outputs={"p": "p", "r1": "s1", "r2": "s2", "r3": "s3", "s1": "r1", "s2": "r2", "s3": "r3"}),
+    Indicator("SR", lv.sr_levels, ("high", "low", "close"),
+              {"order": 5, "lookback": 300, "tolerance": 0.25, "min_touches": 2}, ("support", "resistance"), "price",
+              "Support and resistance zones: confirmed swing highs/lows of the last `lookback` candles merged within "
+              "tolerance x ATR, at least `min_touches` swings. The nearest zone below the close (support) and above "
+              "(resistance); a broken resistance becomes support. e.g. 'close crosses_above SR.resistance'",
+              mirror_outputs={"support": "resistance", "resistance": "support"}),
+    Indicator("SRZone", lv.sr_zone, ("high", "low", "close"),
+              {"order": 5, "lookback": 300, "tolerance": 0.25, "min_touches": 2},
+              ("support_dist", "resistance_dist", "support_strength", "resistance_strength"), "paired",
+              "Distance (in ATR) to the nearest support and resistance zones and their strength (swings in the zone). "
+              "e.g. 'SRZone.resistance_dist above 1' (room to run before resistance), 'SRZone.support_strength above 2'",
+              mirror_outputs={"support_dist": "resistance_dist", "resistance_dist": "support_dist",
+                              "support_strength": "resistance_strength", "resistance_strength": "support_strength"}),
     Indicator("FVG", lv.fvg, ("high", "low", "close"), {"min_atr": 0.3, "n": 14},
               ("bull", "bear", "bull_size", "bear_size"), "paired",
               "ICT fair value gap: a three-candle gap at least min_atr x ATR wide, 1 on the candle that completes it; "

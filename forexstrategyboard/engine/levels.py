@@ -4,6 +4,10 @@ Every function works on one instrument's series (and on panels via `_per_column`
 only, and never looks ahead: a value at candle i uses candles up to and including i.
 
   pivots_daily      classic floor pivots from the PREVIOUS trading day (17:00 New York sessions)
+  pivots_weekly / pivots_monthly   the same from the previous week / month
+  camarilla, fib_pivots           Camarilla and Fibonacci pivots from the previous day
+  support_resistance  zones from confirmed swing highs/lows (clustered within a fraction of ATR), the nearest
+                    support below and resistance above, their distance (ATR) and strength (touches)
   fvg               fair value gaps (ICT): a three-candle gap, at least `min_atr` x ATR wide
   liquidity_sweep   a stop hunt: price takes out the n-candle low (high) but CLOSES back above (below) it
   break_of_structure  a close through the last CONFIRMED swing high (low): the market structure turns
@@ -25,28 +29,137 @@ Prices = pd.Series | pd.DataFrame
 
 # ---- daily pivots --------------------------------------------------------------------------------------
 
+def _previous_period(high: pd.Series, low: pd.Series, close: pd.Series, period: str = "D"):
+    """High, low and close of the PREVIOUS trading day / week / month (17:00 New York sessions), for each candle.
+    Candles as long as the period (or longer) use the candle before."""
+    idx = high.index
+    step = (idx[1:] - idx[:-1]).min() if len(idx) > 1 else pd.Timedelta(days=1)
+    span = {"D": pd.Timedelta(hours=20), "W": pd.Timedelta(days=6), "M": pd.Timedelta(days=27)}[period]
+    if step >= span:
+        return high.shift(1), low.shift(1), close.shift(1)
+    day = _session_keys(idx, "D")
+    keys = day if period == "D" else (day - pd.to_timedelta(day.day_of_week, unit="D") if period == "W"
+                                      else day.to_period("M").to_timestamp())
+    g = pd.DataFrame({"h": high.to_numpy(), "l": low.to_numpy(), "c": close.to_numpy()}, index=keys)
+    agg = g.groupby(level=0).agg(h=("h", "max"), l=("l", "min"), c=("c", "last"))
+    prev = agg.shift(1)                                    # the previous period, known all of this one
+    return tuple(pd.Series(prev[k].reindex(keys).to_numpy(), index=idx) for k in ("h", "l", "c"))
+
+
+def _classic(hh, ll, cc):
+    p = (hh + ll + cc) / 3
+    rng = hh - ll
+    return p, 2 * p - ll, p + rng, hh + 2 * (p - ll), 2 * p - hh, p - rng, ll - 2 * (hh - p)
+
+
+@_per_column
+def pivots_weekly(high: pd.Series, low: pd.Series, close: pd.Series):
+    """Classic floor pivots from the previous trading WEEK."""
+    return _classic(*_previous_period(high, low, close, "W"))
+
+
+@_per_column
+def pivots_monthly(high: pd.Series, low: pd.Series, close: pd.Series):
+    """Classic floor pivots from the previous MONTH."""
+    return _classic(*_previous_period(high, low, close, "M"))
+
+
+@_per_column
+def camarilla(high: pd.Series, low: pd.Series, close: pd.Series):
+    """Camarilla levels from the previous day: R/S n = C +/- (H - L) x 1.1 / (12, 6, 4, 2). Tighter than floor
+    pivots; R3/S3 are classic reversal levels, R4/S4 breakout levels."""
+    hh, ll, cc = _previous_period(high, low, close, "D")
+    rng = (hh - ll) * 1.1
+    return (cc + rng / 12, cc + rng / 6, cc + rng / 4, cc + rng / 2,
+            cc - rng / 12, cc - rng / 6, cc - rng / 4, cc - rng / 2)
+
+
+@_per_column
+def fib_pivots(high: pd.Series, low: pd.Series, close: pd.Series):
+    """Fibonacci pivots from the previous day: P = (H + L + C) / 3, R/S = P +/- (0.382, 0.618, 1.0) x (H - L)."""
+    hh, ll, cc = _previous_period(high, low, close, "D")
+    p, rng = (hh + ll + cc) / 3, hh - ll
+    return p, p + 0.382 * rng, p + 0.618 * rng, p + rng, p - 0.382 * rng, p - 0.618 * rng, p - rng
+
+
 @_per_column
 def pivots_daily(high: pd.Series, low: pd.Series, close: pd.Series):
     """P = (H + L + C) / 3 of the previous trading day; R1 = 2P - L, S1 = 2P - H, R2 = P + (H - L),
     S2 = P - (H - L), R3 = H + 2(P - L), S3 = L - 2(H - P). Trading days run 17:00 to 17:00 New York.
     On daily or longer candles, each candle uses the one before it."""
-    idx = high.index
-    step = (idx[1:] - idx[:-1]).min() if len(idx) > 1 else pd.Timedelta(days=1)
-    if step >= pd.Timedelta(hours=20):
-        day = pd.Series(np.arange(len(idx)), index=idx)
-        hh, ll, cc = high.shift(1), low.shift(1), close.shift(1)
-    else:
-        keys = _session_keys(idx, "D")
-        g = pd.DataFrame({"h": high.to_numpy(), "l": low.to_numpy(), "c": close.to_numpy()}, index=keys)
-        daily = g.groupby(level=0).agg(h=("h", "max"), l=("l", "min"), c=("c", "last"))
-        prev = daily.shift(1)                              # the previous trading day, known all of today
-        hh = pd.Series(prev["h"].reindex(keys).to_numpy(), index=idx)
-        ll = pd.Series(prev["l"].reindex(keys).to_numpy(), index=idx)
-        cc = pd.Series(prev["c"].reindex(keys).to_numpy(), index=idx)
+    hh, ll, cc = _previous_period(high, low, close, "D")
     p = (hh + ll + cc) / 3
     rng = hh - ll
     return p, 2 * p - ll, p + rng, hh + 2 * (p - ll), 2 * p - hh, p - rng, ll - 2 * (hh - p)
 
+
+
+# ---- support and resistance zones ------------------------------------------------------------------
+
+def _swing_events(high: np.ndarray, low: np.ndarray, order: int) -> list[tuple[int, float]]:
+    """(candle where the swing is CONFIRMED, price) for every swing high and low: a swing at j is the extreme of
+    candles j-order..j+order, strictly beyond the ones before it, and known at j + order (never earlier)."""
+    n, w = len(high), 2 * order + 1
+    if n < w:
+        return []
+    hmax = pd.Series(high).rolling(w).max().to_numpy()
+    lmin = pd.Series(low).rolling(w).min().to_numpy()
+    left_h = pd.Series(high).rolling(order).max().shift(1).to_numpy()
+    left_l = pd.Series(low).rolling(order).min().shift(1).to_numpy()
+    i = np.arange(w - 1, n)
+    j = i - order
+    hi = i[(high[j] == hmax[i]) & (high[j] > left_h[j])]
+    lo = i[(low[j] == lmin[i]) & (low[j] < left_l[j])]
+    return sorted([(int(k), float(high[k - order])) for k in hi] + [(int(k), float(low[k - order])) for k in lo])
+
+
+@_per_column
+def support_resistance(high: pd.Series, low: pd.Series, close: pd.Series, order: int = 5, lookback: int = 300,
+                       tolerance: float = 0.25, min_touches: int = 2, n: int = 14):
+    """Support and resistance zones from confirmed swing highs and lows of the last `lookback` candles. Swing
+    prices within `tolerance` x ATR of each other merge into one zone (its price = their mean, strength = how many
+    swings). A zone below the close is support, above it resistance: a broken resistance becomes support by
+    itself. Outputs: support and resistance (the nearest zones with at least `min_touches`), their distance from
+    the close in ATR, and their strength. Strictly causal: a swing only counts from the candle that confirms it."""
+    h, lo, c = high.to_numpy(float), low.to_numpy(float), close.to_numpy(float)
+    a = atr(high, low, close, n).to_numpy(float)
+    m = len(c)
+    sup, res, sstr, rstr = (np.full(m, np.nan) for _ in range(4))
+    events = _swing_events(h, lo, order)
+    # the zone list changes only when a swing is confirmed or drops out of the lookback: recompute there
+    changes = sorted({e for e, _ in events} | {e + lookback for e, _ in events if e + lookback < m})
+    bounds = changes + [m]
+    for b0, b1 in zip(bounds, bounds[1:]):
+        active = [p for e, p in events if e <= b0 < e + lookback]
+        tol = tolerance * a[b0] if np.isfinite(a[b0]) else np.nan
+        if len(active) < min_touches or not np.isfinite(tol):
+            continue
+        ps = np.sort(np.array(active))
+        groups = np.split(ps, np.flatnonzero(np.diff(ps) > tol) + 1)
+        zones = np.array([g.mean() for g in groups])
+        counts = np.array([len(g) for g in groups])
+        keep = counts >= min_touches
+        if not keep.any():
+            continue
+        zones, counts = zones[keep], counts[keep]
+        cc = c[b0:b1]
+        k = np.searchsorted(zones, cc, side="right")            # zones[:k] are at or below the close
+        has_s, has_r = k > 0, k < len(zones)
+        rows = np.arange(b0, b1)
+        sup[rows[has_s]], sstr[rows[has_s]] = zones[k[has_s] - 1], counts[k[has_s] - 1]
+        res[rows[has_r]], rstr[rows[has_r]] = zones[k[has_r]], counts[k[has_r]]
+    sdist, rdist = (c - sup) / a, (res - c) / a
+    return tuple(pd.Series(x, index=close.index) for x in (sup, res, sdist, rdist, sstr, rstr))
+
+
+def sr_levels(high, low, close, order: int = 5, lookback: int = 300, tolerance: float = 0.25, min_touches: int = 2):
+    out = support_resistance(high, low, close, order, lookback, tolerance, min_touches)
+    return out[0], out[1]
+
+
+def sr_zone(high, low, close, order: int = 5, lookback: int = 300, tolerance: float = 0.25, min_touches: int = 2):
+    out = support_resistance(high, low, close, order, lookback, tolerance, min_touches)
+    return out[2], out[3], out[4], out[5]
 
 # ---- ICT concepts ---------------------------------------------------------------------------------------
 
