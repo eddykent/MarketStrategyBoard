@@ -656,8 +656,6 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
 - ✓ Housekeeping (Kept #28): the old build folder (with an fxboard copy) and the FXBoard data folder removed
 
 ### Not done yet
-- PARKED (Edward, 2026-11-24): portfolio weights across strategies and one trade per group of correlated pairs
-  (Kept #19). Probably a separate tool, most useful once stocks come into ForexStrategyBoard
 - Fourier denoise indicator: low-pass the price on a trailing window, then read slope and steepness (Kept #27)
 - AIR's MatchPattern: nearest-neighbour "analog" forecast (last 10 moves, 20 closest past windows, what
   happened next). Rolling windows only: a match's outcome must have finished before the candle, so a zero
@@ -666,4 +664,6 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
 - Retail and COT studies on longer history (daily candles back to 2021)
 - Rename to MarketStrategyBoard? Decide once, before selling (Kept #23, low priority)
 - Open questions above: FCA position, OANDA terms, partial-candle exits, desktop packaging
+- PARKED (Edward, 2026-11-24): portfolio weights across strategies and one trade per group of correlated pairs
+  (Kept #19). Probably a separate tool, most useful once stocks come into ForexStrategyBoard
 - v1.0: packaging for Gumroad (installer; Kept #21 on C++ vs packaging)
