@@ -127,7 +127,8 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "e.g. 'SpreadATR below 0.15' keeps out of the spread chaos"),
     Indicator("NewsMood", ind.news_mood, ("news_mood",), {}, ("value",), "oscillator",
               "The pair's news mood from Market Mood Board: base currency minus quote, -2..+2, known at the "
-              "candle's close (15 minute lag). Needs Market Mood Board running. e.g. 'NewsMood above 0.1'",
+              "candle's close (15 minute lag). With the news: 'NewsMood above 0.1' (buy on good news, sell on bad). "
+              "Contrarian: 'NewsMood below -0.1' (buy on bad news, sell on good). Ignored when there's no news",
               centre=0, bounds=(-2, 2)),
     Indicator("Rollover", ind.rollover, ("close",), {}, ("to", "since"), "neutral",
               "Minutes until (to) and since (since) the 17:00 New York rollover, when spreads blow out. "

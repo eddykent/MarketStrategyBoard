@@ -17,6 +17,7 @@ export interface Status {
   last_error: string | null;
   failed_pairs: string[];
   plugins: { name: string; version: string; features: string[] }[];
+  news: { url: string; error: string | null; lag_minutes: number } | null;   // Market Mood Board link
 }
 
 /** The free teaser: how many live signals a strategy has logged, and whether the add-on is installed. */
@@ -76,6 +77,7 @@ export interface Component {
   right?: number | null;
   value?: number | null;
   passed?: boolean;
+  ignored?: string;               // e.g. "no news": the filter couldn't be checked, so it didn't count
   counts?: boolean;                     // false: shown for information, not counted in the verdict
   note?: string;
   pattern?: {                           // pattern triggers: the pattern that fired

@@ -82,3 +82,22 @@ def test_stories_carry_their_effect_and_time():
     assert st[0]["effect"] == 0.8 and st[0]["time"].startswith("2026-03-02T01:05")
     inside = stories_between(st, T0, T0 + pd.Timedelta(hours=4))
     assert [s["title"] for s in inside] == ["Euro jumps"]
+
+
+def test_news_filters_are_ignored_without_news_and_say_so():
+    from forexstrategyboard.engine.strategy import Strategy, uses_news
+    idx = pd.date_range(T0, periods=200, freq="15min", tz="UTC")
+    c = 1.1 + np.cumsum(np.random.default_rng(1).normal(0, 3e-4, 200))
+    df = pd.DataFrame({"open": c, "high": c + 2e-4, "low": c - 2e-4, "close": c, "volume": 1}, index=idx)
+    d = {"id": "n", "triggers": [{"name": "RSI low", "when": "RSI(14) crosses_below 40", "style": "reversal",
+                       "mirror_name": "RSI high"}],
+         "filters": [{"when": "NewsMood above 0.1", "timeframe": "same"}]}
+    st = Strategy.from_dict(d)
+    assert uses_news(st.filters[0].for_side(1)) and not uses_news(Condition.parse("RSI(14) above 50"))
+    plain = Strategy.from_dict({**d, "filters": []}).run({"15m": df}, "15m", ["15m"])
+    out = st.run({"15m": df}, "15m", ["15m"])                       # no news attached at all
+    assert len(out) == len(plain) > 0
+    f = out["components"].iloc[0][-1]
+    assert f["passed"] and f["ignored"] == "no news"
+    blocked = st.run({"15m": df.assign(news_mood=-0.5)}, "15m", ["15m"])   # news known and bad: blocks buys
+    assert (blocked["direction"] < 0).all()

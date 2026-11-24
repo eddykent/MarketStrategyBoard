@@ -55,6 +55,11 @@ export function StatusBar({ status, now, onRefresh, onStrategiesChanged }: Props
         </button>
       </div>
 
+      {status?.news?.error && (
+        <p className="banner small" role="status">
+          News is off: {status.news.error}. News filters are being ignored (they pass) until Market Mood Board is running.
+        </p>
+      )}
       {status?.last_error && (
         <p className="banner" role="alert">
           Last download had a problem{status.failed_pairs.length ? ` (${status.failed_pairs.join(", ")})` : ""}:{" "}

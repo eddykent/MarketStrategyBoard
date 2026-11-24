@@ -176,7 +176,8 @@ export function SignalDetail({ signal: s, timeframes, method, onClose }: Props) 
                 <li key={i} className={c.passed ? "pass" : "fail"}>
                   <span className="mark" aria-label={c.passed ? "passed" : "blocked"}>{c.passed ? "✓" : "✗"}</span>
                   <span>{filterLabel(c, s.pair)} <span className="muted">[{c.timeframe}]</span>
-                    {c.counts === false && <span className="muted small" title={c.note}> (shown, not counted)</span>}</span>
+                    {c.counts === false && <span className="muted small" title={c.note}> (shown, not counted)</span>}
+                    {c.ignored && <span className="muted small" title="Market Mood Board wasn't running or had no news then, so this filter was ignored"> (ignored: {c.ignored})</span>}</span>
                   <span className="muted mono">{filterValue(c)}</span>
                 </li>
               ))}

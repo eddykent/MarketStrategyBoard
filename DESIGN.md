@@ -561,3 +561,11 @@ Without MMB running, news is unknown: `news_mood` is NaN, a news filter blocks, 
 **Known limits / next:** MMB's history covers days, not a year, so backtests with news filters only judge the
 recent weeks. MMB tags many general stock articles to USD (the "$" sign): noisy for USD pairs; worth tightening
 in MMB. News windows (scheduled releases) as a second chaos window for the stop modes needs an economic calendar.
+- **No news = filter ignored (Edward, 2026-11-24):** a filter on `NewsMood` passes where the news value is unknown
+  (Market Mood Board not running, or before its history), and the signal's filter shows "(ignored: no news)".
+  The status bar warns when Market Mood Board can't be reached. Backtests therefore treat news filters as
+  "no opinion" before MMB's history starts.
+- **Contrarian news filters:** filters are written for the buy side and mirrored, so `NewsMood below -0.1` buys on
+  bad news and sells on good news; `NewsMood above 0.1` follows the news.
+- **Economic calendar (decided 2026-11-24):** official calendars, collected by Market Mood Board (fundamentals),
+  read by ForexStrategyBoard (technicals) over its API, like news.

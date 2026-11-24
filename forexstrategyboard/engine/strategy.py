@@ -202,10 +202,17 @@ class Strategy:
                 else:
                     fev = evaluators.setdefault(ftf, Evaluator(bars[ftf]))
                     passed, fl, fr = condition_asof(fcond, fev, bars[ftf].index, ftf, bar_close(idx, tf))
+                ignored = np.zeros(len(idx), dtype=bool)
+                if uses_news(fcond):
+                    # No news known (Market Mood Board not running, or before its history): the filter is
+                    # ignored rather than blocking, and the signal says so.
+                    ignored = ~np.isfinite(np.asarray(fl, dtype=float))
+                    passed = np.asarray(passed, dtype=bool) | ignored
                 keep &= passed
-                for c, p, lv, rv in zip(comps, passed, fl, fr):
+                for c, p, lv, rv, ig in zip(comps, passed, fl, fr, ignored):
                     c.append({"kind": "filter", "condition": str(fcond), "timeframe": ftf or flt.timeframe,
-                              "left": _num(lv), "right": _num(rv), "passed": bool(p)})
+                              "left": _num(lv), "right": _num(rv), "passed": bool(p),
+                              **({"ignored": "no news"} if ig else {})})
 
             if not keep.any():
                 continue
@@ -224,6 +231,15 @@ class Strategy:
         out.index.name = "time"
         out["direction"] = out["direction"].astype(int)
         return out
+
+
+NEWS_INDICATORS = frozenset({"NEWSMOOD"})          # registry names, upper case
+
+
+def uses_news(cond: Condition) -> bool:
+    """True when a condition reads news (from Market Mood Board) on either side."""
+    refs = [cond.left] + ([cond.right] if isinstance(cond.right, Ref) else [])
+    return any(str(getattr(r, "name", "")).upper() in NEWS_INDICATORS for r in refs)
 
 
 # --- exits: where the stop and target go -----------------------------------------------------------
