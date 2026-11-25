@@ -754,6 +754,19 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
 - ✓ Finder v4 (2026-11-25, Edward): exit signals for every indicator, optional cuts, rank on average R / low
   end of the range / Sharpe / win rate, local search and a genetic algorithm next to random (details in the
   add-on's DESIGN.md). The finder dialog has Algorithm, exit set, Cuts on/off and Rank on controls
+- ✓ Edward's UI review (changes-20261125.txt), 2026-11-25: "Instruments" in the top bar; Data feeds in a
+  pop-up; Signals card with Latest / History tabs, Verdict / ATR / Score columns off, Stop loss / Take profit on,
+  "completed candles" explained, Export / Import buttons with dialogs (last N days / newest N; import under a
+  strategy name); strength filters name their method (RSI / Stochastic) and timeframe; Spreads by hour card
+  dropped; correlations fetch every lag up to 10 when opened; Strategies dialog closes only from Close, Export /
+  Import buttons, red Delete with confirm, padlocked backtest panel without the add-on; finder form as a table,
+  max-combinations arrows fixed (min 0), % at the right of the bar, cuts only sort (badges), Tune per result,
+  green Save, Stop-while-caching ranks the cached triggers, exit set default back to the 11; backtest: bad
+  numbers coloured, taller drawdown / R-per-month panels, smoothed win rate vs 50% and overall, instrument /
+  timeframe filters, Exit column (take profit / stop loss / exit signal / time limit), "Held" tooltip, Instrument
+- PARKED with the chart overhaul (Edward): busy default chart, load speed, clearer panels, TradingView-style
+  indicators (MACD histogram, PSAR dots...), pattern labels near their pattern, BID / ASK as a switchable view;
+  "Entry price" column (parked by Edward)
 - Finder exits: trailing stops and time exits (close after N candles) as more exit choices
 - Finder: news, Event, COT/Retail/RateDiff/Commodity filters (exit signals done); track record split by news
 - Finder pause survives a restart (save the cache to disk)?

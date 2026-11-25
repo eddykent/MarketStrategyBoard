@@ -427,3 +427,31 @@ a.small-btn.primary { color: #fff; }
 .locked-ghost { display: flex; gap: 18px; margin-top: 8px; color: var(--muted); }
 .locked-ghost span { padding: 10px 14px; border-radius: 6px; background: var(--surface-2, rgba(127,127,127,.1)); }
 .history.embedded { margin-top: 6px; }
+.finder-form { border-collapse: collapse; width: 100%; margin-bottom: 8px; }
+.finder-form th { text-align: left; vertical-align: top; white-space: nowrap; padding: 7px 14px 7px 0; font-weight: 600;
+                  width: 1%; color: var(--muted); }
+.finder-form td { padding: 5px 0; border-top: 1px solid var(--border); }
+.finder-form tr:first-child td, .finder-form tr:first-child th { border-top: 0; }
+.finder-form tr + tr th { border-top: 1px solid var(--border); }
+.finder-form .sub-row { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.finder-progress .progress-line { display: flex; align-items: center; gap: 10px; }
+.finder-progress .progress-line progress { flex: 1; }
+.finder-progress .pct { min-width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.cut-badge { margin-left: 6px; font-size: 11px; font-weight: 600; }
+.pill.bad { background: var(--warn-bg); color: var(--sell); }
+.row-actions { white-space: nowrap; }
+.bad-text { color: var(--sell); font-weight: 600; }
+.meh-text { color: var(--warn-fg); }
+.stat-grid > div.bad { border-color: var(--sell); background: color-mix(in srgb, var(--sell) 10%, var(--surface)); }
+.stat-grid > div.bad strong { color: var(--sell); }
+.stat-grid > div.meh { border-color: var(--warn-fg); }
+.stat-grid > div.meh strong { color: var(--warn-fg); }
+.backtest-filter { gap: 12px; margin: 6px 0; }
+/* the trade list: more room per cell (Edward: "a bit cramped") */
+.trades table td, .trades table th { padding: 5px 10px; white-space: nowrap; }
+.trades table tbody tr:nth-child(even) { background: color-mix(in srgb, var(--border) 25%, transparent); }
+.exit-kind { font-size: 12px; }
+.exit-take { color: var(--good-fg); }
+.exit-stop { color: var(--sell); }
+.exit-exit { color: var(--buy); }
+.exit-time { color: var(--muted); }
