@@ -1,0 +1,55 @@
+# The customer wiki (Kept #55): ships with the board. How to USE it: guides, tutorials, the API, the maths a user
+# needs. The inner workings in full detail live in the PRIVATE Boards Wiki (Documents\BoardsWiki), never here.
+# Build or preview with the Boards Wiki's venv:
+#   ..\BoardsWiki\.venv\Scripts\python.exe -m mkdocs serve -f wiki\mkdocs.yml
+site_name: ForexStrategyBoard guide
+site_description: How to use ForexStrategyBoard
+docs_dir: docs
+site_dir: site
+not_in_nav: |
+  /templates/
+
+theme:
+  name: material
+  palette:
+    - scheme: default
+      primary: blue
+      accent: red
+      toggle: {icon: material/weather-night, name: Dark mode}
+    - scheme: slate
+      primary: blue
+      accent: red
+      toggle: {icon: material/weather-sunny, name: Light mode}
+  features: [navigation.sections, navigation.indexes, navigation.top, search.highlight, content.code.copy]
+  icon:
+    logo: material/chart-line
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc: {permalink: true}
+  - pymdownx.details
+  - pymdownx.tabbed: {alternate_style: true}
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.arithmatex: {generic: true}
+
+extra_javascript:
+  - javascripts/katex.js
+  - https://unpkg.com/katex@0.16.11/dist/katex.min.js
+  - https://unpkg.com/katex@0.16.11/dist/contrib/auto-render.min.js
+extra_css:
+  - https://unpkg.com/katex@0.16.11/dist/katex.min.css
+  - stylesheets/extra.css
+
+nav:
+  - Welcome: index.md
+  - Getting started: getting-started.md
+  - Guides:
+      - Divergences, bounces and breakouts: guides/divergences-and-levels.md
+  - API: api.md

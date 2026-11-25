@@ -1,0 +1,6 @@
+/* Board colours: buys blue, sells red (Edward's favourite is blue). */
+:root { --buy: #1e6fd9; --sell: #d93a3a; }
+.buy { color: var(--buy); font-weight: 600; }
+.sell { color: var(--sell); font-weight: 600; }
+/* "At a glance" box at the top of each algorithm page */
+.glance { border-left: 4px solid var(--buy); padding: .4rem .9rem; background: rgba(30, 111, 217, .06); border-radius: 4px; }
