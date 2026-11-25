@@ -789,6 +789,14 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
 - ✓ RiskMood filter: Market Mood Board's risk on / risk off gauge, the same for every pair (Kept #20)
 - ✓ Batch 2: COT, Retail (order/position books, Kept #30), RateDiff and Commodity filters
 - ✓ Housekeeping (Kept #28): the old build folder (with an fxboard copy) and the FXBoard data folder removed
+- ✓ Crowd filter (2026-11-25): IG and Myfxbook retail positioning from Market Mood Board (ig / myfxbook / both,
+  stale after 2 h). No readings until Edward's accounts are in MMB Setup
+- ✓ `between` condition (Kept #53), with tuning of both bounds and the condition dialog option
+- ✓ Divergences (Kept #51): RSI, MACD line, MACD histogram, Stochastic, CCI; regular + hidden; `keep` for filters;
+  lines on charts with the oscillator panel
+- ✓ Bounces, breakouts, retests, fakeouts (Kept #52) at SR zones, daily and weekly pivots; break margin 0.5 ATR;
+  the SR rule that could never fire fixed
+- ✓ Customer wiki frame (Kept #55) in `wiki/`, first guide (divergences, bounces, breakouts)
 
 - ✓ Finder v2 (2026-11-25): window, up to 3 AND triggers and 6 filters, exit signals with/without/both, stop
   mode, grid search, pause/resume/stop, 10 results with details; backtest trades table and stop mode; signal
