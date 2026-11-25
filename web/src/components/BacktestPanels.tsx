@@ -126,6 +126,7 @@ type Stats = { trades: number; expectancy_r: number | null; win_rate: number | n
 interface Tuned {
   params: Record<string, Record<string, number>>; changed: boolean; steps: string[]; tried: number;
   design: Stats; test: Stats; neighbours_r: number | null; details: Details; strategy: StrategyFile; when: string[];
+  filters_when?: string[]; exit_when?: string | null; start?: number; best?: number; rank_by?: RankBy;
 }
 interface Find {
   name: string; trigger: string; triggers: string[]; filters: number[]; exit: number; exit_signal: number;
@@ -425,8 +426,9 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
             <span className="muted small">With no minimum, flukes with a handful of trades can top the list: "low end of the R range" ranks them down.</span>}
         </div>
         <div className="opt-row">
-          <label title="After the search: nudge each trigger's settings (e.g. RSI 14 -> 11) one step at a time on the older
-data only, for the best few finds. The newer data stays unseen until the end. Slower: each new setting is cached.">
+          <label title="After the search: nudge every indicator setting and level in the best few finds (triggers, filters
+and the exit signal, e.g. RSI 14 -> 11, RSI 30 -> 25, EMA 50 -> 62) one step at a time, on the older data only.
+The newer data stays unseen until the end. Slower: each new setting is cached.">
             Tune the best <select value={tune} onChange={(e) => setTune(Number(e.target.value))}>
               {[0, 1, 3, 5, 10].map((v) => <option key={v} value={v}>{v === 0 ? "none" : v}</option>)}</select></label>
 
@@ -555,8 +557,10 @@ data only, for the best few finds. The newer data stays unseen until the end. Sl
                       </>}
                       {f.tuned && <>
                         <dt>Tuning</dt><dd>{f.tuned.changed
-                          ? <>{f.tuned.steps.join("; ")}. One step either side averages {r2(f.tuned.neighbours_r)} on design data
-                              ({(f.tuned.neighbours_r ?? -9) >= (f.tuned.design.expectancy_r ?? 0) - 0.1 ? "a broad hill: good sign" : "a sharp peak: be wary"}).</>
+                          ? <>{f.tuned.steps.join("; ")}. One step either side averages {fmtFit(f.tuned.neighbours_r, f.tuned.rank_by)} on design data
+                              against {fmtFit(f.tuned.best, f.tuned.rank_by)} at the tuned settings
+                              ({(f.tuned.neighbours_r ?? -9) >= (f.tuned.best ?? 0) - 0.5 * Math.abs((f.tuned.best ?? 0) - (f.tuned.start ?? 0)) - 0.02
+                                ? "a broad hill: good sign" : "a sharp peak: be wary"}).</>
                           : "the standard settings were already best on design data"} {f.tuned.tried} settings tried.</dd>
                       </>}
                       <dt>Period</dt><dd>{d.first ? new Date(d.first).toLocaleDateString() : "–"} to {d.last ? new Date(d.last).toLocaleDateString() : "–"}</dd>
