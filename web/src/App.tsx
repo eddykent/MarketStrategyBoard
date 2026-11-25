@@ -5,9 +5,7 @@ import { SignalHistory } from "./components/SignalHistory";
 import { StatusBar } from "./components/StatusBar";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { PairChart } from "./components/PairChart";
-import { SpreadProfile } from "./components/SpreadProfile";
 import { CorrelationsCard } from "./components/CorrelationsCard";
-import { FeedsCard } from "./components/FeedsCard";
 import { SignalDetail } from "./components/SignalDetail";
 import { SignalModal } from "./components/SignalModal";
 import { StrengthHeatmap } from "./components/StrengthHeatmap";
@@ -84,7 +82,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <StatusBar status={status} now={now} onRefresh={refresh}
+      <StatusBar status={status} now={now} onRefresh={refresh} version={version}
                  onStrategiesChanged={() => setStrategiesVersion((v) => v + 1)} />
       {error && <p className="banner" role="alert">{error}</p>}
       {!version && !error && <p className="empty">Loading the latest data…</p>}
@@ -107,11 +105,11 @@ export default function App() {
           selected={selected ? signalKey(selected) : null}
           signalIO={(status?.plugins ?? []).some((p) => p.features.includes("signal_io"))}
           onSelect={setSelected}
+          history={<ErrorBoundary label="the signal history">
+            <SignalHistory version={version} embedded
+                           withResults={(status?.plugins ?? []).some((p) => p.features.includes("track_record"))} />
+          </ErrorBoundary>}
         />
-        <ErrorBoundary label="the signal history">
-          <SignalHistory version={version}
-                         withResults={(status?.plugins ?? []).some((p) => p.features.includes("track_record"))} />
-        </ErrorBoundary>
         <SignalModal open={selected !== null} onClose={closeSignal}>
           {selected && (
             <ErrorBoundary label="the signal details">
@@ -123,11 +121,9 @@ export default function App() {
         <ErrorBoundary label="the chart">
           <PairChart pairs={status?.pairs ?? []} timeframes={status?.timeframes ?? []} version={version} />
         </ErrorBoundary>
-        <ErrorBoundary label="the spreads">
-          <SpreadProfile version={version} />
-        </ErrorBoundary>
+        {/* Spreads by hour dropped (Edward, 2026-11-25): not needed on the dashboard; the data stays for filters and
+            stop modes. Data feeds moved into a pop-up from the top bar. */}
         <ErrorBoundary label="the correlations">
-          <FeedsCard version={version} />
           <CorrelationsCard version={version} />
         </ErrorBoundary>
       </main>

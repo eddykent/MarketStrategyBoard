@@ -408,3 +408,22 @@ tr.row.open td { background: color-mix(in srgb, var(--buy) 12%, var(--surface));
 .pair-chips { flex-wrap: wrap; gap: 4px 8px; }
 .finds tr.tuned-row td { border-top: 0; padding-top: 0; font-style: italic; }
 .num-input.wide { width: 9ch; }
+
+/* Edward's review (2026-11-25) */
+.small-btn.danger { background: var(--sell); border-color: var(--sell); color: #fff; }
+.small-btn.save, button.save { background: #1e8a4c; border-color: #1e8a4c; color: #fff; }
+a.small-btn { display: inline-block; text-decoration: none; color: inherit; }
+a.small-btn.primary { color: #fff; }
+.modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+.modal-head h2 { margin: 0; font-size: 16px; }
+.modal.wide { width: min(1100px, 94vw); }
+.form-grid { display: grid; grid-template-columns: max-content 1fr; gap: 10px 14px; align-items: center; margin: 8px 0 12px; }
+.confirm { margin: 4px 0 12px; }
+.tabs.inline { margin-top: 0; border-bottom: 0; }
+.card-head.sub { margin-top: 4px; }
+.help { color: var(--muted); cursor: help; }
+.locked-panel { margin-top: 14px; padding: 12px; border: 1px dashed var(--border); border-radius: 8px; opacity: 0.6;
+                filter: grayscale(1); }
+.locked-ghost { display: flex; gap: 18px; margin-top: 8px; color: var(--muted); }
+.locked-ghost span { padding: 10px 14px; border-radius: 6px; background: var(--surface-2, rgba(127,127,127,.1)); }
+.history.embedded { margin-top: 6px; }

@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, type StrategyFile, type StrategyInfo } from "../api";
 import { BacktestPanel, FinderPanel, useStopModes } from "./BacktestPanels";
 import { StopModesPanel } from "./StopModesPanel";
 import { ConditionField } from "./ConditionDialog";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { Confirm } from "./Dialog";
 
 type Exit = Record<string, number | string>;
 const EXIT_KINDS: Record<string, string> = { atr: "ATR", pips: "pips", indicator: "indicator", rr: "x the stop" };
@@ -41,13 +42,9 @@ export function StrategyBuilder({ onChanged, features = [] }: { onChanged: () =>
   const reload = () => api.strategies().then((r) => setList(r.strategies)).catch((e: Error) => say(e.message, true));
   const say = (text: string, bad = false) => setMessage({ text, bad });
 
-  useEffect(() => {
-    const d = dialog.current;
-    if (!d) return;
-    const onClick = (e: MouseEvent) => { if (e.target === d) d.close(); };
-    d.addEventListener("click", onClick);
-    return () => d.removeEventListener("click", onClick);
-  }, []);
+  // No closing on a click beside the dialog (Edward, 2026-11-25): only the Close button (or Esc) closes it.
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const hasBacktest = features.includes("backtest");
 
   const open = () => { setMessage(null); reload(); dialog.current?.showModal(); };
 
@@ -83,6 +80,7 @@ export function StrategyBuilder({ onChanged, features = [] }: { onChanged: () =>
 
   const remove = () => {
     if (!draft) return;
+    setConfirmDelete(false);
     api.deleteStrategy(draft.id).then(() => { setDraft(null); say("Deleted."); reload(); onChanged(); })
       .catch((e: Error) => say(e.message, true));
   };
@@ -139,12 +137,12 @@ export function StrategyBuilder({ onChanged, features = [] }: { onChanged: () =>
       <dialog ref={dialog} className="modal wide-modal" aria-labelledby="builder-title">
         <div className="card-head">
           <h3 id="builder-title">Strategies</h3>
-          <button className="link" onClick={() => dialog.current?.close()}>Close ✕</button>
+          <button className="small-btn" onClick={() => dialog.current?.close()}>Close ✕</button>
         </div>
         <div className="builder">
           <div className="builder-list">
             <button className="primary small-btn" onClick={create}>+ New strategy</button>
-            <button className="small-btn" onClick={() => fileInput.current?.click()}>Import .json…</button>
+            <button className="small-btn" onClick={() => fileInput.current?.click()} title="Load a strategy from a .json file">Import</button>
             {features.includes("finder") && (
               <button className="small-btn" onClick={() => { setFinding(true); setDraft(null); }}>Find strategies…</button>)}
             <input ref={fileInput} type="file" accept=".json,application/json" hidden
@@ -244,23 +242,34 @@ export function StrategyBuilder({ onChanged, features = [] }: { onChanged: () =>
                                   placeholder="e.g. RSI(14) crosses_above 70"
                                   onChange={(t) => set({ exits: { ...(draft.exits ?? {}), when: t || undefined } })} />
                 </div>
-                {features.includes("backtest") && stopModes.length > 0 && (
+                {hasBacktest && stopModes.length > 0 && (
                   <div className="builder-row small">
                     <span className="row-label" title="How the stop behaves in the rollover and news window. Only changes 15m and 1h trades.">Stop mode</span>
                     <select value={draft.exits?.stop_mode ?? "broker"} disabled={readOnly}
                             onChange={(e) => set({ exits: { ...(draft.exits ?? {}), stop_mode: e.target.value === "broker" ? undefined : e.target.value } })}>
                       {stopModes.map((m) => <option key={m.mode} value={m.mode}>{m.label}</option>)}</select>
-                    <span className="muted small">used by its backtest; compare them all below</span>
+                    <span className="muted small">how the stop behaves around the rollover and news releases (15m and 1h)</span>
                   </div>
                 )}
 
                 <div className="modal-actions">
-                  <a className="link" href={`/api/strategies/${draft.id}?download=true`} download>Export .json</a>
-                  {!readOnly && !isNew && <button className="link" onClick={remove}>Delete</button>}
+                  <a className="small-btn" href={`/api/strategies/${draft.id}?download=true`} download title="Save this strategy as a .json file">Export</a>
+                  {!readOnly && !isNew && <button className="small-btn danger" onClick={() => setConfirmDelete(true)}>Delete</button>}
                   {!readOnly && <button className="primary" onClick={() => save(!isNew)}>Save</button>}
                 </div>
-                {features.includes("backtest") && !isNew && <BacktestPanel key={draft.id} strategyId={draft.id} />}
-                {features.includes("backtest") && !isNew && <StopModesPanel key={"stops-" + draft.id} strategyId={draft.id} />}
+                <Confirm open={confirmDelete} title="Delete this strategy?" confirm="Delete" onConfirm={remove}
+                         onCancel={() => setConfirmDelete(false)}
+                         message={<p>"{draft.name}" will be deleted. Its logged signals stay in the history. This can't be undone
+                           (export it first if you might want it back).</p>} />
+                {hasBacktest && !isNew && <BacktestPanel key={draft.id} strategyId={draft.id} />}
+                {hasBacktest && !isNew && <StopModesPanel key={"stops-" + draft.id} strategyId={draft.id} />}
+                {!hasBacktest && !isNew && (
+                  <div className="locked-panel" aria-disabled="true">
+                    <p><span aria-hidden="true">🔒</span> <strong>Backtest</strong> and the <strong>stop modes check</strong> come with the
+                      ForexStrategyBoard Backtest add-on.</p>
+                    <div className="locked-ghost"><span>Trades</span><span>Won</span><span>Per trade</span><span>Max drawdown</span></div>
+                  </div>
+                )}
               </>
             )}
           </ErrorBoundary></div>

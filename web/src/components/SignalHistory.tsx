@@ -18,8 +18,10 @@ const KEY = "fsb.history.open";
 const key = (x: { strategy: string; pair: string; timeframe: string; time: string; signal: string }) =>
   `${x.strategy}|${x.pair}|${x.timeframe}|${Date.parse(x.time)}|${x.signal}`;
 
-export function SignalHistory({ version, withResults }: { version: string | null; withResults: boolean }) {
-  const [open, setOpen] = useState(() => { try { return localStorage.getItem(KEY) === "1"; } catch { return false; } });
+export function SignalHistory({ version, withResults, embedded = false }: { version: string | null; withResults: boolean;
+                                                                            embedded?: boolean }) {
+  const [openState, setOpen] = useState(() => { try { return localStorage.getItem(KEY) === "1"; } catch { return false; } });
+  const open = embedded || openState;          // as a tab in the Signals card (Edward, 2026-11-25) it's always open
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [strategy, setStrategy] = useState("");
@@ -59,11 +61,11 @@ export function SignalHistory({ version, withResults }: { version: string | null
   const cols: Column<Row>[] = [
     { key: "seen", label: "Seen", render: (r) => new Date(r.seen).toLocaleString([], { dateStyle: "short", timeStyle: "short" }) },
     { key: "strategy_name", label: "Strategy" },
-    { key: "pair", label: "Pair" },
+    { key: "pair", label: "Instrument" },
     { key: "timeframe", label: "TF" },
     { key: "side", label: "Side", render: (r) => <span className={r.side === "BUY" ? "buy-text" : "sell-text"}>{r.side}</span> },
     { key: "signal", label: "Signal" },
-    { key: "verdict", label: "Verdict", title: "What the currency strength filters said" },
+    { key: "verdict", label: "Filters", title: "What the signal's filters said when it was logged" },
     ...(withResults ? [
       { key: "outcome", label: "Result", render: (r: Row) => r.outcome ?? "–" } as Column<Row>,
       { key: "r", label: "R", num: true, title: "Result in multiples of the risk, after spread",
@@ -71,6 +73,27 @@ export function SignalHistory({ version, withResults }: { version: string | null
     ] : []),
   ];
 
+  const body = open && (error ? <p className="banner small">{error}</p> : !rows ? <p className="empty">Loading…</p> : (
+    <RowsTable rows={filtered} columns={cols} placeholder="Search instrument, signal, strategy…"
+      rowClass={(r) => (r.r == null ? undefined : r.r > 0 ? "row-win" : r.r < 0 ? "row-loss" : undefined)}
+      extra={<>
+        <select value={strategy} onChange={(e) => setStrategy(e.target.value)} aria-label="Strategy">
+          <option value="">All strategies</option>{strategies.map((s) => <option key={s}>{s}</option>)}</select>
+        {withResults && <select value={result} onChange={(e) => setResult(e.target.value)} aria-label="Result">
+          <option value="">Any result</option><option value="win">Won</option><option value="loss">Lost</option>
+          <option value="open">Still open / unknown</option></select>}
+      </>}
+      empty="No signals match." />
+  ));
+  if (embedded) {
+    return (
+      <div className="history embedded">
+        <p className="muted small">Every logged signal{withResults ? ", with how it went under its strategy's exits" : ""}.</p>
+        {body}
+        {!withResults && <p className="muted small">Results per signal come with the ForexStrategyBoard Backtest add-on.</p>}
+      </div>
+    );
+  }
   return (
     <section className="card history">
       <div className="card-head">

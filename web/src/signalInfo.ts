@@ -28,7 +28,12 @@ export function filtersOf(s: Signal): Component[] {
 
 export function filterLabel(c: Component, pair: string): string {
   if (c.name === "currency strength") {
-    return `Currency strength agrees (${pair.slice(0, 3)} vs ${pair.slice(3)})`;
+    // which strength it was (Edward, 2026-11-25): computed here from RSI or Stochastic across each currency's pairs,
+    // not from news (Market Mood Board) or a forecast
+    const m = (c as Component & { method?: string; timeframe?: string });
+    const how = m.method === "stoch" ? "Stochastic" : m.method === "rsi" ? "RSI" : m.method ?? "";
+    return `Currency strength agrees (${pair.slice(0, 3)} vs ${pair.slice(3)}${how ? `, ${how}-based` : ""}`
+      + `${m.timeframe ? ` on ${m.timeframe}` : ""})`;
   }
   return c.condition ?? c.name ?? "filter";
 }

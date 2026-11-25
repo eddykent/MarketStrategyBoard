@@ -1,16 +1,21 @@
+import { useState } from "react";
 import type { Status } from "../api";
 import { StrategyBuilder } from "./StrategyBuilder";
+import { Dialog } from "./Dialog";
+import { FeedsCard } from "./FeedsCard";
 import { ago, countdown, when } from "../format";
 
 interface Props {
   status: Status | null;
   now: number;
+  version: string | null;
   onRefresh: () => void;
   onStrategiesChanged: () => void;
 }
 
-export function StatusBar({ status, now, onRefresh, onStrategiesChanged }: Props) {
+export function StatusBar({ status, now, version, onRefresh, onStrategiesChanged }: Props) {
   const busy = status?.refreshing ?? false;
+  const [feeds, setFeeds] = useState(false);
   return (
     <header className="statusbar">
       <div className="brand">
@@ -39,7 +44,7 @@ export function StatusBar({ status, now, onRefresh, onStrategiesChanged }: Props
           <dd className="mono">{countdown(status?.next_refresh ?? null, now)}</dd>
         </div>
         <div>
-          <dt>Pairs</dt>
+          <dt>Instruments</dt>
           <dd>
             {status ? `${status.pairs_loaded}/${status.pairs_total}` : "–"}
             <span className="muted"> · {status?.provider ?? "–"}</span>
@@ -48,6 +53,10 @@ export function StatusBar({ status, now, onRefresh, onStrategiesChanged }: Props
       </dl>
 
       <div className="controls">
+        <button onClick={() => setFeeds(true)} title="Where the board's data comes from and whether each feed is working">Data feeds</button>
+        <Dialog open={feeds} title="Data feeds" onClose={() => setFeeds(false)} wide>
+          <FeedsCard version={version} />
+        </Dialog>
         <StrategyBuilder onChanged={onStrategiesChanged}
                          features={(status?.plugins ?? []).flatMap((p) => p.features)} />
         <button className="primary" onClick={onRefresh} disabled={busy}>
