@@ -193,3 +193,30 @@ def test_zones_shade_where_a_condition_holds():
 def test_bad_zone_is_a_clear_error():
     with pytest.raises(ValueError):
         chart_data(BASE, "EURUSD", "1h", zones=["RSI wobbles 3"])
+
+
+def test_divergences_are_drawn_as_lines_with_their_oscillator_panel():
+    d = chart_data(BASE, "EURUSD", "1h", bars=300, conditions=["RSIDiv.bull above 0", "MACDHistDiv.hidden_bear above 0"])
+    divs = d["patterns"]
+    assert divs and all(len(p["points"]) == 2 and "divergence" in p["name"] for p in divs)
+    assert {p["side"] for p in divs} <= {1, -1}
+    names = {p["name"] for p in divs}
+    assert any(n.startswith("Bullish RSI") or n.startswith("Bearish RSI") for n in names)
+    panels = [p["id"] for p in d["panels"]]
+    assert "RSI(14)" in panels and "MACD(12,26,9)" in panels                    # the oscillators are shown too
+    assert not any(s["ref"].startswith(("RSIDiv", "MACDHistDiv")) for s in d["series"])   # not as 0/1 lines
+    for p in divs:                                    # the line joins two real swings, in time order
+        (t0, _), (t1, _) = p["points"]
+        assert t0 < t1 <= p["fired"]
+
+
+def test_a_signals_chart_keeps_its_held_divergence():
+    from forexstrategyboard.engine.registry import Evaluator
+    from forexstrategyboard.engine.conditions import Condition
+    bars = resample(BASE, "1h")
+    held = Condition.parse("RSIDiv(14,5,60,6).bull above 0").evaluate(Evaluator(bars))
+    later = [t for t, on, prev in zip(held.index[1:], held.iloc[1:], held.iloc[:-1]) if on and prev]
+    assert later                                      # a candle where the divergence is held on, not new
+    d = chart_data(BASE, "EURUSD", "1h", bars=300, end=later[-1], conditions=["RSIDiv(14,5,60,6).bull above 0"],
+                   focus=later[-1])
+    assert len(d["patterns"]) == 1 and pd.Timestamp(d["patterns"][0]["fired"]) < later[-1]

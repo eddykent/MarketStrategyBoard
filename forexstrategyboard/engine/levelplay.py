@@ -29,7 +29,9 @@ import pandas as pd
 from forexstrategyboard.engine.indicators import _per_column, atr
 from forexstrategyboard.engine.levels import pivots_daily, pivots_weekly, support_resistance
 
-TOUCH, MARGIN, WITHIN = 0.15, 0.1, 20
+# margin 0.5 ATR (was 0.1, 2026-11-25 scripts/margin_study.py): at 0.1 a "break" was 15% of 1h candles and a
+# fakeout 14% (levels are dense); at 0.5 they are about 6% and 2%. No margin made an edge by itself.
+TOUCH, MARGIN, WITHIN = 0.15, 0.5, 20
 OUTPUTS = ("bounce_bull", "bounce_bear", "break_bull", "break_bear", "retest_bull", "retest_bear",
            "fakeout_bull", "fakeout_bear")
 MIRROR = {k: k.replace("bull", "BEAR").replace("bear", "bull").replace("BEAR", "bear") for k in OUTPUTS}

@@ -59,6 +59,9 @@ class Indicator:
     # Patterns: drawn as shapes on the candles rather than as a line. Called with the candles and
     # parameters; returns a list of drawable patterns (see engine/patterns.py, Pattern.to_dict).
     draw: Callable | None = None
+    # Drawn over the candles on charts too (same call and format as `draw`), but NOT a chart pattern: it keeps
+    # its normal condition builder and isn't slow for the finder (divergences: a line between the two swings).
+    overlay: Callable | None = None
 
     def __post_init__(self):
         if self.kind == "oscillator" and self.centre is None:
@@ -247,7 +250,8 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "max_gap candles apart. 1 on that candle (keep > 1 holds it on that many candles: keep 10 = 'a "
               "divergence in the last 10 candles', for filters). e.g. 'RSIDiv.bull above 0' with 'RSI below 40'",
               bounds=(0, 1), mirror_outputs={"bull": "bear", "bear": "bull", "hidden_bull": "hidden_bear",
-                                              "hidden_bear": "hidden_bull"}),
+                                              "hidden_bear": "hidden_bull"},
+              overlay=dv.overlay_for("rsi")),
     Indicator("MACDDiv", dv.macd_divergence, ("high", "low", "close"),
               {"fast": 12, "slow": 26, "signal": 9, "order": 5, "max_gap": 60, "keep": 1},
               ("bull", "bear", "hidden_bull", "hidden_bear"), "paired",
@@ -258,7 +262,8 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "max_gap candles apart. 1 on that candle (keep > 1 holds it on that many candles: keep 10 = 'a "
               "divergence in the last 10 candles', for filters). e.g. 'MACDDiv.bull above 0' with 'RSI below 40'",
               bounds=(0, 1), mirror_outputs={"bull": "bear", "bear": "bull", "hidden_bull": "hidden_bear",
-                                              "hidden_bear": "hidden_bull"}),
+                                              "hidden_bear": "hidden_bull"},
+              overlay=dv.overlay_for("macd")),
     Indicator("MACDHistDiv", dv.macd_hist_divergence, ("high", "low", "close"),
               {"fast": 12, "slow": 26, "signal": 9, "order": 5, "max_gap": 60, "keep": 1},
               ("bull", "bear", "hidden_bull", "hidden_bear"), "paired",
@@ -269,7 +274,29 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "max_gap candles apart. 1 on that candle (keep > 1 holds it on that many candles: keep 10 = 'a "
               "divergence in the last 10 candles', for filters). e.g. 'MACDHistDiv.bull above 0' with 'RSI below 40'",
               bounds=(0, 1), mirror_outputs={"bull": "bear", "bear": "bull", "hidden_bull": "hidden_bear",
-                                              "hidden_bear": "hidden_bull"}),
+                                              "hidden_bear": "hidden_bull"},
+              overlay=dv.overlay_for("macd_hist")),
+    Indicator("StochDiv", dv.stoch_divergence, ("high", "low", "close"),
+              {"n": 14, "smooth": 3, "order": 5, "max_gap": 60, "keep": 1},
+              ("bull", "bear", "hidden_bull", "hidden_bear"), "paired",
+              "Divergence between price and the Stochastic %K: bull = price lower low, oscillator higher low (reversal up); bear = "
+              "price higher high, oscillator lower high; hidden_bull = price higher low, oscillator lower low "
+              "(uptrend continuation); hidden_bear the opposite. Swings are confirmed pivots ('order' candles each "
+              "side), so it fires 'order' candles after the second swing, never earlier; the two swings at most "
+              "max_gap candles apart. 1 on that candle (keep > 1 holds it on that many candles, for filters). "
+              "e.g. 'StochDiv.bull above 0' with 'Stochastic below 30'",
+              bounds=(0, 1), mirror_outputs={"bull": "bear", "bear": "bull", "hidden_bull": "hidden_bear",
+                                              "hidden_bear": "hidden_bull"}, overlay=dv.overlay_for("stoch")),
+    Indicator("CCIDiv", dv.cci_divergence, ("high", "low", "close"), {"n": 20, "order": 5, "max_gap": 60, "keep": 1},
+              ("bull", "bear", "hidden_bull", "hidden_bear"), "paired",
+              "Divergence between price and CCI: bull = price lower low, oscillator higher low (reversal up); bear = "
+              "price higher high, oscillator lower high; hidden_bull = price higher low, oscillator lower low "
+              "(uptrend continuation); hidden_bear the opposite. Swings are confirmed pivots ('order' candles each "
+              "side), so it fires 'order' candles after the second swing, never earlier; the two swings at most "
+              "max_gap candles apart. 1 on that candle (keep > 1 holds it on that many candles, for filters). "
+              "e.g. 'CCIDiv.bull above 0' with 'CCI below -100'",
+              bounds=(0, 1), mirror_outputs={"bull": "bear", "bear": "bull", "hidden_bull": "hidden_bear",
+                                              "hidden_bear": "hidden_bull"}, overlay=dv.overlay_for("cci")),
     Indicator("SRPlay", lp.sr_play, ("open", "high", "low", "close"),
               {"order": 5, "lookback": 300, "tolerance": 0.25, "min_touches": 2, "touch": lp.TOUCH, "margin": lp.MARGIN,
                "within": lp.WITHIN}, ("bounce_bull", "bounce_bear", "break_bull", "break_bear", "retest_bull", "retest_bear", "fakeout_bull", "fakeout_bear"), "paired",

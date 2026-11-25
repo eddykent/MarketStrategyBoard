@@ -10,7 +10,7 @@ from forexstrategyboard.engine.divergence import divergence
 from forexstrategyboard.engine.registry import INDICATORS, Evaluator
 from tests.test_conditions import candles
 
-NEW = ["RSIDIV", "MACDDIV", "MACDHISTDIV", "SRPLAY", "PIVOTPLAY", "PIVOTPLAYW"]
+NEW = ["RSIDIV", "MACDDIV", "MACDHISTDIV", "STOCHDIV", "CCIDIV", "SRPLAY", "PIVOTPLAY", "PIVOTPLAYW"]
 
 
 def zigzag(points, n):
@@ -60,12 +60,12 @@ def test_swings_too_far_apart_are_not_compared():
 
 # --- bounces and breakouts ------------------------------------------------------------------------------------------
 
-def _play(rows, sup=1.0, res=1.1, atr=0.01, within=20):
+def _play(rows, sup=1.0, res=1.1, atr=0.01, within=20, margin=0.1):
     """Levels are fixed unless given per candle (after a real breakout they move: the old resistance is support)."""
     o, h, lo, c = (np.array(x, float) for x in zip(*rows))
     n = len(c)
     sup, res = (np.broadcast_to(np.asarray(x, float), (n,)).copy() for x in (sup, res))
-    return lp.play(o, h, lo, c, np.full(n, atr), sup, res, within=within)
+    return lp.play(o, h, lo, c, np.full(n, atr), sup, res, margin=margin, within=within)
 
 
 def test_bounce_fakeout_and_break_at_a_level():
@@ -146,3 +146,9 @@ def test_keep_holds_a_divergence_on_for_use_as_a_filter():
     assert list(np.flatnonzero(held.to_numpy())) == [33, 34, 35, 36, 37]
     cond = Condition.parse("RSIDiv(14,5,60,10).bull above 0")
     assert str(cond.mirrored()) == "RSIDiv(14,5,60,10).bear above 0"
+
+
+def test_the_default_margin_makes_breaks_rarer():
+    assert lp.MARGIN == 0.5
+    row = (1.090, 1.103, 1.089, 1.103)               # 0.3 ATR above resistance
+    assert _play([row], margin=0.1)["break_bull"][0] == 1 and _play([row], margin=lp.MARGIN)["break_bull"][0] == 0

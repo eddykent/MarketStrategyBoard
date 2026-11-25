@@ -136,7 +136,8 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
   const seenGroup = new Set<string>();
   for (const p of chart.patterns ?? []) {
     const colour = p.side === 1 ? css("--buy") : css("--sell");
-    const group = p.side === 1 ? "Bullish patterns" : "Bearish patterns";
+    const kind = p.name.includes("divergence") ? "divergences" : "patterns";     // divergences: a line between two swings
+    const group = `${p.side === 1 ? "Bullish" : "Bearish"} ${kind}`;
     const metrics = Object.entries(p.metrics ?? {})
       .map(([k, v]) => `${k.replace(/_/g, " ")} ${typeof v === "number" ? +v.toFixed(2) : v}`).join(" · ");
     const hover = `<b>${p.name}</b><br>${metrics}${p.target != null ? `<br>target ${p.target.toPrecision(6)}` : ""}`;

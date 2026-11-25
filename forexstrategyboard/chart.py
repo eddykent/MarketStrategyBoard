@@ -97,13 +97,28 @@ def chart_data(base_candles: pd.DataFrame, pair: str, tf: str, base: str = "15m"
     drawings = []
     for text in list(refs_by_name):
         spec = refs_by_name[text].indicator
-        if spec.draw is not None:
-            found = spec.draw(df, *refs_by_name[text].params)
+        drawer = spec.draw or spec.overlay              # overlays (divergences) are drawn the same way
+        if drawer is not None:
+            found = drawer(df, *refs_by_name[text].params)
             lo, hi = window.index[0], window.index[-1]
             if focus is not None and text not in chosen:
-                found = [d for d in found if pd.Timestamp(d["fired"]) == focus]   # only the signal's own pattern
+                if spec.overlay is not None and "keep" in spec.params:
+                    # a divergence held on for `keep` candles: the signal can come up to keep - 1 candles later
+                    keep = int(refs_by_name[text].params[list(spec.params).index("keep")])
+                    at = df.index.searchsorted(focus)
+                    first = df.index[max(0, at - keep + 1)]
+                    found = [d for d in found if first <= pd.Timestamp(d["fired"]) <= focus]
+                else:
+                    found = [d for d in found if pd.Timestamp(d["fired"]) == focus]   # only the signal's own pattern
             drawings += [d for d in found if lo <= pd.Timestamp(d["points"][0][0]) and pd.Timestamp(d["fired"]) <= hi]
             del refs_by_name[text]
+            context = getattr(drawer, "context", None)  # e.g. a divergence: also show its oscillator's panel
+            if context is not None:
+                osc = Ref.parse(context(*Ref.parse(text).params))
+                emphasis.add(str(osc))
+                for out in osc.indicator.outputs:
+                    other = Ref(osc.name, osc.params, out)
+                    refs_by_name.setdefault(str(other), other)
     drawings = list({(d["name"], d["fired"]): d for d in drawings}.values())   # .top and .bottom: one each
 
     ev = Evaluator(df)

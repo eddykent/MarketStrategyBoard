@@ -1,5 +1,5 @@
 """Divergences between price and an oscillator (Kept #51, Edward 2026-11-25: "all possible divergences with a base
-set from MACD and RSI").
+set from MACD and RSI"; Stochastic and CCI added the same evening).
 
 Four kinds, each compared between two swing points of the same type (two lows, or two highs):
 
@@ -20,14 +20,19 @@ Outputs are 1 on the confirming candle, else 0. As a trigger: 'RSIDiv.bull above
 filter, e.g. 'RSI below 40' for a regular bull divergence (sells mirror both). As a FILTER (Kept #51 asks for
 both), `keep` holds each event on for that many candles: 'RSIDiv(14,5,60,10).bull above 0' = "a bullish
 divergence in the last 10 candles". keep = 1 (the default) is the event alone.
+
+Charts: each indicator's `overlay` draws the divergences as a line joining the two swings on the price chart
+(blue for bull, red for bear; hidden ones are labelled so), with the oscillator's two values in the hover.
 """
 
 from __future__ import annotations
 
+from typing import Iterator
+
 import numpy as np
 import pandas as pd
 
-from forexstrategyboard.engine.indicators import _per_column, macd, rsi
+from forexstrategyboard.engine.indicators import _per_column, cci, macd, rsi, stochastic
 
 ORDER, MAX_GAP = 5, 60
 KINDS = ("bull", "bear", "hidden_bull", "hidden_bear")
@@ -50,6 +55,31 @@ def _swings(h: np.ndarray, lo: np.ndarray, order: int) -> list[tuple[int, int, i
     return sorted([(int(k), int(k) - order, 1) for k in hi] + [(int(k), int(k) - order, -1) for k in lw])
 
 
+def _found(h: np.ndarray, lo: np.ndarray, o: np.ndarray, order: int, max_gap: int) -> Iterator[tuple]:
+    """Every divergence: (kind, confirmed at, first swing, second swing, first price, second price,
+    oscillator at the first, oscillator at the second). The one place the rules live."""
+    near = max(0, order // 2)
+    last: dict[int, tuple[int, float, float]] = {}        # +1 / -1 -> (swing candle, price, oscillator)
+    for at, j, side in _swings(h, lo, order):
+        window = o[max(0, j - near): j + near + 1]
+        if not np.isfinite(window).any():
+            continue
+        price = h[j] if side == 1 else lo[j]
+        value = float(np.nanmax(window) if side == 1 else np.nanmin(window))
+        prev = last.get(side)
+        last[side] = (j, price, value)
+        if prev is None or j - prev[0] > max_gap:
+            continue
+        j0, p0, v0 = prev
+        kind = None
+        if side == -1:                                    # two lows
+            kind = "bull" if price < p0 and value > v0 else "hidden_bull" if price > p0 and value < v0 else None
+        else:                                             # two highs
+            kind = "bear" if price > p0 and value < v0 else "hidden_bear" if price < p0 and value > v0 else None
+        if kind:
+            yield kind, at, j0, j, p0, price, v0, value
+
+
 @_per_column
 def divergence(high: pd.Series, low: pd.Series, osc: pd.Series, order: int = ORDER, max_gap: int = MAX_GAP,
                keep: int = 1):
@@ -57,49 +87,91 @@ def divergence(high: pd.Series, low: pd.Series, osc: pd.Series, order: int = ORD
     candles after it), else 0."""
     order, max_gap, keep = int(order), int(max_gap), max(1, int(keep))
     h, lo, o = high.to_numpy(float), low.to_numpy(float), osc.to_numpy(float)
-    n = len(h)
-    out = {k: np.zeros(n) for k in KINDS}
-    near = max(0, order // 2)
-    last: dict[int, tuple[int, float, float]] = {}        # kind -> (swing candle, price, oscillator)
-    for at, j, kind in _swings(h, lo, order):
-        window = o[max(0, j - near): j + near + 1]
-        if not np.isfinite(window).any():
-            continue
-        price = h[j] if kind == 1 else lo[j]
-        value = np.nanmax(window) if kind == 1 else np.nanmin(window)
-        prev = last.get(kind)
-        last[kind] = (j, price, value)
-        if prev is None or j - prev[0] > max_gap:
-            continue
-        _, p0, v0 = prev
-        if kind == -1:                                    # two lows
-            if price < p0 and value > v0:
-                out["bull"][at] = 1
-            elif price > p0 and value < v0:
-                out["hidden_bull"][at] = 1
-        else:                                             # two highs
-            if price > p0 and value < v0:
-                out["bear"][at] = 1
-            elif price < p0 and value > v0:
-                out["hidden_bear"][at] = 1
+    out = {k: np.zeros(len(h)) for k in KINDS}
+    for kind, at, *_ in _found(h, lo, o, order, max_gap):
+        out[kind][at] = 1
     if keep > 1:
         out = {k: pd.Series(v).rolling(keep, min_periods=1).max().to_numpy() for k, v in out.items()}
     return tuple(pd.Series(out[k], index=high.index) for k in KINDS)
 
 
-# --- the base set: RSI and MACD (line and histogram) ----------------------------------------------------------
+def drawings(high: pd.Series, low: pd.Series, osc: pd.Series, label: str, order: int = ORDER,
+             max_gap: int = MAX_GAP) -> list[dict]:
+    """The divergences in the shared drawing format (patterns.Pattern.to_dict): a line between the two swings."""
+    order, max_gap = int(order), int(max_gap)
+    t = high.index
+    out = []
+    for kind, at, j0, j, p0, p, v0, v in _found(high.to_numpy(float), low.to_numpy(float), osc.to_numpy(float),
+                                                order, max_gap):
+        side = 1 if kind.endswith("bull") else -1
+        name = f"{'Hidden b' if kind.startswith('hidden') else 'B'}{'ullish' if side == 1 else 'earish'} {label} divergence"
+        out.append({"name": name, "side": side, "fired": t[at].isoformat(), "target": None,
+                    "points": [[t[j0].isoformat(), float(p0)], [t[j].isoformat(), float(p)]], "lines": [],
+                    "metrics": {f"{label} first": round(v0, 2), f"{label} second": round(v, 2),
+                                "candles apart": int(j - j0)}})
+    return out
 
-def rsi_divergence(high, low, close, n: int = 14, order: int = ORDER, max_gap: int = MAX_GAP, keep: int = 1):
-    return divergence(high, low, rsi(close, int(n)), order=order, max_gap=max_gap, keep=keep)
+
+# --- the oscillators: RSI and MACD (line and histogram) are the base set; Stochastic and CCI added -----------------
+
+def _rsi(high, low, close, n=14):
+    return rsi(close, int(n))
 
 
-def macd_divergence(high, low, close, fast: int = 12, slow: int = 26, signal: int = 9, order: int = ORDER,
-                    max_gap: int = MAX_GAP, keep: int = 1):
-    line, _, _ = macd(close, int(fast), int(slow), int(signal))
-    return divergence(high, low, line, order=order, max_gap=max_gap, keep=keep)
+def _macd_line(high, low, close, fast=12, slow=26, signal=9):
+    return macd(close, int(fast), int(slow), int(signal))[0]
 
 
-def macd_hist_divergence(high, low, close, fast: int = 12, slow: int = 26, signal: int = 9, order: int = ORDER,
-                         max_gap: int = MAX_GAP, keep: int = 1):
-    _, _, hist = macd(close, int(fast), int(slow), int(signal))
-    return divergence(high, low, hist, order=order, max_gap=max_gap, keep=keep)
+def _macd_hist(high, low, close, fast=12, slow=26, signal=9):
+    return macd(close, int(fast), int(slow), int(signal))[2]
+
+
+def _stoch(high, low, close, n=14, smooth=3):
+    return stochastic(high, low, close, int(n), int(smooth))
+
+
+def _cci(high, low, close, n=20):
+    return cci(high, low, close, int(n))
+
+
+# name -> (oscillator, how many of the parameters are its own, label on charts)
+OSCILLATORS = {"rsi": (_rsi, 1, "RSI"), "macd": (_macd_line, 3, "MACD"), "macd_hist": (_macd_hist, 3, "MACD histogram"),
+               "stoch": (_stoch, 2, "Stochastic"), "cci": (_cci, 1, "CCI")}
+
+
+def events_for(which: str):
+    """The registry function for one oscillator's divergences: (high, low, close, *osc params, order, max_gap, keep)."""
+    osc, k, _ = OSCILLATORS[which]
+
+    def compute(high, low, close, *params):
+        own, rest = params[:k], params[k:]
+        order, max_gap, keep = (list(rest) + [ORDER, MAX_GAP, 1][len(rest):])[:3]
+        return divergence(high, low, osc(high, low, close, *own), order=order, max_gap=max_gap, keep=keep)
+    compute.__name__ = f"{which}_divergence"
+    return compute
+
+
+def overlay_for(which: str):
+    """The chart overlay for one oscillator's divergences: (candles, *params) -> drawings."""
+    osc, k, label = OSCILLATORS[which]
+
+    def draw(candles, *params):
+        own, rest = params[:k], params[k:]
+        order, max_gap = (list(rest) + [ORDER, MAX_GAP][len(rest):])[:2]
+        h, lo, c = candles["high"], candles["low"], candles["close"]
+        return drawings(h, lo, osc(h, lo, c, *own), label, order, max_gap)
+    draw.context = lambda *params: CONTEXT[which](*(int(x) for x in params[:k]))   # the oscillator's own panel
+    return draw
+
+
+# the oscillator series a divergence is about, so charts show its panel next to the line on price
+CONTEXT = {"rsi": lambda n: f"RSI({n})", "macd": lambda f, s, g: f"MACD({f},{s},{g}).line",
+           "macd_hist": lambda f, s, g: f"MACD({f},{s},{g}).hist", "stoch": lambda n, m: f"Stochastic({n},{m})",
+           "cci": lambda n: f"CCI({n})"}
+
+
+rsi_divergence = events_for("rsi")
+macd_divergence = events_for("macd")
+macd_hist_divergence = events_for("macd_hist")
+stoch_divergence = events_for("stoch")
+cci_divergence = events_for("cci")

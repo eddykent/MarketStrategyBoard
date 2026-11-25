@@ -278,8 +278,18 @@ broken level within `within` candles that holds; a close back through cancels it
 - **First census** (`scripts/events_census.py`, 28 pairs, 1h and 4h, next 10 candles in ATR, no costs): divergences
   fire about 13-23 per 1,000 candles per kind; level events are common (8-27% of candles: levels are dense and a
   0.1 ATR break is small). No event has a clear edge by itself (|t| <= 2.2 across ~70 tries, overlapping windows):
-  building blocks for the finder, not strategies. Ideas if wanted: a bigger `margin` for breaks, divergence lines
-  drawn on the chart, more oscillators (Stochastic, CCI).
+  building blocks for the finder, not strategies.
+- **Same evening, Edward's "do those":**
+  - **Divergence lines on charts**: a new Indicator field `overlay` (same call and drawing format as `draw`, but
+    NOT a chart pattern: keeps the normal condition builder and isn't "heavy" for the finder). A line joins the
+    two swings on price (blue bull, red bear, "Hidden ..." in the name), the oscillator's two values in the hover,
+    and the oscillator's own panel is added to the chart. A signal's chart keeps a divergence that was held on by
+    `keep` (it can be up to keep - 1 candles older than the signal). Legend: "Bullish / Bearish divergences".
+  - **StochDiv** (Stochastic %K) and **CCIDiv** join the base set (same four kinds, same `keep`), in the finder as
+    triggers and "in the last 10 candles" filters.
+  - **Break margin default 0.1 -> 0.5 ATR** (`scripts/margin_study.py`, margins 0.1-1.0, 1h and 4h): at 0.1 breaks
+    were 15% of 1h candles and fakeouts 14%; at 0.5 about 6% and 2%. No margin gave an edge by itself (|t| <= 2.2
+    and inconsistent between 1h and 4h), so the choice is about meaningful, rarer events; Tune can still move it.
 
 ## Chart patterns and quality metrics (v0.3, ideas 2026-11-22)
 
