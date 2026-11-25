@@ -14,6 +14,8 @@ Keep these straight everywhere (code, UI, docs):
 - **Trigger:** the condition in a strategy that marks the moment (e.g. "RSI(14) crosses below 30"). The log's `signal` column holds the trigger's name.
 - **Filter:** a condition in a strategy that must hold for the trigger to count (e.g. "4h RSI not above 70").
 - **Indicator:** maths only (RSI, EMA, ATR...). Used by triggers and filters; never judged on its own.
+- **Exit trigger** (Edward, 2026-11-25; was "exit signal"): a condition that closes an open trade early, before its
+  stop or target (e.g. "RSI(14) crosses above 70"). Stored as `exits.when`; the finder option is `exit_signals`.
 
 The six v0.1 rules together are the built-in strategy **`core`**.
 
@@ -660,6 +662,29 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
   on the unseen test (+0.07 to +0.90R) but on 9-46 test trades each; design/test correlation 0.29. Most use
   "close under EMA(20)" as the exit signal and EMA50 cross as one trigger. Promising, too few trades to trust
 
+## Finder v3 (Edward, built 2026-11-25)
+
+- **Bug fixed:** trades closed by an exit trigger were left out of the finder's ranking (only stop/target hits
+  counted), which flattered every find with an exit trigger; it's why "close under EMA(20)" filled the first
+  top 10. With them counted, the design/test correlation of the same search fell from 0.29 to -0.04: the
+  ranking was mostly luck. Earlier finder results should be ignored
+- **Pairs:** search all pairs (default) or a chosen few; fewer pairs = much faster caching
+- **Best / worst pairs per find** (5+ trades), each with design and unseen test results
+- **Pause survives a restart:** pausing saves the cached trades and progress to `<cache>/finder/paused.pkl`;
+  after a restart the finder shows the saved search to resume (or stop, to rank what it has). Removed when
+  the search ends or a new one starts. Tested on real data: paused while caching, board restarted, resumed
+- **Parameter tuning** (second stage, "Tune the best N", default 3): coordinate descent on each trigger's
+  settings (RSI period and level, EMA length, Bollinger width...; 10 grids in `TUNABLE`, all values checked to
+  parse). One step up/down per setting, taken only if it adds >= 0.02R per trade on DESIGN data with enough
+  trades; up to 3 passes. Reports the steps, the average one step away (broad hill vs sharp peak) and the test
+  result, which tuning never saw. Each trigger version is cached once and reused. A tuned find saves as its
+  own strategy ("... (tuned)")
+- First real run (4h + D, 2 AND triggers, 3 filters, all pairs): one of 3 tuned finds changed (Williams %R
+  level -80 -> -85): design +0.47 -> +0.60R, test +0.39 -> +0.20R. Tuning bought design performance that the
+  unseen data didn't confirm: overfitting, shown honestly. The finds have 20-50 design trades; more history next
+- **The finder's exits:** every stop distance x target ticked (balanced: 3 x 3 = 9), each with no exit trigger
+  or one of 3 (RSI back over 70, close under EMA(20), MACD turns down). Not yet: trailing stops, time exits
+
 ## Still to do (updated 2026-11-25)
 
 ### Done
@@ -715,10 +740,9 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
   Edward's idea (2026-11-25): a Setup option "history to keep" (1-5 years), shown only with the Backtest add-on;
   fetch only what's missing. Today raising history_days does NOT fetch older candles (the cache only tops up
   after its last candle): needs a "fetch older" step. Books already fill gaps (`books backfill --days N`)
-- Finder ideas (Edward, 2026-11-25): resume a paused search after a restart (save the cache and progress to
-  disk); choose a handful of pairs (all pairs stays the default); top and bottom pairs per find; parameter
-  tuning as a second stage (local search around each of the best finds, on design data only, preferring
-  settings whose neighbours also do well) rather than a full parameter grid
+- ✓ Finder v3 (2026-11-25): resume after a restart, choose pairs, best/worst pairs per find, parameter tuning,
+  exit-trigger trades counted (see "Finder v3")
+- Finder exits: trailing stops and time exits (close after N candles) as more exit choices
 - Finder: news, Event, COT/Retail/RateDiff/Commodity filters (exit signals done); track record split by news
 - Finder pause survives a restart (save the cache to disk)?
 - Retail and COT studies on longer history (daily candles back to 2021)

@@ -117,10 +117,19 @@ interface Details {
   total_r?: number; max_drawdown_r?: number; per_month?: number; pairs?: number; pairs_in_profit?: number; pairs_rated?: number;
   best_pair?: [string, number] | null; worst_pair?: [string, number] | null; first?: string; last?: string;
   by_timeframe?: Record<string, { trades: number; expectancy_r: number }>;
+  by_pair?: { top: PairRow[]; bottom: PairRow[]; rated?: number };
+}
+interface PairRow { pair: string; trades: number; r: number; design_r: number | null; design_trades: number;
+  test_r: number | null; test_trades: number }
+type Stats = { trades: number; expectancy_r: number | null; win_rate: number | null; max_drawdown_r?: number;
+  range?: [number | null, number | null] };
+interface Tuned {
+  params: Record<string, Record<string, number>>; changed: boolean; steps: string[]; tried: number;
+  design: Stats; test: Stats; neighbours_r: number | null; details: Details; strategy: StrategyFile; when: string[];
 }
 interface Find {
   name: string; trigger: string; triggers: string[]; filters: number[]; exit: number; exit_signal: number;
-  exit_text: string; filter_text: string[]; exit_signal_name: string | null; details: Details;
+  exit_text: string; filter_text: string[]; exit_signal_name: string | null; details: Details; tuned?: Tuned | null;
   design: { trades: number; expectancy_r: number | null; win_rate: number | null; max_drawdown_r?: number;
             range?: [number | null, number | null] };
   test: { trades: number; expectancy_r: number | null; win_rate: number | null; range?: [number | null, number | null] };
@@ -129,7 +138,8 @@ interface Find {
 
 interface Progress {
   stage?: string; done?: number; total?: number; trigger?: string; when?: string; timeframe?: string;
-  events?: number; exits?: number; filters?: number; combinations?: number;
+  events?: number; exits?: number; filters?: number; combinations?: number; find?: string; tried?: number;
+  variants_cached?: number; best?: number; note?: string;
 }
 
 type Risk = "cautious" | "balanced" | "bold";
@@ -148,9 +158,16 @@ function toggle<T>(list: T[], v: T): T[] {
   return list.includes(v) ? list.filter((x) => x !== v) : [...list, v].sort((a, b) => (a as number) - (b as number));
 }
 
+const pairText = (x: PairRow) =>
+  `${x.pair} ${r2(x.r)} (design ${r2(x.design_r)}, test ${r2(x.test_r)} over ${x.test_trades})`;
+
 /** Words for where the finder has got to: what it's caching, how much so far. */
 function describe(p: Progress | undefined): string {
+  if (p?.note) return `${p.note[0].toUpperCase()}${p.note.slice(1)}…`;
   if (!p || !p.stage || p.stage === "starting") return "Starting: loading the full history…";
+  if (p.stage === "tuning") return `Tuning the best finds: ${p.done ?? 0} of ${p.total} done` +
+    (p.find ? `; now "${p.find}" (${p.tried ?? 0} settings tried, ${p.variants_cached ?? 0} trigger versions cached` +
+      (p.best != null ? `, best so far ${r2(p.best)} on design data)` : ")") : "") + ".";
   if (p.stage === "searching") return `Searching: ${p.done?.toLocaleString()} of ${p.total?.toLocaleString()} combinations tried ` +
     `(${p.combinations?.toLocaleString()} possible), over ${p.events?.toLocaleString()} cached trades.`;
   const pctDone = p.total ? Math.round((100 * (p.done ?? 0)) / p.total) : 0;
@@ -163,7 +180,11 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
   const [status, setStatus] = useState<{ state: string; progress: Progress; error: string | null;
     result: { tried: number; ranked: number; design_test_correlation: number | null; cutoff: string | null;
               best: Find[]; how: string; combinations?: number; span?: [string, string] | null;
-              stopped_early?: boolean; search?: string; capped?: boolean } | null } | null>(null);
+              stopped_early?: boolean; search?: string; capped?: boolean; tuned?: number; resumed?: boolean } | null;
+    saved_at?: string | null; running_now?: boolean } | null>(null);
+  const [allPairs, setAllPairs] = useState<string[]>([]);
+  const [pairs, setPairs] = useState<string[] | null>(null);   // null = every pair
+  const [tune, setTune] = useState(3);
   const [presets, setPresets] = useState<Record<Risk, Preset> | null>(null);
   const [risk, setRisk] = useState<Risk>("balanced");
   const [stops, setStops] = useState<number[]>([1, 1.5, 2]);
@@ -194,7 +215,7 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
   useEffect(() => {
     poll();
     fetch("/api/plugins/backtest/finder/presets").then((r) => r.json())
-      .then((d) => { setPresets(d.presets); choosePreset("balanced", d.presets); }).catch(() => {});
+      .then((d) => { setPresets(d.presets); choosePreset("balanced", d.presets); setAllPairs(d.pairs ?? []); }).catch(() => {});
   }, []);
   useEffect(() => {
     if (status?.state !== "running" && status?.state !== "paused") return;
@@ -207,7 +228,8 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
     body: JSON.stringify({ risk, stops, targets, timeframes: tfs, min_trades: minTrades,
                            max_drawdown_r: maxDd === "" ? null : Number(maxDd), n, top: 10,
                            window_days: windowDays || null, max_triggers: maxTriggers, max_filters: maxFilters,
-                           exit_signals: exitSignals, stop_mode: stopMode, search: grid ? "grid" : "random" }) })
+                           exit_signals: exitSignals, stop_mode: stopMode, search: grid ? "grid" : "random",
+                           pairs: pairs ?? [], tune }) })
     .then((r) => r.json()).then(setStatus);
   const control = (action: "pause" | "resume" | "stop") =>
     fetch(`/api/plugins/backtest/finder/${action}`, { method: "POST" }).then((r) => r.json()).then(setStatus);
@@ -266,7 +288,20 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
             {[0, 1, 2, 3, 4, 5, 6].map((v) => <option key={v} value={v}>{v}</option>)}</select>
         </div>
         <div className="opt-row">
-          <span className="opt-label" title="Exit signals close a trade early (e.g. RSI back over 70) before the stop or target">Exit signals</span>
+          <span className="opt-label" title="Fewer pairs = a much faster search (caching time grows with the number of pairs)">Pairs</span>
+          <label className="chip-check"><input type="checkbox" checked={pairs === null}
+            onChange={() => setPairs(pairs === null ? ["EURUSD", "GBPUSD", "USDJPY"] : null)} />all {allPairs.length || 28} pairs</label>
+          {pairs !== null && <span className="muted small">{pairs.length} chosen</span>}
+        </div>
+        {pairs !== null && (
+          <div className="opt-row pair-chips">
+            {allPairs.map((x) => (
+              <label key={x} className="chip-check"><input type="checkbox" checked={pairs.includes(x)}
+                onChange={() => setPairs(pairs.includes(x) ? pairs.filter((y) => y !== x) : [...pairs, x].sort())} />{x}</label>))}
+          </div>
+        )}
+        <div className="opt-row">
+          <span className="opt-label" title="Exit triggers close a trade early (e.g. RSI back over 70) before the stop or target">Exit triggers</span>
           <div className="segmented">
             {([["off", "Without"], ["with", "With"], ["both", "Both"]] as const).map(([v, l]) => (
               <button key={v} className={exitSignals === v ? "active" : undefined} onClick={() => setExitSignals(v)}>{l}</button>))}
@@ -286,10 +321,15 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
             onChange={(e) => setMinTrades(Number(e.target.value))} className="num-input" /></label>
           <label title="Leave empty for no limit">Max drawdown <input type="number" min={0} value={maxDd}
             onChange={(e) => setMaxDd(e.target.value)} className="num-input" placeholder="none" /> R</label>
+          <label title="After the search: nudge each trigger's settings (e.g. RSI 14 -> 11) one step at a time on the older
+data only, for the best few finds. The newer data stays unseen until the end. Slower: each new setting is cached.">
+            Tune the best <select value={tune} onChange={(e) => setTune(Number(e.target.value))}>
+              {[0, 1, 3, 5, 10].map((v) => <option key={v} value={v}>{v === 0 ? "none" : v}</option>)}</select></label>
           {!grid && <label>Combinations to try <input type="number" min={20} max={50000} step={100} value={n}
             onChange={(e) => setN(Number(e.target.value))} className="num-input" /></label>}
           <span className="muted small">{combos} exit choice{combos === 1 ? "" : "s"}</span>
-          <button className="small-btn primary" onClick={start} disabled={running || !stops.length || !targets.length || !tfs.length}>
+          <button className="small-btn primary" onClick={start}
+                  disabled={running || !stops.length || !targets.length || !tfs.length || (pairs !== null && !pairs.length)}>
             {running ? "Searching…" : res ? "Search again" : "Find strategies"}</button>
         </div>
       </fieldset>
@@ -297,7 +337,9 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
       {running && (
         <div className="finder-progress" role="status">
           <progress value={p?.stage === "searching" ? 1 : p?.done ?? 0} max={p?.stage === "searching" ? 1 : p?.total || 1} />
-          <p className="small">{paused ? "Paused. " : ""}{describe(p)}</p>
+          <p className="small">{paused ? (status?.running_now ? "Paused (saved: it can be resumed after a restart). "
+                                                 : `A paused search was saved${status?.saved_at ? ` (${status.saved_at.replace("T", " ")})` : ""}: resume it, or stop to see what it has so far. `)
+                                     : ""}{describe(p)}</p>
           <span className="row-end">
             {paused ? <button className="small-btn primary" onClick={() => control("resume")}>Resume</button>
                     : <button className="small-btn" onClick={() => control("pause")}>Pause</button>}
@@ -331,7 +373,7 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
                   <th scope="row">{f.name}</th>
                   <td className="small">{(f.triggers ?? [f.trigger]).join(" + ")}
                     <span className="muted"> · {f.filters.length} filter{f.filters.length === 1 ? "" : "s"}
-                    {f.exit_signal_name ? " · exit signal" : ""}</span></td>
+                    {f.exit_signal_name ? " · exit trigger" : ""}</span></td>
                   <td className="num">{r2(f.design.expectancy_r)} <span className="muted small">{f.design.trades}</span></td>
                   <td className={`num ${(f.test.expectancy_r ?? -1) > 0 ? "good-text" : ""}`}>{r2(f.test.expectancy_r)}{" "}
                     <span className="muted small">{f.test.trades}</span></td>
@@ -340,6 +382,19 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
                   <td>{saved[f.name] ? <span className="muted small">{saved[f.name]}</span>
                        : <button className="link small" onClick={() => save(f)}>Save</button>}</td>
                 </tr>,
+                f.tuned && f.tuned.changed && (
+                  <tr key={f.name + "-t"} className="tuned-row">
+                    <td /><td className="small muted">tuned</td>
+                    <td className="small">{f.tuned.when.join(" + ")}</td>
+                    <td className="num">{r2(f.tuned.design.expectancy_r)} <span className="muted small">{f.tuned.design.trades}</span></td>
+                    <td className={`num ${(f.tuned.test.expectancy_r ?? -1) > 0 ? "good-text" : ""}`}>{r2(f.tuned.test.expectancy_r)}{" "}
+                      <span className="muted small">{f.tuned.test.trades}</span></td>
+                    <td className="num">{pct(f.tuned.details?.win_rate)}</td>
+                    <td className="num">{f.tuned.design.max_drawdown_r != null ? `${f.tuned.design.max_drawdown_r.toFixed(1)}R` : "–"}</td>
+                    <td>{saved[f.name + " (tuned)"] ? <span className="muted small">{saved[f.name + " (tuned)"]}</span>
+                         : <button className="link small" onClick={() => save({ ...f, name: f.name + " (tuned)", strategy: f.tuned!.strategy })}>Save</button>}</td>
+                  </tr>
+                ),
                 isOpen && (
                   <tr key={f.name + "-d"} className="find-details"><td /><td colSpan={7}>
                     <dl className="find-dl">
@@ -354,6 +409,16 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
                         {d.best_pair ? `; best ${d.best_pair[0]} ${r2(d.best_pair[1])}, worst ${d.worst_pair?.[0]} ${r2(d.worst_pair?.[1])}` : ""}</dd>
                       <dt>By timeframe</dt><dd>{Object.entries(d.by_timeframe ?? {}).map(([tf, v]) =>
                         `${tf}: ${r2(v.expectancy_r)} over ${v.trades}`).join(" · ") || "–"}</dd>
+                      {d.by_pair && d.by_pair.top.length > 0 && <>
+                        <dt>Best pairs</dt><dd>{d.by_pair.top.map((x) => pairText(x)).join(" · ")}</dd>
+                        {d.by_pair.bottom.length > 0 && <><dt>Worst pairs</dt><dd>{d.by_pair.bottom.map((x) => pairText(x)).join(" · ")}</dd></>}
+                      </>}
+                      {f.tuned && <>
+                        <dt>Tuning</dt><dd>{f.tuned.changed
+                          ? <>{f.tuned.steps.join("; ")}. One step either side averages {r2(f.tuned.neighbours_r)} on design data
+                              ({(f.tuned.neighbours_r ?? -9) >= (f.tuned.design.expectancy_r ?? 0) - 0.1 ? "a broad hill: good sign" : "a sharp peak: be wary"}).</>
+                          : "the standard settings were already best on design data"} {f.tuned.tried} settings tried.</dd>
+                      </>}
                       <dt>Period</dt><dd>{d.first ? new Date(d.first).toLocaleDateString() : "–"} to {d.last ? new Date(d.last).toLocaleDateString() : "–"}</dd>
                     </dl>
                   </td></tr>

@@ -404,3 +404,6 @@ tr.row.open td { background: color-mix(in srgb, var(--buy) 12%, var(--surface));
 .find-dl dd { margin: 0; }
 .finder-progress .row-end { display: flex; gap: 8px; }
 .finder-opts select { padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: inherit; }
+
+.pair-chips { flex-wrap: wrap; gap: 4px 8px; }
+.finds tr.tuned-row td { border-top: 0; padding-top: 0; font-style: italic; }

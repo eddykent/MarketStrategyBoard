@@ -237,7 +237,7 @@ export function StrategyBuilder({ onChanged, features = [] }: { onChanged: () =>
                 <div className="builder-exits">{exitRow("stop")}{exitRow("target")}</div>
                 <div className="builder-card builder-exit-when">
                   <div className="exit-when-head">
-                    <span className="row-label">Exit signal</span>
+                    <span className="row-label">Exit trigger</span>
                     <span className="muted small">optional: close an open trade early when this happens (written for buys, mirrored for sells)</span>
                   </div>
                   <ConditionField value={String(draft.exits?.when ?? "")} disabled={readOnly} allowPatterns={false}
