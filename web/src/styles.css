@@ -372,3 +372,35 @@ tr.row.open td { background: color-mix(in srgb, var(--buy) 12%, var(--surface));
 .pill.empty { background: var(--neutral-bg); color: var(--neg); }
 .feeds-pairs .pair-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px;
   font-family: var(--f-mono, monospace); font-size: 12px; }
+
+/* exit signal: its own card, heading above a full-width condition (was squeezed into the 70px label column) */
+.builder-form > .builder-exit-when { display: grid; gap: 6px; padding: 8px 10px; }
+.exit-when-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.builder-exit-when > * { min-width: 0; }
+.trigger-logic { margin: 2px 0 4px; }
+
+/* long tables: backtest trades, signal history */
+.rows-table { display: grid; gap: 6px; margin-top: 6px; }
+.rows-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.rows-tools input[type="search"] { flex: 1 1 200px; max-width: 320px; padding: 4px 8px; border: 1px solid var(--border);
+  border-radius: 6px; background: var(--surface); color: inherit; }
+.rows-tools select { padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: inherit; }
+.rows-table th .th-sort { all: unset; cursor: pointer; font-weight: 600; white-space: nowrap; }
+.rows-table th .th-sort:focus-visible { outline: 2px solid var(--buy); outline-offset: 2px; }
+.rows-table td { white-space: nowrap; }
+.rows-table tr.row-win td:last-child { color: var(--buy); }
+.rows-table tr.row-loss td:last-child { color: var(--sell); }
+.rows-pager { display: flex; gap: 12px; align-items: center; justify-content: flex-end; }
+.buy-text { color: var(--buy); font-weight: 600; }
+.sell-text { color: var(--sell); font-weight: 600; }
+.link.fold { font: inherit; color: inherit; }
+.backtest .trades { margin-top: 8px; }
+
+/* finder results: a details row under each find */
+.finds tr.open td, .finds tr.open th { border-bottom: 0; }
+.finds tr.find-details td { padding-top: 0; }
+.find-dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0 0 8px; font-size: 12px; }
+.find-dl dt { color: var(--muted); }
+.find-dl dd { margin: 0; }
+.finder-progress .row-end { display: flex; gap: 8px; }
+.finder-opts select { padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: inherit; }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type StrategyFile } from "../api";
 import { MetricGroups, OverTimeCharts, type Metrics, type OverTime } from "./BacktestMetrics";
+import { RowsTable, type Column } from "./RowsTable";
 
 // The paid add-on's backtest and strategy finder. The free app only displays what the add-on returns.
 
@@ -15,18 +16,45 @@ interface Backtest {
   equity?: { time: string[]; r: number[]; money: number[]; drawdown_r: number[] };
   monthly?: OverTime["monthly"]; rolling?: OverTime["rolling"]; metrics?: Metrics;
   by_timeframe?: { key: string; trades: number; total_r: number; win_rate: number }[];
-  limitations?: string;
+  limitations?: string; stop_mode?: string; stop_mode_label?: string; trades_list?: Trade[]; trades_listed_of?: number;
 }
+type Trade = Record<string, unknown> & { time: string; pair: string; timeframe: string; signal: string; side: string;
+  entry: number | null; stop: number | null; target: number | null; outcome: string; held: number | null; r: number | null };
+
+interface StopMode { mode: string; label: string }
+/** The stop modes the add-on knows (fetched once). */
+export function useStopModes(): StopMode[] {
+  const [modes, setModes] = useState<StopMode[]>([]);
+  useEffect(() => {
+    fetch("/api/plugins/backtest/stop-mode-list").then((r) => r.json()).then((d) => setModes(d.modes ?? [])).catch(() => {});
+  }, []);
+  return modes;
+}
+
+const TRADE_COLS: Column<Trade>[] = [
+  { key: "time", label: "Time (UTC)", render: (t) => t.time.slice(0, 16).replace("T", " ") },
+  { key: "pair", label: "Pair" }, { key: "timeframe", label: "TF" },
+  { key: "side", label: "Side", render: (t) => <span className={t.side === "BUY" ? "buy-text" : "sell-text"}>{t.side}</span> },
+  { key: "signal", label: "Signal" },
+  { key: "entry", label: "Entry", num: true }, { key: "stop", label: "Stop", num: true }, { key: "target", label: "Target", num: true },
+  { key: "outcome", label: "Result" },
+  { key: "held", label: "Candles", num: true, title: "Candles until it closed" },
+  { key: "r", label: "R", num: true, render: (t) => r2(t.r, "") },
+];
 
 /** A full backtest of one saved strategy: headline stats, winning and losing over time, every metric, by timeframe. */
 export function BacktestPanel({ strategyId }: { strategyId: string }) {
   const [data, setData] = useState<Backtest | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState("");               // "" = the strategy's own stop mode
+  const [showTrades, setShowTrades] = useState(false);
+  const modes = useStopModes();
 
   const run = () => {
     setBusy(true); setError(null);
-    fetch(`/api/plugins/backtest/backtest?strategy=${encodeURIComponent(strategyId)}`)
+    const q = new URLSearchParams({ strategy: strategyId, ...(mode ? { stop_mode: mode } : {}) });
+    fetch(`/api/plugins/backtest/backtest?${q}`)
       .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.detail ?? r.statusText); return j; })
       .then(setData).catch((e: Error) => setError(e.message)).finally(() => setBusy(false));
   };
@@ -34,7 +62,13 @@ export function BacktestPanel({ strategyId }: { strategyId: string }) {
     <div className="backtest">
       <div className="row-between">
         <h4>Backtest <span className="muted small">the whole history, this strategy's own exits, after spread</span></h4>
-        <button className="small-btn primary" onClick={run} disabled={busy}>{busy ? "Running…" : data ? "Run again" : "Run backtest"}</button>
+        <span className="row-end">
+          <label className="small muted" title="How stops behave in the rollover and news window (15m and 1h only)">Stop mode{" "}
+            <select value={mode} onChange={(e) => setMode(e.target.value)}>
+              <option value="">the strategy's own</option>
+              {modes.map((m) => <option key={m.mode} value={m.mode}>{m.label}</option>)}</select></label>
+          <button className="small-btn primary" onClick={run} disabled={busy}>{busy ? "Running…" : data ? "Run again" : "Run backtest"}</button>
+        </span>
       </div>
       {error && <p className="banner small">{error} (is the strategy saved?)</p>}
       {data && data.trades === 0 && <p className="muted">{data.summary}</p>}
@@ -61,6 +95,16 @@ export function BacktestPanel({ strategyId }: { strategyId: string }) {
               <tr key={t.key}><th scope="row">{t.key}</th><td className="num">{t.trades}</td><td className="num">{pct(t.win_rate)}</td>
                 <td className="num">{r2(t.total_r)}</td></tr>))}</tbody>
           </table>
+          {data.trades_list && (
+            <div className="trades">
+              <button className="link fold small" onClick={() => setShowTrades(!showTrades)} aria-expanded={showTrades}>
+                {showTrades ? "▾" : "▸"} Trades ({data.trades_list.length < (data.trades_listed_of ?? 0)
+                  ? `newest ${data.trades_list.length.toLocaleString()} of ${data.trades_listed_of?.toLocaleString()}`
+                  : data.trades_list.length.toLocaleString()}) · stop mode: {data.stop_mode_label}</button>
+              {showTrades && <RowsTable rows={data.trades_list} columns={TRADE_COLS} placeholder="Search pair, signal, result…"
+                rowClass={(t) => ((t.r ?? 0) > 0 ? "row-win" : (t.r ?? 0) < 0 ? "row-loss" : undefined)} />}
+            </div>
+          )}
           <p className="muted small">{data.limitations}</p>
         </>
       )}
@@ -68,16 +112,24 @@ export function BacktestPanel({ strategyId }: { strategyId: string }) {
   );
 }
 
+interface Details {
+  trades?: number; win_rate?: number; avg_win_r?: number | null; avg_loss_r?: number | null; profit_factor?: number | null;
+  total_r?: number; max_drawdown_r?: number; per_month?: number; pairs?: number; pairs_in_profit?: number; pairs_rated?: number;
+  best_pair?: [string, number] | null; worst_pair?: [string, number] | null; first?: string; last?: string;
+  by_timeframe?: Record<string, { trades: number; expectancy_r: number }>;
+}
 interface Find {
-  name: string; trigger: string; filters: number[]; exit: number;
-  design: { trades: number; expectancy_r: number | null; win_rate: number | null; max_drawdown_r?: number };
-  test: { trades: number; expectancy_r: number | null; win_rate: number | null };
+  name: string; trigger: string; triggers: string[]; filters: number[]; exit: number; exit_signal: number;
+  exit_text: string; filter_text: string[]; exit_signal_name: string | null; details: Details;
+  design: { trades: number; expectancy_r: number | null; win_rate: number | null; max_drawdown_r?: number;
+            range?: [number | null, number | null] };
+  test: { trades: number; expectancy_r: number | null; win_rate: number | null; range?: [number | null, number | null] };
   strategy: StrategyFile;
 }
 
 interface Progress {
   stage?: string; done?: number; total?: number; trigger?: string; when?: string; timeframe?: string;
-  events?: number; exits?: number; filters?: number;
+  events?: number; exits?: number; filters?: number; combinations?: number;
 }
 
 type Risk = "cautious" | "balanced" | "bold";
@@ -99,7 +151,8 @@ function toggle<T>(list: T[], v: T): T[] {
 /** Words for where the finder has got to: what it's caching, how much so far. */
 function describe(p: Progress | undefined): string {
   if (!p || !p.stage || p.stage === "starting") return "Starting: loading the full history…";
-  if (p.stage === "searching") return `Searching combinations over ${p.events?.toLocaleString()} cached trades…`;
+  if (p.stage === "searching") return `Searching: ${p.done?.toLocaleString()} of ${p.total?.toLocaleString()} combinations tried ` +
+    `(${p.combinations?.toLocaleString()} possible), over ${p.events?.toLocaleString()} cached trades.`;
   const pctDone = p.total ? Math.round((100 * (p.done ?? 0)) / p.total) : 0;
   return `Caching ${p.trigger} (${p.when}) on ${p.timeframe}: ${p.events?.toLocaleString()} trades found so far, ` +
     `each scored with ${p.exits} exit choices and checked against ${p.filters} filters. Step ${p.done}/${p.total} (${pctDone}%).`;
@@ -109,7 +162,8 @@ function describe(p: Progress | undefined): string {
 export function FinderPanel({ onSaved }: { onSaved: () => void }) {
   const [status, setStatus] = useState<{ state: string; progress: Progress; error: string | null;
     result: { tried: number; ranked: number; design_test_correlation: number | null; cutoff: string | null;
-              best: Find[]; how: string } | null } | null>(null);
+              best: Find[]; how: string; combinations?: number; span?: [string, string] | null;
+              stopped_early?: boolean; search?: string; capped?: boolean } | null } | null>(null);
   const [presets, setPresets] = useState<Record<Risk, Preset> | null>(null);
   const [risk, setRisk] = useState<Risk>("balanced");
   const [stops, setStops] = useState<number[]>([1, 1.5, 2]);
@@ -119,6 +173,14 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
   const [maxDd, setMaxDd] = useState<string>("60");
   const [n, setN] = useState(300);
   const [saved, setSaved] = useState<Record<string, string>>({});
+  const [windowDays, setWindowDays] = useState(0);            // 0 = all the history there is
+  const [maxTriggers, setMaxTriggers] = useState(1);
+  const [maxFilters, setMaxFilters] = useState(2);
+  const [exitSignals, setExitSignals] = useState<"off" | "with" | "both">("both");
+  const [stopMode, setStopMode] = useState("broker");
+  const [grid, setGrid] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  const modes = useStopModes();
 
   const choosePreset = (r: Risk, all = presets) => {
     setRisk(r);
@@ -135,7 +197,7 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
       .then((d) => { setPresets(d.presets); choosePreset("balanced", d.presets); }).catch(() => {});
   }, []);
   useEffect(() => {
-    if (status?.state !== "running") return;
+    if (status?.state !== "running" && status?.state !== "paused") return;
     const id = setInterval(poll, 1000);
     return () => clearInterval(id);
   }, [status?.state]);
@@ -143,14 +205,19 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
   const start = () => fetch("/api/plugins/backtest/finder/start", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ risk, stops, targets, timeframes: tfs, min_trades: minTrades,
-                           max_drawdown_r: maxDd === "" ? null : Number(maxDd), n }) })
+                           max_drawdown_r: maxDd === "" ? null : Number(maxDd), n, top: 10,
+                           window_days: windowDays || null, max_triggers: maxTriggers, max_filters: maxFilters,
+                           exit_signals: exitSignals, stop_mode: stopMode, search: grid ? "grid" : "random" }) })
     .then((r) => r.json()).then(setStatus);
+  const control = (action: "pause" | "resume" | "stop") =>
+    fetch(`/api/plugins/backtest/finder/${action}`, { method: "POST" }).then((r) => r.json()).then(setStatus);
 
   const save = (f: Find) => api.saveStrategy({ strategy: f.strategy, keep_both: true })
     .then((s) => { setSaved({ ...saved, [f.name]: `saved as "${s.name}" (off)` }); onSaved(); })
     .catch((e: Error) => setSaved({ ...saved, [f.name]: e.message }));
 
-  const running = status?.state === "running";
+  const paused = status?.state === "paused";
+  const running = status?.state === "running" || paused;
   const res = status?.result;
   const p = status?.progress;
   const combos = stops.length * targets.length;
@@ -187,12 +254,40 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
               onChange={() => setTfs(tfs.includes(v) ? tfs.filter((x) => x !== v) : ALL_TFS.filter((x) => x === v || tfs.includes(x)))} />{v}</label>))}
         </div>
         <div className="opt-row">
+          <span className="opt-label" title="How much history to test on (the newest part). Longer = more trades, older markets.">Backtest window</span>
+          <select value={windowDays} onChange={(e) => setWindowDays(Number(e.target.value))}>
+            {[[0, "all history"], [182, "6 months"], [365, "1 year"], [730, "2 years"], [1095, "3 years"], [1826, "5 years"]]
+              .map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+          <span className="opt-label" title="Several triggers must ALL fire within 3 candles of each other (confluence)">Triggers up to</span>
+          <select value={maxTriggers} onChange={(e) => setMaxTriggers(Number(e.target.value))}>
+            {[1, 2, 3].map((v) => <option key={v} value={v}>{v === 1 ? "1" : `${v} (all within 3 candles)`}</option>)}</select>
+          <span className="opt-label">Filters up to</span>
+          <select value={maxFilters} onChange={(e) => setMaxFilters(Number(e.target.value))}>
+            {[0, 1, 2, 3, 4, 5, 6].map((v) => <option key={v} value={v}>{v}</option>)}</select>
+        </div>
+        <div className="opt-row">
+          <span className="opt-label" title="Exit signals close a trade early (e.g. RSI back over 70) before the stop or target">Exit signals</span>
+          <div className="segmented">
+            {([["off", "Without"], ["with", "With"], ["both", "Both"]] as const).map(([v, l]) => (
+              <button key={v} className={exitSignals === v ? "active" : undefined} onClick={() => setExitSignals(v)}>{l}</button>))}
+          </div>
+          <span className="opt-label" title="How stops behave in the rollover and news window (changes 15m and 1h only)">Stop mode</span>
+          <select value={stopMode} onChange={(e) => setStopMode(e.target.value)}>
+            {(modes.length ? modes : [{ mode: "broker", label: "Normal broker stop" }]).map((m) =>
+              <option key={m.mode} value={m.mode}>{m.label}</option>)}</select>
+          <span className="opt-label" title="Random: tries a sample. Every combination: the full grid, up to 200,000.">Search</span>
+          <div className="segmented">
+            <button className={!grid ? "active" : undefined} onClick={() => setGrid(false)}>Random sample</button>
+            <button className={grid ? "active" : undefined} onClick={() => setGrid(true)}>Every combination</button>
+          </div>
+        </div>
+        <div className="opt-row">
           <label>Min trades <input type="number" min={10} max={5000} value={minTrades}
             onChange={(e) => setMinTrades(Number(e.target.value))} className="num-input" /></label>
           <label title="Leave empty for no limit">Max drawdown <input type="number" min={0} value={maxDd}
             onChange={(e) => setMaxDd(e.target.value)} className="num-input" placeholder="none" /> R</label>
-          <label>Combinations to try <input type="number" min={20} max={2000} step={50} value={n}
-            onChange={(e) => setN(Number(e.target.value))} className="num-input" /></label>
+          {!grid && <label>Combinations to try <input type="number" min={20} max={50000} step={100} value={n}
+            onChange={(e) => setN(Number(e.target.value))} className="num-input" /></label>}
           <span className="muted small">{combos} exit choice{combos === 1 ? "" : "s"}</span>
           <button className="small-btn primary" onClick={start} disabled={running || !stops.length || !targets.length || !tfs.length}>
             {running ? "Searching…" : res ? "Search again" : "Find strategies"}</button>
@@ -202,32 +297,69 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
       {running && (
         <div className="finder-progress" role="status">
           <progress value={p?.stage === "searching" ? 1 : p?.done ?? 0} max={p?.stage === "searching" ? 1 : p?.total || 1} />
-          <p className="small">{describe(p)}</p>
+          <p className="small">{paused ? "Paused. " : ""}{describe(p)}</p>
+          <span className="row-end">
+            {paused ? <button className="small-btn primary" onClick={() => control("resume")}>Resume</button>
+                    : <button className="small-btn" onClick={() => control("pause")}>Pause</button>}
+            <button className="small-btn" onClick={() => control("stop")}
+              title="Stop now and rank what has been tried so far">Stop and show results</button>
+          </span>
         </div>
       )}
       {status?.error && <p className="banner small">{status.error}</p>}
       {res && !running && (
         <>
-          <p className="small">Tried {res.tried} combinations; {res.ranked} met your trade and drawdown limits. Ranked on history before{" "}
+          <p className="small">Tried {res.tried.toLocaleString()} of {res.combinations?.toLocaleString() ?? "?"} possible combinations
+            {res.stopped_early ? " (stopped early)" : ""}{res.capped ? " (the grid stops at 200,000)" : ""};{" "}
+            {res.ranked.toLocaleString()} met your trade and drawdown limits.
+            {res.span ? ` History used: ${new Date(res.span[0]).toLocaleDateString()} to ${new Date(res.span[1]).toLocaleDateString()}.` : ""}
+            {" "}Ranked on history before{" "}
             {res.cutoff ? new Date(res.cutoff).toLocaleDateString() : "–"} (<strong>design</strong>); <strong>test</strong> is
             after it, unseen while choosing. Design/test correlation: <strong>{res.design_test_correlation ?? "–"}</strong>.</p>
           {res.best.length === 0 && <p className="muted">Nothing met the limits. Try a lower minimum trades or a looser drawdown.</p>}
           {res.best.length > 0 && (
-          <table className="track-record">
-            <thead><tr><th>Name</th><th>Trigger · filters · exits</th><th className="num">Design</th>
-              <th className="num">Drawdown</th><th className="num">Test (unseen)</th><th /></tr></thead>
-            <tbody>{res.best.map((f) => (
-              <tr key={f.name}>
-                <th scope="row">{f.name}</th>
-                <td className="small">{f.trigger} · {f.strategy.filters.map((x) => `${x.when} [${x.timeframe}]`).join(", ") || "no filters"} ·{" "}
-                  {Object.entries(f.strategy.exits).map(([k, v]) => `${k} ${Object.entries(v)[0].join(" ")}`).join(", ")}</td>
-                <td className="num">{r2(f.design.expectancy_r)} <span className="muted small">{f.design.trades}</span></td>
-                <td className="num">{f.design.max_drawdown_r != null ? `${f.design.max_drawdown_r.toFixed(1)}R` : "–"}</td>
-                <td className={`num ${(f.test.expectancy_r ?? -1) > 0 ? "good-text" : ""}`}>{r2(f.test.expectancy_r)}{" "}
-                  <span className="muted small">{f.test.trades}</span></td>
-                <td>{saved[f.name] ? <span className="muted small">{saved[f.name]}</span>
-                     : <button className="link small" onClick={() => save(f)}>Save</button>}</td>
-              </tr>))}</tbody>
+          <table className="track-record finds">
+            <thead><tr><th /><th>Name</th><th>Triggers</th><th className="num">Design (older 70%)</th>
+              <th className="num">Test (unseen)</th><th className="num">Won</th><th className="num">Drawdown</th><th /></tr></thead>
+            <tbody>{res.best.map((f) => {
+              const d = f.details ?? {};
+              const isOpen = open === f.name;
+              return [
+                <tr key={f.name} className={isOpen ? "open" : undefined}>
+                  <td><button className="link fold" aria-expanded={isOpen} aria-label="Details"
+                    onClick={() => setOpen(isOpen ? null : f.name)}>{isOpen ? "▾" : "▸"}</button></td>
+                  <th scope="row">{f.name}</th>
+                  <td className="small">{(f.triggers ?? [f.trigger]).join(" + ")}
+                    <span className="muted"> · {f.filters.length} filter{f.filters.length === 1 ? "" : "s"}
+                    {f.exit_signal_name ? " · exit signal" : ""}</span></td>
+                  <td className="num">{r2(f.design.expectancy_r)} <span className="muted small">{f.design.trades}</span></td>
+                  <td className={`num ${(f.test.expectancy_r ?? -1) > 0 ? "good-text" : ""}`}>{r2(f.test.expectancy_r)}{" "}
+                    <span className="muted small">{f.test.trades}</span></td>
+                  <td className="num">{pct(d.win_rate)}</td>
+                  <td className="num">{f.design.max_drawdown_r != null ? `${f.design.max_drawdown_r.toFixed(1)}R` : "–"}</td>
+                  <td>{saved[f.name] ? <span className="muted small">{saved[f.name]}</span>
+                       : <button className="link small" onClick={() => save(f)}>Save</button>}</td>
+                </tr>,
+                isOpen && (
+                  <tr key={f.name + "-d"} className="find-details"><td /><td colSpan={7}>
+                    <dl className="find-dl">
+                      <dt>Triggers</dt><dd>{(f.triggers ?? [f.trigger]).join(" + ")}{(f.triggers?.length ?? 1) > 1 ? " (all within 3 candles)" : ""}</dd>
+                      <dt>Filters</dt><dd>{f.filter_text?.length ? f.filter_text.join(" · ") : "none"}</dd>
+                      <dt>Exits</dt><dd>{f.exit_text}</dd>
+                      <dt>All trades</dt><dd>{d.trades?.toLocaleString()} ({d.per_month}/month), {pct(d.win_rate)} won, total {r2(d.total_r)},
+                        profit factor {d.profit_factor ?? "–"}</dd>
+                      <dt>Wins / losses</dt><dd>average win {r2(d.avg_win_r)}, average loss {r2(d.avg_loss_r)}</dd>
+                      <dt>Ranges (95%)</dt><dd>design {r2(f.design.range?.[0])} to {r2(f.design.range?.[1])}; test {r2(f.test.range?.[0])} to {r2(f.test.range?.[1])}</dd>
+                      <dt>Pairs</dt><dd>{d.pairs} traded; {d.pairs_in_profit} of {d.pairs_rated} (with 5+ trades) in profit
+                        {d.best_pair ? `; best ${d.best_pair[0]} ${r2(d.best_pair[1])}, worst ${d.worst_pair?.[0]} ${r2(d.worst_pair?.[1])}` : ""}</dd>
+                      <dt>By timeframe</dt><dd>{Object.entries(d.by_timeframe ?? {}).map(([tf, v]) =>
+                        `${tf}: ${r2(v.expectancy_r)} over ${v.trades}`).join(" · ") || "–"}</dd>
+                      <dt>Period</dt><dd>{d.first ? new Date(d.first).toLocaleDateString() : "–"} to {d.last ? new Date(d.last).toLocaleDateString() : "–"}</dd>
+                    </dl>
+                  </td></tr>
+                ),
+              ];
+            })}</tbody>
           </table>)}
           <p className="muted small">{res.how}</p>
         </>

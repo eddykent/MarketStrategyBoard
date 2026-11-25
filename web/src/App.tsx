@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, type Method, type Signal, type Signals, type Status, type Strength } from "./api";
 import { DEFAULT_SORT, type Forming, SignalList, type Sort } from "./components/SignalList";
+import { SignalHistory } from "./components/SignalHistory";
 import { StatusBar } from "./components/StatusBar";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { PairChart } from "./components/PairChart";
@@ -107,6 +108,10 @@ export default function App() {
           signalIO={(status?.plugins ?? []).some((p) => p.features.includes("signal_io"))}
           onSelect={setSelected}
         />
+        <ErrorBoundary label="the signal history">
+          <SignalHistory version={version}
+                         withResults={(status?.plugins ?? []).some((p) => p.features.includes("track_record"))} />
+        </ErrorBoundary>
         <SignalModal open={selected !== null} onClose={closeSignal}>
           {selected && (
             <ErrorBoundary label="the signal details">

@@ -221,8 +221,11 @@ export interface StrategyFile {
   triggers: Record<string, unknown>[];
   filters: Record<string, unknown>[];
   exits: { stop?: Record<string, number | string>; target?: Record<string, number | string>;
-           when?: string };            // when: an exit signal (written for buys, mirrored for sells)
+           when?: string;              // when: an exit signal (written for buys, mirrored for sells)
+           stop_mode?: string };       // how the stop behaves in the rollover/news window (Backtest add-on)
   timeframes?: string[];
+  trigger_logic?: "any" | "all";       // all = every trigger within trigger_within candles (confluence)
+  trigger_within?: number;
 }
 
 export interface StrategyInfo extends StrategyFile {

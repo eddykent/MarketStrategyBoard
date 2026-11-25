@@ -630,7 +630,37 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
   over a year is AUDUSD +0.63, AUDCAD +0.57, EURCAD +0.43, but USDCAD about 0: oil rose with the US dollar this
   year (EURUSD vs oil -0.36), cancelling CAD's oil link. Use it on AUD pairs and CAD crosses.
 
-## Still to do (updated 2026-11-24)
+## Finder v2, AND triggers, trade tables, signal history (Edward, built 2026-11-25)
+
+- **Several triggers = AND** (Edward). A strategy can say `"trigger_logic": "all"` with `"trigger_within": 3`: a
+  signal needs EVERY trigger to have fired within the last 3 candles (same pair, timeframe and side), and is
+  created on the candle where the last one fires. "any" (each trigger alone, OR) stays the default, so old
+  strategies are unchanged. The builder offers both once there are two or more triggers
+- **Finder options:** backtest window (all / 6 months / 1-5 years), triggers up to 3 (AND), filters up to 6,
+  exit signals without / with / both, stop mode, random sample (up to 50,000) or every combination (grid, up to
+  200,000), 10 results. 6 more filters in the pool (14): SRZone, SmoothSlope, Pivots, ADX > 20, RSI > 50 same
+  timeframe, EMA(200) daily. 3 exit signals: RSI back over 70, close under EMA(20), MACD turns down
+- **Batched, pausable:** the finder runs in batches of 500 combinations; Pause / Resume / "Stop and show
+  results" (ranks what it has tried so far) work while caching too. Paused state lives in memory: a restart
+  of the board loses it
+- **Details per find:** triggers, filters and exits in words; trades per month, win rate, average win/loss,
+  profit factor, total, 95% ranges for design and test, pairs in profit, best/worst pair, results by timeframe
+- **Checked:** the finder's AND gives exactly the trades the saved strategy gives when run (a test)
+- **Backtest:** stop mode choice (the strategy's own, `exits.stop_mode`, or any mode); every trade in a
+  sortable, searchable table (newest 20,000; the stats use all)
+- **Signal history** card (folded by default): every logged signal with its strategy's name, sortable,
+  searchable, filter by strategy and result; with the add-on, how each went under its strategy's exits
+- **Exit signal** in the builder: its own card, condition full width (was squeezed into a 70 px label column)
+- **Why longer timeframes look better** (Edward's observation; core strategy, 1 year): R per trade 15m -0.41,
+  1h -0.28, 4h -0.17, D -0.03, W +0.09 (104 trades only). The spread explains most of it: the median stop is
+  6 pips on 15m but 71 on D, so a 1.5-pip spread costs ~0.25R per trade on 15m and ~0.02R on D. Longer
+  timeframes are cheaper to trade, not proven better; W has too few trades to judge
+- **Limit found:** the board holds ~1 year of candles, so a finder window over 1 year is the same as "all"
+- First real run (4h + D, 2 AND triggers, up to 3 filters, 3,000 of 103,400 combinations): all 10 best held up
+  on the unseen test (+0.07 to +0.90R) but on 9-46 test trades each; design/test correlation 0.29. Most use
+  "close under EMA(20)" as the exit signal and EMA50 cross as one trigger. Promising, too few trades to trust
+
+## Still to do (updated 2026-11-25)
 
 ### Done
 - ✓ v0.1-v0.3: strength heatmap, signals, charts, track records, chart patterns with quality metrics
@@ -676,8 +706,14 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
 - ✓ Batch 2: COT, Retail (order/position books, Kept #30), RateDiff and Commodity filters
 - ✓ Housekeeping (Kept #28): the old build folder (with an fxboard copy) and the FXBoard data folder removed
 
+- ✓ Finder v2 (2026-11-25): window, up to 3 AND triggers and 6 filters, exit signals with/without/both, stop
+  mode, grid search, pause/resume/stop, 10 results with details; backtest trades table and stop mode; signal
+  history with results; exit signal layout fixed (see "Finder v2" above)
+
 ### Not done yet
-- Finder: search news, Event, COT/Retail/RateDiff/Commodity and exit-signal filters; track record split by news
+- MORE HISTORY: ~1 year of candles limits the finder window and makes most finds too small to trust (next)
+- Finder: news, Event, COT/Retail/RateDiff/Commodity filters (exit signals done); track record split by news
+- Finder pause survives a restart (save the cache to disk)?
 - Retail and COT studies on longer history (daily candles back to 2021)
 - Rename to MarketStrategyBoard? Decide once, before selling (Kept #23, low priority)
 - Open questions above: FCA position, OANDA terms, partial-candle exits, desktop packaging

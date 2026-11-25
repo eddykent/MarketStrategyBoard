@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, type StrategyFile, type StrategyInfo } from "../api";
-import { BacktestPanel, FinderPanel } from "./BacktestPanels";
+import { BacktestPanel, FinderPanel, useStopModes } from "./BacktestPanels";
 import { StopModesPanel } from "./StopModesPanel";
 import { ConditionField } from "./ConditionDialog";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -28,6 +28,7 @@ function slug(s: string) {
 
 /** Build, edit, enable, import and export your own strategies (built-ins: duplicate to edit). */
 export function StrategyBuilder({ onChanged, features = [] }: { onChanged: () => void; features?: string[] }) {
+  const stopModes = useStopModes();
   const [finding, setFinding] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -175,7 +176,23 @@ export function StrategyBuilder({ onChanged, features = [] }: { onChanged: () =>
                 <label className="check"><input type="checkbox" checked={!!draft.enabled} disabled={readOnly}
                   onChange={(e) => set({ enabled: e.target.checked })} /> Run live (signals are logged and get a track record)</label>
 
-                <h4>Triggers <span className="muted small">any of them can create a signal; written for buys, mirrored for sells</span></h4>
+                <h4>Triggers <span className="muted small">written for buys, mirrored for sells</span></h4>
+                {draft.triggers.length > 1 && (
+                  <div className="builder-row small trigger-logic">
+                    <span className="row-label">Fire when</span>
+                    <select value={draft.trigger_logic ?? "any"} disabled={readOnly}
+                            onChange={(e) => set({ trigger_logic: e.target.value as "any" | "all" })}>
+                      <option value="any">any one trigger fires (OR)</option>
+                      <option value="all">all triggers fire together (AND)</option>
+                    </select>
+                    {draft.trigger_logic === "all" && (
+                      <label title="How close together they must be: 0 = the same candle">within
+                        <input type="number" min={0} max={50} className="num-input" disabled={readOnly}
+                               value={draft.trigger_within ?? 3}
+                               onChange={(e) => set({ trigger_within: Math.max(0, Math.min(50, Number(e.target.value) || 0)) })} />
+                        candles</label>)}
+                  </div>
+                )}
                 {draft.triggers.map((t, i) => (
                   <div key={i} className="builder-card">
                     <div className="builder-row">
@@ -218,13 +235,24 @@ export function StrategyBuilder({ onChanged, features = [] }: { onChanged: () =>
 
                 <h4>Exits</h4>
                 <div className="builder-exits">{exitRow("stop")}{exitRow("target")}</div>
-                <label className="builder-exit-when">
-                  Exit signal <span className="muted small">(optional: close an open trade when this happens; written
-                  for buys, mirrored for sells)</span>
+                <div className="builder-card builder-exit-when">
+                  <div className="exit-when-head">
+                    <span className="row-label">Exit signal</span>
+                    <span className="muted small">optional: close an open trade early when this happens (written for buys, mirrored for sells)</span>
+                  </div>
                   <ConditionField value={String(draft.exits?.when ?? "")} disabled={readOnly} allowPatterns={false}
                                   placeholder="e.g. RSI(14) crosses_above 70"
                                   onChange={(t) => set({ exits: { ...(draft.exits ?? {}), when: t || undefined } })} />
-                </label>
+                </div>
+                {features.includes("backtest") && stopModes.length > 0 && (
+                  <div className="builder-row small">
+                    <span className="row-label" title="How the stop behaves in the rollover and news window. Only changes 15m and 1h trades.">Stop mode</span>
+                    <select value={draft.exits?.stop_mode ?? "broker"} disabled={readOnly}
+                            onChange={(e) => set({ exits: { ...(draft.exits ?? {}), stop_mode: e.target.value === "broker" ? undefined : e.target.value } })}>
+                      {stopModes.map((m) => <option key={m.mode} value={m.mode}>{m.label}</option>)}</select>
+                    <span className="muted small">used by its backtest; compare them all below</span>
+                  </div>
+                )}
 
                 <div className="modal-actions">
                   <a className="link" href={`/api/strategies/${draft.id}?download=true`} download>Export .json</a>

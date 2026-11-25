@@ -1,7 +1,9 @@
 """Strategies: recipes that run in the background and CREATE signals (see DESIGN.md, Terminology).
 
 A strategy is triggers + filters, written in the shared condition vocabulary:
-  * triggers: the moment. Any trigger firing on a candle can create a signal.
+  * triggers: the moment. Any trigger firing on a candle can create a signal ("any", the default), or
+              with trigger_logic "all": a signal needs EVERY trigger to have fired within the last
+              `trigger_within` candles (confluence); it is created on the candle where the last one fires.
   * filters:  must ALL hold at that moment, on the signal's timeframe or another one
               ("same", "next", "next2", or a fixed one like "D"). Other timeframes only
               use candles that had already closed (no look-ahead).
@@ -133,11 +135,17 @@ class Strategy:
     timeframes: tuple[str, ...] | None = None    # None = run on every timeframe
     atr_n: int = 14                              # ATR attached to every signal, as a guide to stop size
     exits: dict = field(default_factory=lambda: dict(DEFAULT_EXITS))
+    trigger_logic: str = "any"                   # "any": each trigger alone; "all": every trigger, within N candles
+    trigger_within: int = 3
     extra: dict = field(default_factory=dict, compare=False)
 
     def __post_init__(self):
         if not self.triggers:
             raise ValueError(f"Strategy {self.id!r} has no triggers, so it could never create a signal")
+        if self.trigger_logic not in ("any", "all"):
+            raise ValueError(f"trigger_logic must be 'any' or 'all', got {self.trigger_logic!r}")
+        if not isinstance(self.trigger_within, int) or not 0 <= self.trigger_within <= 50:
+            raise ValueError("trigger_within must be a whole number of candles from 0 to 50")
         _check_exits(self.exits)
 
     # --- files -------------------------------------------------------------------------
@@ -147,13 +155,16 @@ class Strategy:
         tfs = d.get("timeframes")
         return cls(d["id"], d.get("name", d["id"]), tuple(Trigger.from_dict(t) for t in d["triggers"]),
                    tuple(Filter.from_dict(f) for f in d.get("filters", [])), d.get("description", ""),
-                   tuple(tfs) if tfs else None, exits={**DEFAULT_EXITS, **d.get("exits", {})})
+                   tuple(tfs) if tfs else None, exits={**DEFAULT_EXITS, **d.get("exits", {})},
+                   trigger_logic=d.get("trigger_logic", "any"), trigger_within=int(d.get("trigger_within", 3)))
 
     def to_dict(self) -> dict:
         d = {"id": self.id, "name": self.name, "description": self.description,
              "triggers": [t.to_dict() for t in self.triggers], "filters": [f.to_dict() for f in self.filters]}
         if self.timeframes:
             d["timeframes"] = list(self.timeframes)
+        if self.trigger_logic == "all":
+            d["trigger_logic"], d["trigger_within"] = "all", self.trigger_within
         d["exits"] = self.exits          # always written out, even the defaults: clearer, and safer to edit
         return d
 
@@ -163,6 +174,26 @@ class Strategy:
             return cls.from_dict(json.load(f))
 
     # --- running -----------------------------------------------------------------------------
+
+    def _trigger_masks(self, ev: Evaluator) -> list:
+        """(signal name, side, style, [(name, condition, detail template)...], candle mask) per way to fire.
+
+        "any": one entry per trigger and mirror. "all": one per side, firing where some trigger fires now
+        and every trigger fired within the last `trigger_within` candles."""
+        variants = [(t, v) for t in self.triggers for v in t.variants()]
+        if self.trigger_logic != "all" or len(self.triggers) == 1:
+            return [(name, side, t.style, [(name, cond, tpl)], cond.evaluate(ev).to_numpy(bool))
+                    for t, (name, side, cond, tpl) in variants]
+        out = []
+        for side in (1, -1):
+            legs = [next(((n, c, tpl) for n, sd, c, tpl in t.variants() if sd == side), None) for t in self.triggers]
+            if any(leg is None for leg in legs):
+                continue                            # a trigger with no rule for this side: never all together
+            masks = [c.evaluate(ev).to_numpy(bool) for _, c, _ in legs]
+            now = np.logical_or.reduce(masks)
+            together = np.logical_and.reduce([_recent(m, self.trigger_within) for m in masks])
+            out.append((" + ".join(n for n, _, _ in legs), side, self.triggers[0].style, legs, now & together))
+        return out
 
     def run(self, bars: Mapping[str, pd.DataFrame], tf: str, tfs: Sequence[str],
             since: pd.Timestamp | None = None) -> pd.DataFrame:
@@ -178,16 +209,19 @@ class Strategy:
         close, avg_range = df["close"], atr(df["high"], df["low"], df["close"], self.atr_n)
 
         parts = []
-        for name, side, cond, template in [v for t in self.triggers for v in t.variants()]:
-            mask = cond.evaluate(evaluators[tf]).to_numpy()
+        for name, side, style, legs, mask in self._trigger_masks(evaluators[tf]):
             if since is not None:
                 mask = mask & (df.index >= since)       # live scan: only build signals for recent candles
             if not mask.any():
                 continue
             idx = df.index[mask]
-            left, right = _values(cond, evaluators[tf], idx)
-            comps = [[{"kind": "trigger", "name": name, "condition": str(cond), "timeframe": tf,
-                       "left": _num(lv), "right": _num(rv)}] for lv, rv in zip(left, right)]
+            cond, template = legs[0][1], legs[0][2]
+            values = [_values(c, evaluators[tf], idx) for _, c, _ in legs]
+            left, right = values[0]
+            comps = [[{"kind": "trigger", "name": n, "condition": str(c), "timeframe": tf,
+                       "left": _num(values[k][0][i]), "right": _num(values[k][1][i]),
+                       **({"within": self.trigger_within} if len(legs) > 1 else {})}
+                      for k, (n, c, _) in enumerate(legs)] for i in range(len(idx))]
             _attach_patterns(comps, cond, df, idx, side)
             keep = np.ones(len(idx), dtype=bool)
 
@@ -216,10 +250,17 @@ class Strategy:
 
             if not keep.any():
                 continue
-            idx, left, right = idx[keep], left[keep], right[keep]
+            idx = idx[keep]
+            values = [(lv[keep], rv[keep]) for lv, rv in values]
+            if len(legs) == 1:
+                details = [_detail(template, cond, lv, rv) for lv, rv in zip(*values[0])]
+            else:
+                details = [f"All within {self.trigger_within} candles: " + "; ".join(
+                    _detail(t, c, values[k][0][i], values[k][1][i]) for k, (_, c, t) in enumerate(legs))
+                    for i in range(len(idx))]
             parts.append(pd.DataFrame({
-                "signal": name, "direction": side, "style": _style(self, name),
-                "detail": [_detail(template, cond, lv, rv) for lv, rv in zip(left, right)],
+                "signal": name, "direction": side, "style": style,
+                "detail": details,
                 "close": close.loc[idx].to_numpy(), "atr": avg_range.loc[idx].to_numpy(),
                 "components": pd.Series([c for c, k in zip(comps, keep) if k], index=idx, dtype=object),
                 "strategy": self.id,
@@ -253,6 +294,8 @@ def uses_news(cond: Condition) -> bool:
 # close of the candle where it holds: an exit signal, e.g. "RSI(14) crosses_above 70".
 DEFAULT_EXITS = {"stop": {"atr": 1.0}, "target": {"atr": 1.0}}
 EXIT_KINDS = {"atr", "pips", "indicator", "rr"}
+# How a stop behaves in the rollover/news "spread chaos" window (the add-on's stops.py does the work).
+STOP_MODE_NAMES = ("broker", "none", "mid", "close", "guarded", "flat")
 
 
 def _check_exits(exits: dict) -> None:
@@ -261,6 +304,9 @@ def _check_exits(exits: dict) -> None:
         if not isinstance(when, str):
             raise ValueError("exits.when must be a condition, e.g. 'RSI(14) crosses_above 70'")
         Condition.parse(when)                      # written for buys; mirrored for sells
+    mode = exits.get("stop_mode")
+    if mode not in (None, "") and mode not in STOP_MODE_NAMES:
+        raise ValueError(f"exits.stop_mode must be one of {STOP_MODE_NAMES}, got {mode!r}")
     for leg in ("stop", "target"):
         spec = exits.get(leg)
         if not isinstance(spec, dict) or len(spec) != 1 or next(iter(spec)) not in EXIT_KINDS:
@@ -334,6 +380,15 @@ def _jsonable(x):
     if isinstance(x, np.integer):
         return int(x)
     return x
+
+
+def _recent(mask: np.ndarray, within: int) -> np.ndarray:
+    """True where `mask` was True on this candle or any of the `within` candles before it."""
+    if within <= 0:
+        return mask
+    c = np.concatenate([[0], np.cumsum(mask.astype(np.int64))])
+    i = np.arange(len(mask))
+    return (c[i + 1] - c[np.maximum(i - within, 0)]) > 0
 
 
 def _attach_patterns(comps: list, cond: Condition, df: pd.DataFrame, idx: pd.DatetimeIndex, side: int) -> None:
