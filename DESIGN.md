@@ -711,7 +711,14 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
   history with results; exit signal layout fixed (see "Finder v2" above)
 
 ### Not done yet
-- MORE HISTORY: ~1 year of candles limits the finder window and makes most finds too small to trust (next)
+- MORE HISTORY: ~1 year of candles limits the finder window and makes most finds too small to trust (next).
+  Edward's idea (2026-11-25): a Setup option "history to keep" (1-5 years), shown only with the Backtest add-on;
+  fetch only what's missing. Today raising history_days does NOT fetch older candles (the cache only tops up
+  after its last candle): needs a "fetch older" step. Books already fill gaps (`books backfill --days N`)
+- Finder ideas (Edward, 2026-11-25): resume a paused search after a restart (save the cache and progress to
+  disk); choose a handful of pairs (all pairs stays the default); top and bottom pairs per find; parameter
+  tuning as a second stage (local search around each of the best finds, on design data only, preferring
+  settings whose neighbours also do well) rather than a full parameter grid
 - Finder: news, Event, COT/Retail/RateDiff/Commodity filters (exit signals done); track record split by news
 - Finder pause survives a restart (save the cache to disk)?
 - Retail and COT studies on longer history (daily candles back to 2021)
