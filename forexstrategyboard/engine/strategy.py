@@ -279,8 +279,7 @@ NEWS_INDICATORS = frozenset({"NEWSMOOD", "EVENT", "COT", "RETAIL", "RATEDIFF", "
 
 def uses_news(cond: Condition) -> bool:
     """True when a condition reads news (from Market Mood Board) on either side."""
-    refs = [cond.left] + ([cond.right] if isinstance(cond.right, Ref) else [])
-    return any(str(getattr(r, "name", "")).upper() in NEWS_INDICATORS for r in refs)
+    return any(str(getattr(r, "name", "")).upper() in NEWS_INDICATORS for r in cond.sides)
 
 
 # --- exits: where the stop and target go -----------------------------------------------------------

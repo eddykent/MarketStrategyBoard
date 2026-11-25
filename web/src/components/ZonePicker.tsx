@@ -70,7 +70,7 @@ export function ZonePicker({ zones, onChange, timeframes }: Props) {
               ))}
             </p>
             <p className="small muted">
-              Ops: above, below, crosses_above, crosses_below, rising N, falling N. Compare with a number or another
+              Ops: above, below, crosses_above, crosses_below, rising N, falling N, between A and B. Compare with a number or another
               series, e.g. <code>close above Bollinger(20,2).upper</code>.
             </p>
           </div>

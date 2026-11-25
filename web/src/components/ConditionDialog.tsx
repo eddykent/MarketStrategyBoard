@@ -12,6 +12,7 @@ const OPS: { op: string; label: string }[] = [
   { op: "below", label: "is below" },
   { op: "rising", label: "is rising" },
   { op: "falling", label: "is falling" },
+  { op: "between", label: "is between" },
 ];
 const TREND = new Set(["rising", "falling"]);
 const PATTERN_CONFIRMS = "crosses_above 0.5";   // a pattern output is 1 on the candle it confirms
@@ -112,6 +113,7 @@ export function ConditionField({ value, onChange, disabled, allowPatterns = true
   const [op, setOp] = useState("crosses_below");
   const [rightKind, setRightKind] = useState<"number" | "series">("number");
   const [rightNum, setRightNum] = useState("30");
+  const [upperNum, setUpperNum] = useState("60");        // "between": the high bound (rightNum is the low)
   const [right, setRight] = useState<Series>({ name: "EMA", params: { n: 50 }, output: "value", ago: 0 });
   const [bars, setBars] = useState(1);
   const [typing, setTyping] = useState(false);
@@ -128,8 +130,9 @@ export function ConditionField({ value, onChange, disabled, allowPatterns = true
     if (mode === "series") return l;
     if (isPattern) return `${l} ${PATTERN_CONFIRMS}`;
     if (TREND.has(op)) return `${l} ${op}${bars > 1 ? ` ${bars}` : ""}`;
+    if (op === "between") return `${l} between ${rightNum.trim() || "0"} and ${upperNum.trim() || "0"}`;
     return `${l} ${op} ${rightKind === "number" ? (rightNum.trim() || "0") : seriesText(right, cat)}`;
-  }, [cat, left, op, rightKind, rightNum, right, bars, isPattern, mode, value]);
+  }, [cat, left, op, rightKind, rightNum, upperNum, right, bars, isPattern, mode, value]);
 
   // Ask the engine whether it understands the current text (shown as you build it).
   const shown = typing ? value : text;
@@ -153,6 +156,11 @@ export function ConditionField({ value, onChange, disabled, allowPatterns = true
       setOp(words[at]);
       const rest = words.slice(at + 1).join(" ");
       if (TREND.has(words[at])) setBars(Number(rest) || 1);
+      else if (words[at] === "between") {
+        const [lo, hi] = rest.split(/\s+/).filter((w) => w.toLowerCase() !== "and");
+        if (lo !== undefined) setRightNum(lo);
+        if (hi !== undefined) setUpperNum(hi);
+      }
       else if (rest && !isNaN(Number(rest))) { setRightKind("number"); setRightNum(rest); }
       else { const r = parseSeries(rest, cat); if (r) { setRightKind("series"); setRight(r); } }
     }
@@ -194,7 +202,16 @@ export function ConditionField({ value, onChange, disabled, allowPatterns = true
                     <button key={o.op} className={op === o.op ? "active" : undefined} onClick={() => setOp(o.op)}>{o.label}</button>))}</div>
                 </div>
                 <div className="cond-step"><span className="step">3</span>
-                  {TREND.has(op) ? (
+                  {op === "between" ? (
+                    <div className="series-picker">
+                      <input type="number" step="any" value={rightNum} onChange={(e) => setRightNum(e.target.value)}
+                             className="num-input" aria-label="low bound" />
+                      <span>and</span>
+                      <input type="number" step="any" value={upperNum} onChange={(e) => setUpperNum(e.target.value)}
+                             className="num-input" aria-label="high bound" />
+                      <span className="muted small">both included; for lines as bounds (e.g. between the Bollinger bands), type it instead</span>
+                    </div>
+                  ) : TREND.has(op) ? (
                     <label>over <input type="number" min={1} max={50} value={bars} className="num-input"
                                        onChange={(e) => setBars(Math.max(1, Number(e.target.value)))} /> candle{bars > 1 ? "s" : ""}</label>
                   ) : (

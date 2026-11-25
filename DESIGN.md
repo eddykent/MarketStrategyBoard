@@ -124,7 +124,12 @@ Edward's idea: lots of indicators, with strategies built from **several** indica
 - `above` / `below` a level or another output (`RSI < 70`, `close > EMA(200)`)
 - `crosses_above` / `crosses_below`
 - `rising` / `falling` over N bars
-- later: `between`, percentile ("ATR in its lowest 20%")
+- `between` (2026-11-25, Kept #53): `RSI(14) between 40 and 60`, both bounds included, either bound a number or
+  a series (`close between Bollinger.lower and Bollinger.mid`). Mirrors by reflecting the band and swapping the
+  bounds (`RSI between 30 and 45` -> `between 55 and 70`; paired indicators swap the output instead; neutral
+  stays). The finder's Tune steps each bound on its own and never lets them cross. The condition dialog has
+  "is between" with two numbers; series bounds are typed.
+- later: percentile ("ATR in its lowest 20%")
 
 **3. Trigger vs filter is a role, not a kind of indicator.** The same condition can be either:
 - **Trigger:** the moment a condition becomes true (the event; fires once). The log's `signal` column holds the trigger's name, and stays as it is.

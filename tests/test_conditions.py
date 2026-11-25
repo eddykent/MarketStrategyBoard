@@ -294,3 +294,47 @@ def test_never_looks_ahead(text):
     full = cond.evaluate(Evaluator(c))
     cut = cond.evaluate(Evaluator(c.iloc[:300]))
     pd.testing.assert_series_equal(full.iloc[:300], cut)
+
+
+# --- between (Kept #53) ------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("rule, mirror", [
+    ("RSI(14) between 30 and 45", "RSI(14) between 55 and 70"),                 # the band reflected
+    ("RSI(14) between 40 and 60", "RSI(14) between 40 and 60"),                 # symmetric: the same
+    ("close between Bollinger(20,2).lower and Bollinger(20,2).mid",
+     "close between Bollinger(20,2).mid and Bollinger(20,2).upper"),
+    ("Aroon(25).up between 50 and 80", "Aroon(25).down between 50 and 80"),     # paired: swap the output
+    ("ATR(14) between 0.0005 and 0.002", "ATR(14) between 0.0005 and 0.002"),    # neutral: unchanged
+])
+def test_between_mirrors(rule, mirror):
+    cond = Condition.parse(rule)
+    assert str(cond.mirrored()) == mirror
+    assert cond.mirrored().mirrored() == cond
+
+
+def test_between_is_inclusive_never_fires_on_missing_data_and_takes_series():
+    c = candles()
+    ev = Evaluator(c)
+    rsi14 = ev(Ref.parse("RSI(14)"))
+    got = Condition.parse("RSI(14) between 40 and 60").evaluate(ev)
+    assert got.equals((rsi14 >= 40) & (rsi14 <= 60))
+    assert not got.iloc[:13].any()                                               # RSI's warm-up (NaN)
+    assert Condition.parse(f"close between {c['close'].iloc[50]} and {c['close'].iloc[50]}").evaluate(ev).iloc[50]
+    band = Condition.parse("close between Bollinger(20,2).lower and Bollinger(20,2).upper").evaluate(ev)
+    assert band.iloc[-200:].mean() > 0.8                                         # inside the bands most of the time
+
+
+@pytest.mark.parametrize("text", ["RSI(14) between 40", "RSI(14) between 60 and 40", "RSI(14) above 30 and 40"])
+def test_between_needs_two_bounds_low_first(text):
+    with pytest.raises(ValueError):
+        Condition.parse(text)
+
+
+def test_between_round_trips_and_writes_plain_json():
+    for text in ["RSI(14) between 40 and 60", "close between Bollinger(20,2).lower and EMA(50)"]:
+        cond = Condition.parse(text)
+        assert str(cond) == text and Condition.from_dict(cond.to_dict()) == cond
+    assert Condition.parse("RSI between 40 60").to_dict() == {"left": "RSI(14)", "op": "between", "right": 40.0,
+                                                              "upper": 60.0}
+    assert Condition.parse("RSI(14) between 40 and 60").describe() == "RSI(14) between 40 and 60"
+    assert not Condition.parse("high between 1.1 and 1.2").monotone

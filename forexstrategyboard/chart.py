@@ -73,8 +73,7 @@ def chart_data(base_candles: pd.DataFrame, pair: str, tf: str, base: str = "15m"
     emphasis: set[str] = set()                  # the series a condition actually uses: drawn bold
     levels: dict[str, set[float]] = {}
     for cond in parsed:
-        sides = [cond.left] + ([cond.right] if isinstance(cond.right, Ref) else [])
-        for r in sides:
+        for r in cond.sides:
             if r.indicator is None:
                 continue                         # open/high/low/close: the candles already show them
             r = Ref(r.name, r.params, r.output)  # draw the series itself; [1] shifts are the same line
@@ -82,8 +81,8 @@ def chart_data(base_candles: pd.DataFrame, pair: str, tf: str, base: str = "15m"
             for out in r.indicator.outputs:      # every line of the indicator, for context
                 other = Ref(r.name, r.params, out)
                 refs_by_name.setdefault(str(other), other)
-        if isinstance(cond.right, (int, float)):
-            levels.setdefault(panel_of(cond.left), set()).add(float(cond.right))
+        for x in cond.levels:                    # one level, or both bounds of a 'between'
+            levels.setdefault(panel_of(cond.left), set()).add(x)
 
     chosen = set()                               # asked for directly (pair chart), not by a condition
     for text in refs:
