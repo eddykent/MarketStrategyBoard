@@ -94,8 +94,10 @@ def code_version() -> str:
     """
     repo = Path(__file__).resolve().parent.parent
     try:
+        # no console box from the windowless board (pythonw)
+        hide = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
         run = lambda *a: subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True,
-                                        timeout=5, check=True).stdout.strip()
+                                        timeout=5, check=True, **hide).stdout.strip()
         commit = run("rev-parse", "--short", "HEAD")
         dirty = run("status", "--porcelain", "--untracked-files=no", "--", "forexstrategyboard")
         return f"{commit}-dirty" if dirty else commit
