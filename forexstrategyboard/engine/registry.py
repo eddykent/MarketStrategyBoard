@@ -28,6 +28,8 @@ from forexstrategyboard.engine import indicators as ind
 from forexstrategyboard.engine import levels as lv
 from forexstrategyboard.engine import analogs as an
 from forexstrategyboard.engine import patterns as pat
+from forexstrategyboard.engine import divergence as dv
+from forexstrategyboard.engine import levelplay as lp
 
 Prices = pd.Series | pd.DataFrame
 
@@ -208,7 +210,8 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               {"order": 5, "lookback": 300, "tolerance": 0.25, "min_touches": 2}, ("support", "resistance"), "price",
               "Support and resistance zones: confirmed swing highs/lows of the last `lookback` candles merged within "
               "tolerance x ATR, at least `min_touches` swings. The nearest zone below the close (support) and above "
-              "(resistance); a broken resistance becomes support. e.g. 'close crosses_above SR.resistance'",
+              "(resistance); a broken resistance becomes support. Compare with the previous candle's level for breaks: "
+              "'close crosses_above SR.resistance[1]' (or use SRPlay)",
               mirror_outputs={"support": "resistance", "resistance": "support"}),
     Indicator("SRZone", lv.sr_zone, ("high", "low", "close"),
               {"order": 5, "lookback": 300, "tolerance": 0.25, "min_touches": 2},
@@ -235,6 +238,63 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "an opposite candle. bull/bear = 1 on the displacement; low/high = that opposite candle's range "
               "(the block), carried forward. e.g. 'close below OrderBlock.high' for a retest",
               mirror_outputs={"bull": "bear", "bear": "bull", "low": "high", "high": "low"}),
+    Indicator("RSIDiv", dv.rsi_divergence, ("high", "low", "close"), {"n": 14, "order": 5, "max_gap": 60, "keep": 1},
+              ("bull", "bear", "hidden_bull", "hidden_bear"), "paired",
+              "Divergence between price and RSI(n): bull = price lower low, oscillator higher low (reversal up); bear = "
+              "price higher high, oscillator lower high; hidden_bull = price higher low, oscillator lower low "
+              "(uptrend continuation); hidden_bear the opposite. Swings are confirmed pivots ('order' candles each "
+              "side), so it fires 'order' candles after the second swing, never earlier; the two swings at most "
+              "max_gap candles apart. 1 on that candle (keep > 1 holds it on that many candles: keep 10 = 'a "
+              "divergence in the last 10 candles', for filters). e.g. 'RSIDiv.bull above 0' with 'RSI below 40'",
+              bounds=(0, 1), mirror_outputs={"bull": "bear", "bear": "bull", "hidden_bull": "hidden_bear",
+                                              "hidden_bear": "hidden_bull"}),
+    Indicator("MACDDiv", dv.macd_divergence, ("high", "low", "close"),
+              {"fast": 12, "slow": 26, "signal": 9, "order": 5, "max_gap": 60, "keep": 1},
+              ("bull", "bear", "hidden_bull", "hidden_bear"), "paired",
+              "Divergence between price and the MACD line: bull = price lower low, oscillator higher low (reversal up); bear = "
+              "price higher high, oscillator lower high; hidden_bull = price higher low, oscillator lower low "
+              "(uptrend continuation); hidden_bear the opposite. Swings are confirmed pivots ('order' candles each "
+              "side), so it fires 'order' candles after the second swing, never earlier; the two swings at most "
+              "max_gap candles apart. 1 on that candle (keep > 1 holds it on that many candles: keep 10 = 'a "
+              "divergence in the last 10 candles', for filters). e.g. 'MACDDiv.bull above 0' with 'RSI below 40'",
+              bounds=(0, 1), mirror_outputs={"bull": "bear", "bear": "bull", "hidden_bull": "hidden_bear",
+                                              "hidden_bear": "hidden_bull"}),
+    Indicator("MACDHistDiv", dv.macd_hist_divergence, ("high", "low", "close"),
+              {"fast": 12, "slow": 26, "signal": 9, "order": 5, "max_gap": 60, "keep": 1},
+              ("bull", "bear", "hidden_bull", "hidden_bear"), "paired",
+              "Divergence between price and the MACD histogram: bull = price lower low, oscillator higher low (reversal up); bear = "
+              "price higher high, oscillator lower high; hidden_bull = price higher low, oscillator lower low "
+              "(uptrend continuation); hidden_bear the opposite. Swings are confirmed pivots ('order' candles each "
+              "side), so it fires 'order' candles after the second swing, never earlier; the two swings at most "
+              "max_gap candles apart. 1 on that candle (keep > 1 holds it on that many candles: keep 10 = 'a "
+              "divergence in the last 10 candles', for filters). e.g. 'MACDHistDiv.bull above 0' with 'RSI below 40'",
+              bounds=(0, 1), mirror_outputs={"bull": "bear", "bear": "bull", "hidden_bull": "hidden_bear",
+                                              "hidden_bear": "hidden_bull"}),
+    Indicator("SRPlay", lp.sr_play, ("open", "high", "low", "close"),
+              {"order": 5, "lookback": 300, "tolerance": 0.25, "min_touches": 2, "touch": lp.TOUCH, "margin": lp.MARGIN,
+               "within": lp.WITHIN}, ("bounce_bull", "bounce_bear", "break_bull", "break_bear", "retest_bull", "retest_bear", "fakeout_bull", "fakeout_bear"), "paired",
+              "Bounces and breakouts at support / resistance zones (the SR indicator's): bounce (touches support within touch x ATR and closes back above as an up candle), break "
+              "(closes more than margin x ATR through the level), retest (after a break, the first return to the "
+              "broken level within `within` candles that holds), fakeout (pierces more than margin x ATR but closes "
+              "back). Levels are taken as they stood before the candle. 1 on that candle. e.g. 'SRPlay.retest_bull "
+              "above 0'",
+              bounds=(0, 1), mirror_outputs=lp.MIRROR),
+    Indicator("PivotPlay", lp.pivot_play, ("open", "high", "low", "close"),
+              {"touch": lp.TOUCH, "margin": lp.MARGIN, "within": lp.WITHIN}, ("bounce_bull", "bounce_bear", "break_bull", "break_bear", "retest_bull", "retest_bear", "fakeout_bull", "fakeout_bear"), "paired",
+              "Bounces and breakouts at the daily floor pivots (nearest of P, R1-R3, S1-S3 each side): bounce (touches support within touch x ATR and closes back above as an up candle), break "
+              "(closes more than margin x ATR through the level), retest (after a break, the first return to the "
+              "broken level within `within` candles that holds), fakeout (pierces more than margin x ATR but closes "
+              "back). Levels are taken as they stood before the candle. 1 on that candle. e.g. 'PivotPlay.retest_bull "
+              "above 0'",
+              bounds=(0, 1), mirror_outputs=lp.MIRROR),
+    Indicator("PivotPlayW", lp.pivot_play_weekly, ("open", "high", "low", "close"),
+              {"touch": lp.TOUCH, "margin": lp.MARGIN, "within": lp.WITHIN}, ("bounce_bull", "bounce_bear", "break_bull", "break_bear", "retest_bull", "retest_bear", "fakeout_bull", "fakeout_bear"), "paired",
+              "Bounces and breakouts at the weekly floor pivots: bounce (touches support within touch x ATR and closes back above as an up candle), break "
+              "(closes more than margin x ATR through the level), retest (after a break, the first return to the "
+              "broken level within `within` candles that holds), fakeout (pierces more than margin x ATR but closes "
+              "back). Levels are taken as they stood before the candle. 1 on that candle. e.g. 'PivotPlayW.retest_bull "
+              "above 0'",
+              bounds=(0, 1), mirror_outputs=lp.MIRROR),
     Indicator("Cycle", lv.cycle, ("close",), {"n": 64, "min_period": 6}, ("period", "sine", "lead"), "oscillator",
               "Dominant cycle from a rolling Fourier transform of the last n closes: period (candles) and the sine of "
               "its phase with a 45-degree lead. Turns often come near 'Cycle.sine crosses_above Cycle.lead'. "

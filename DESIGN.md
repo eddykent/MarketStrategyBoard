@@ -253,6 +253,34 @@ The engine should run every indicator, condition and pattern over **all instrume
 - **Keep FX-specific parts at the edges:** currency strength, `pip_size` and pair names belong in an FX layer. The core talks about *instruments*, *tick size* and *sessions*, so stocks (overnight gaps, market hours, volume) can plug in later.
 - Measure everything in **ATR units** (pattern height, line distances, breakout size), so results compare across instruments and asset classes.
 
+## Divergences and bounces / breakouts (Kept #51, #52; built 2026-11-25)
+
+**Divergences** (`engine/divergence.py`): RSIDiv, MACDDiv (MACD line), MACDHistDiv (histogram) are the base set; any
+oscillator is one registry line away (`divergence(high, low, osc, order, max_gap)`). Outputs, all events (1 on the
+candle): `bull` (price lower low, oscillator higher low), `bear`, `hidden_bull` (price higher low, oscillator lower
+low: uptrend continuation), `hidden_bear`. Swings are confirmed pivots, so an event fires `order` candles after the
+second swing, never before; the oscillator's value at a swing is its extreme within `order // 2` candles (MACD lags);
+swings more than `max_gap` candles apart aren't compared. Pair with a zone filter for the classic reading
+('RSIDiv.bull above 0' + 'RSI below 40').
+
+**Bounces and breakouts** (`engine/levelplay.py`): SRPlay (SR zones), PivotPlay (daily floor pivots), PivotPlayW
+(weekly). Each candle is judged against the levels as they stood BEFORE it (support = highest level at or below the
+previous close, resistance = lowest at or above it). Events: `bounce` (touch within `touch` ATR, closes back as an
+up candle), `break` (closes more than `margin` ATR through), `retest` (after a break, the first return to the
+broken level within `within` candles that holds; a close back through cancels it), `fakeout` (pierces more than
+`margin` ATR, closes back). Bull/bear each, mirrored by flipping the price.
+- **Bug found on the way:** SR.support / SR.resistance are picked against the candle's OWN close, so
+  'close crosses_above SR.resistance' could never fire (the old resistance has swapped sides by the close). The
+  finder's SR rule now uses `SR.support[1]`, and the registry text says so.
+- Tests: no look-ahead (a shorter history gives identical earlier values), upside-down prices swap every bull and
+  bear output exactly, panels work. In the finder: 18 new triggers (regular divergences, bounces, fakeouts styled
+  "reversal"; hidden divergences, breaks, retests "momentum"); SRPlay is heavy (S/R zones).
+- **First census** (`scripts/events_census.py`, 28 pairs, 1h and 4h, next 10 candles in ATR, no costs): divergences
+  fire about 13-23 per 1,000 candles per kind; level events are common (8-27% of candles: levels are dense and a
+  0.1 ATR break is small). No event has a clear edge by itself (|t| <= 2.2 across ~70 tries, overlapping windows):
+  building blocks for the finder, not strategies. Ideas if wanted: a bigger `margin` for breaks, divergence lines
+  drawn on the chart, more oscillators (Stochastic, CCI).
+
 ## Chart patterns and quality metrics (v0.3, ideas 2026-11-22)
 
 **Priority (changed 2026-11-23):** the quality metrics **are part of v0.3**, shown in the free app. They describe the pattern itself and are interesting in their own right ("interesting to the user, and to me"). What stays paid is how well a *strategy* using them performs: accuracy, hit rate and backtest results.
