@@ -122,7 +122,7 @@ interface Details {
 interface PairRow { pair: string; trades: number; r: number; design_r: number | null; design_trades: number;
   test_r: number | null; test_trades: number }
 type Stats = { trades: number; expectancy_r: number | null; win_rate: number | null; max_drawdown_r?: number;
-  range?: [number | null, number | null] };
+  range?: [number | null, number | null]; sharpe?: number | null };
 interface Tuned {
   params: Record<string, Record<string, number>>; changed: boolean; steps: string[]; tried: number;
   design: Stats; test: Stats; neighbours_r: number | null; details: Details; strategy: StrategyFile; when: string[];
@@ -130,17 +130,35 @@ interface Tuned {
 interface Find {
   name: string; trigger: string; triggers: string[]; filters: number[]; exit: number; exit_signal: number;
   exit_text: string; filter_text: string[]; exit_signal_name: string | null; details: Details; tuned?: Tuned | null;
-  design: { trades: number; expectancy_r: number | null; win_rate: number | null; max_drawdown_r?: number;
-            range?: [number | null, number | null] };
-  test: { trades: number; expectancy_r: number | null; win_rate: number | null; range?: [number | null, number | null] };
+  design: Stats; validation?: Stats; test: Stats;
   strategy: StrategyFile;
 }
 
 interface Progress {
   stage?: string; done?: number; total?: number; trigger?: string; when?: string; timeframe?: string;
   events?: number; exits?: number; filters?: number; combinations?: number; find?: string; tried?: number;
-  variants_cached?: number; best?: number; note?: string;
+  variants_cached?: number; best?: number | null; note?: string;
+  algorithm?: Algorithm; evaluated?: number; restarts?: number; optima?: number; moves?: number;
+  generation?: number; stale?: number; patience?: number; rank_by?: RankBy;
 }
+
+type Algorithm = "random" | "local" | "genetic";
+type RankBy = "mean" | "lower" | "sharpe" | "win_rate";
+type ExitSet = "triggers" | "all" | "heavy";
+const ALGO_TEXT: Record<Algorithm, string> = {
+  random: "Tries combinations in a shuffled order, each once: a fair sample, the honest baseline.",
+  local: "Hill climbing: start somewhere random, keep making the one change (a trigger, filter, exit) that scores better, restart when stuck.",
+  genetic: "A population that breeds: the best survive, children mix their parents' triggers, filters and exits, and sometimes mutate.",
+};
+const RANK_TEXT: Record<RankBy, string> = {
+  mean: "average R per trade", lower: "low end of the R range (punishes small samples)",
+  sharpe: "Sharpe ratio (annualised)", win_rate: "win rate",
+};
+/** A fitness number in the units of what it measures. */
+const fmtFit = (v: number | null | undefined, by: RankBy | undefined) =>
+  v == null ? "–" : by === "sharpe" ? v.toFixed(2) : by === "win_rate" ? pct(v) : r2(v);
+const fit = (s: Stats | undefined, by: RankBy | undefined) => !s ? "–" : fmtFit(
+  by === "sharpe" ? s.sharpe : by === "win_rate" ? s.win_rate : by === "lower" ? s.range?.[0] : s.expectancy_r, by);
 
 type Risk = "cautious" | "balanced" | "bold";
 interface Preset { stops: number[]; targets: number[]; min_trades: number; max_drawdown_r: number | null }
@@ -168,6 +186,13 @@ function describe(p: Progress | undefined): string {
   if (p.stage === "tuning") return `Tuning the best finds: ${p.done ?? 0} of ${p.total} done` +
     (p.find ? `; now "${p.find}" (${p.tried ?? 0} settings tried, ${p.variants_cached ?? 0} trigger versions cached` +
       (p.best != null ? `, best so far ${r2(p.best)} on design data)` : ")") : "") + ".";
+  const bestText = p.best != null ? `; best so far ${p.rank_by === "sharpe" ? p.best.toFixed(2) : p.rank_by === "win_rate" ? pct(p.best) : r2(p.best)} on the search slice` : "";
+  if (p.stage === "searching" && p.algorithm === "local") return `Local search: ${p.evaluated?.toLocaleString()} candidates ` +
+    `evaluated${p.total && p.total < 2_000_000 ? ` of ${p.total.toLocaleString()}` : ""}; ${p.restarts} start${p.restarts === 1 ? "" : "s"}, ` +
+    `${p.moves} improving moves, ${p.optima} local optima found${bestText}.`;
+  if (p.stage === "searching" && p.algorithm === "genetic") return `Genetic algorithm: generation ${p.generation}, ` +
+    `${p.evaluated?.toLocaleString()} candidates evaluated${bestText}. Stops after ${p.patience} generations without a better ` +
+    `validation score (now ${p.stale}).`;
   if (p.stage === "searching") return `Searching: ${p.done?.toLocaleString()} of ${p.total?.toLocaleString()} combinations tried ` +
     `(${p.combinations?.toLocaleString()} possible), over ${p.events?.toLocaleString()} cached trades.`;
   const pctDone = p.total ? Math.round((100 * (p.done ?? 0)) / p.total) : 0;
@@ -180,8 +205,19 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
   const [status, setStatus] = useState<{ state: string; progress: Progress; error: string | null;
     result: { tried: number; ranked: number; design_test_correlation: number | null; cutoff: string | null;
               best: Find[]; how: string; combinations?: number; span?: [string, string] | null;
-              stopped_early?: boolean; search?: string; capped?: boolean; tuned?: number; resumed?: boolean } | null;
+              stopped_early?: boolean; search?: string; capped?: boolean; tuned?: number; resumed?: boolean;
+              algorithm?: Algorithm; rank_by?: RankBy; rank_text?: string; evaluated?: number; validation_cutoff?: string;
+              generations?: { generation: number; best: number; validation: number | null }[];
+              restarts?: number; optima?: number } | null;
     saved_at?: string | null; running_now?: boolean } | null>(null);
+  const [algorithm, setAlgorithm] = useState<Algorithm>("random");
+  const [rankBy, setRankBy] = useState<RankBy>("mean");
+  const [exitSet, setExitSet] = useState<ExitSet>("all");
+  const [exitCounts, setExitCounts] = useState<Record<ExitSet, number> | null>(null);
+  const [useMinTrades, setUseMinTrades] = useState(true);
+  const [useMaxDd, setUseMaxDd] = useState(true);
+  const [population, setPopulation] = useState(60);
+  const [patience, setPatience] = useState(15);
   const [allPairs, setAllPairs] = useState<string[]>([]);
   const [pairs, setPairs] = useState<string[] | null>(null);   // null = every pair
   const [tune, setTune] = useState(3);
@@ -214,7 +250,10 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
   useEffect(() => {
     poll();
     fetch("/api/plugins/backtest/finder/presets").then((r) => r.json())
-      .then((d) => { setPresets(d.presets); choosePreset("balanced", d.presets); setAllPairs(d.pairs ?? []); }).catch(() => {});
+      .then((d) => {
+        setPresets(d.presets); choosePreset("balanced", d.presets); setAllPairs(d.pairs ?? []);
+        if (d.exit_sets) setExitCounts(Object.fromEntries(Object.entries(d.exit_sets).map(([k, v]) => [k, (v as unknown[]).length])) as Record<ExitSet, number>);
+      }).catch(() => {});
   }, []);
   useEffect(() => {
     if (status?.state !== "running" && status?.state !== "paused") return;
@@ -224,11 +263,12 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
 
   const start = () => fetch("/api/plugins/backtest/finder/start", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ risk, stops, targets, timeframes: tfs, min_trades: minTrades,
-                           max_drawdown_r: maxDd === "" ? null : Number(maxDd), top: 10,
+    body: JSON.stringify({ risk, stops, targets, timeframes: tfs, min_trades: useMinTrades ? minTrades : 0,
+                           max_drawdown_r: !useMaxDd || maxDd === "" ? null : Number(maxDd), top: 10,
                            window_days: windowDays || null, max_triggers: maxTriggers, max_filters: maxFilters,
-                           exit_signals: exitSignals, stop_mode: stopMode,
+                           exit_signals: exitSignals, exit_set: exitSet, stop_mode: stopMode,
                            max_combinations: maxComb.trim() === "" ? null : Math.max(1, Number(maxComb)),
+                           algorithm, rank_by: rankBy, population, patience,
                            pairs: pairs ?? [], tune }) })
     .then((r) => r.json()).then(setStatus);
   const control = (action: "pause" | "resume" | "stop") =>
@@ -243,6 +283,9 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
   const res = status?.result;
   const p = status?.progress;
   const combos = stops.length * targets.length;
+  const guidedRes = !!res?.algorithm && res.algorithm !== "random";
+  const rankCol = !!res?.rank_by && res.rank_by !== "mean";
+  const nCols = 8 + (guidedRes ? 1 : 0) + (rankCol ? 1 : 0);
   return (
     <div className="finder">
       <h4>Strategy finder <span className="muted small">tries trigger + filter + exit combinations</span></h4>
@@ -257,6 +300,23 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
           </div>
           <span className="muted small">{RISK_TEXT[risk]}</span>
         </div>
+        <div className="opt-row">
+          <span className="opt-label" title="How the finder searches. The guided searches (local, genetic) score on the oldest ~49% of history, pick finalists on the next ~21% (validation) and keep the newest 30% unseen (test).">Algorithm</span>
+          <div className="segmented">
+            {([["random", "Random sample"], ["local", "Local search"], ["genetic", "Genetic"]] as const).map(([v, l]) => (
+              <button key={v} className={algorithm === v ? "active" : undefined} onClick={() => setAlgorithm(v)}>{l}</button>))}
+          </div>
+          <span className="muted small">{ALGO_TEXT[algorithm]}</span>
+        </div>
+        {algorithm === "genetic" && (
+          <div className="opt-row">
+            <label title="Candidates alive in each generation">Population <input type="number" min={10} max={1000} value={population}
+              onChange={(e) => setPopulation(Number(e.target.value))} className="num-input" /></label>
+            <label title="Stop after this many generations without a better validation score (early stopping: the guard against overfitting the search slice)">
+              Stop after <input type="number" min={2} max={500} value={patience}
+              onChange={(e) => setPatience(Number(e.target.value))} className="num-input" /> generations without improvement</label>
+          </div>
+        )}
         <div className="opt-row">
           <span className="opt-label" title="How far away the stop-loss goes, in ATR (the pair's typical candle size)">Stop losses</span>
           {STOP_CHOICES.map((v) => (
@@ -301,24 +361,44 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
           </div>
         )}
         <div className="opt-row">
-          <span className="opt-label" title="Exit signals close a trade early, before the stop or target. The finder tries every trigger reversed (e.g. RSI back over 70) plus close under EMA(20): 11 in all. More to try = slower caching.">Exit signals</span>
+          <span className="opt-label" title="Exit signals close a trade early, before the stop or target, e.g. enter on a MACD cross and exit when RSI gets overbought. More to try = slower caching and more memory.">Exit signals</span>
           <div className="segmented">
             {([["off", "Without"], ["with", "With"], ["both", "Both"]] as const).map(([v, l]) => (
               <button key={v} className={exitSignals === v ? "active" : undefined} onClick={() => setExitSignals(v)}>{l}</button>))}
           </div>
+          {exitSignals !== "off" && (
+            <select value={exitSet} onChange={(e) => setExitSet(e.target.value as ExitSet)} title="Which exit signals to try">
+              <option value="triggers">triggers reversed{exitCounts ? ` (${exitCounts.triggers})` : ""}</option>
+              <option value="all">every indicator{exitCounts ? ` (${exitCounts.all})` : ""}</option>
+              <option value="heavy">every indicator + chart patterns{exitCounts ? ` (${exitCounts.heavy}, slow)` : " (slow)"}</option>
+            </select>)}
           <span className="opt-label" title="How stops behave in the rollover and news window (changes 15m and 1h only)">Stop mode</span>
           <select value={stopMode} onChange={(e) => setStopMode(e.target.value)}>
             {(modes.length ? modes : [{ mode: "broker", label: "Normal broker stop" }]).map((m) =>
               <option key={m.mode} value={m.mode}>{m.label}</option>)}</select>
-          <label title="Combinations are tried in a shuffled order, each once. Leave empty to try every one (can take hours;
-pause, resume or stop at any time).">Max combinations <input type="number" min={1} step={500} value={maxComb}
-            placeholder="all" onChange={(e) => setMaxComb(e.target.value)} className="num-input wide" /></label>
+          <label title={algorithm === "random"
+            ? "Combinations are tried in a shuffled order, each once. Leave empty to try every one (can take hours; pause, resume or stop at any time)."
+            : "How many different candidates the search may evaluate. Leave empty to run until it stops by itself (local search: until everything reachable is known; genetic: early stopping)."}>
+            {algorithm === "random" ? "Max combinations" : "Budget (candidates)"} <input type="number" min={1} step={500} value={maxComb}
+            placeholder={algorithm === "random" ? "all" : "until it stops"} onChange={(e) => setMaxComb(e.target.value)} className="num-input wide" /></label>
         </div>
         <div className="opt-row">
-          <label>Min trades <input type="number" min={10} max={5000} value={minTrades}
-            onChange={(e) => setMinTrades(Number(e.target.value))} className="num-input" /></label>
-          <label title="Leave empty for no limit">Max drawdown <input type="number" min={0} value={maxDd}
-            onChange={(e) => setMaxDd(e.target.value)} className="num-input" placeholder="none" /> R</label>
+          <span className="opt-label" title="Cuts drop candidates before ranking. They're your call: off = every candidate is ranked.">Cuts</span>
+          <label className="chip-check" title="Drop candidates with fewer trades than this in the design period">
+            <input type="checkbox" checked={useMinTrades} onChange={() => setUseMinTrades(!useMinTrades)} />Min trades</label>
+          {useMinTrades && <input type="number" min={1} max={5000} value={minTrades}
+            onChange={(e) => setMinTrades(Number(e.target.value))} className="num-input" aria-label="Min trades" />}
+          <label className="chip-check" title="Drop candidates whose design-period drawdown is deeper than this">
+            <input type="checkbox" checked={useMaxDd} onChange={() => setUseMaxDd(!useMaxDd)} />Max drawdown</label>
+          {useMaxDd && <><input type="number" min={0} value={maxDd} aria-label="Max drawdown"
+            onChange={(e) => setMaxDd(e.target.value)} className="num-input" placeholder="none" /> R</>}
+          <label title="What the finds are ranked on (and what the guided searches climb or evolve on)">Rank on{" "}
+            <select value={rankBy} onChange={(e) => setRankBy(e.target.value as RankBy)}>
+              {(Object.keys(RANK_TEXT) as RankBy[]).map((k) => <option key={k} value={k}>{RANK_TEXT[k]}</option>)}</select></label>
+          {!useMinTrades && rankBy !== "lower" && rankBy !== "sharpe" &&
+            <span className="muted small">With no minimum, flukes with a handful of trades can top the list: "low end of the R range" ranks them down.</span>}
+        </div>
+        <div className="opt-row">
           <label title="After the search: nudge each trigger's settings (e.g. RSI 14 -> 11) one step at a time on the older
 data only, for the best few finds. The newer data stays unseen until the end. Slower: each new setting is cached.">
             Tune the best <select value={tune} onChange={(e) => setTune(Number(e.target.value))}>
@@ -348,18 +428,37 @@ data only, for the best few finds. The newer data stays unseen until the end. Sl
       {status?.error && <p className="banner small">{status.error}</p>}
       {res && !running && (
         <>
+          {res.algorithm && res.algorithm !== "random"
+            ? <p className="small"><strong>{res.algorithm === "local" ? "Local search" : "Genetic algorithm"}</strong>, ranked on{" "}
+                {res.rank_text}: {res.evaluated?.toLocaleString()} candidates evaluated of {res.combinations?.toLocaleString()} possible
+                {res.stopped_early ? " (stopped early)" : res.capped ? " (your budget)" : " (it stopped by itself)"};{" "}
+                {res.ranked.toLocaleString()} passed your cuts.
+                {res.algorithm === "local" ? ` ${res.restarts} starts, ${res.optima} local optima.` : ""}
+                {res.algorithm === "genetic" && res.generations?.length
+                  ? ` ${res.generations.length} generations; best on the search slice went ${fmtFit(res.generations[0].best, res.rank_by)} → ` +
+                    `${fmtFit(res.generations[res.generations.length - 1].best, res.rank_by)}.` : ""}
+                {" "}Search slice before {res.validation_cutoff ? new Date(res.validation_cutoff).toLocaleDateString() : "–"},
+                validation to {res.cutoff ? new Date(res.cutoff).toLocaleDateString() : "–"}, <strong>test</strong> after it (unseen).
+                Search/test correlation: <strong>{res.design_test_correlation ?? "–"}</strong>.</p>
+            : <>
           <p className="small">Tried {res.tried.toLocaleString()} of {res.combinations?.toLocaleString() ?? "?"} possible combinations
             {res.stopped_early ? " (stopped early)" : ""}{res.capped ? " (your limit)" : " (all of them)"};{" "}
-            {res.ranked.toLocaleString()} met your trade and drawdown limits.
+            {res.ranked.toLocaleString()} passed your cuts{res.rank_text ? `, ranked on ${res.rank_text}` : ""}.
             {res.span ? ` History used: ${new Date(res.span[0]).toLocaleDateString()} to ${new Date(res.span[1]).toLocaleDateString()}.` : ""}
             {" "}Ranked on history before{" "}
             {res.cutoff ? new Date(res.cutoff).toLocaleDateString() : "–"} (<strong>design</strong>); <strong>test</strong> is
             after it, unseen while choosing. Design/test correlation: <strong>{res.design_test_correlation ?? "–"}</strong>.</p>
-          {res.best.length === 0 && <p className="muted">Nothing met the limits. Try a lower minimum trades or a looser drawdown.</p>}
+            </>}
+          {res.best.length === 0 && <p className="muted">Nothing passed the cuts. Turn a cut off, or loosen it.</p>}
           {res.best.length > 0 && (
           <table className="track-record finds">
-            <thead><tr><th /><th>Name</th><th>Triggers</th><th className="num">Design (older 70%)</th>
-              <th className="num">Test (unseen)</th><th className="num">Won</th><th className="num">Drawdown</th><th /></tr></thead>
+            <thead><tr><th /><th>Name</th><th>Triggers</th>
+              <th className="num">{guidedRes ? "Search (oldest)" : "Design (older 70%)"}</th>
+              {guidedRes && <th className="num" title="Finalists are ranked on this slice">Validation</th>}
+              <th className="num">Test (unseen)</th>
+              {res.rank_by && res.rank_by !== "mean" && <th className="num" title={`Ranked on ${res.rank_text}`}>{
+                { lower: "Low end", sharpe: "Sharpe", win_rate: "Win rate", mean: "" }[res.rank_by]}</th>}
+              <th className="num">Won</th><th className="num">Drawdown</th><th /></tr></thead>
             <tbody>{res.best.map((f) => {
               const d = f.details ?? {};
               const isOpen = open === f.name;
@@ -370,10 +469,14 @@ data only, for the best few finds. The newer data stays unseen until the end. Sl
                   <th scope="row">{f.name}</th>
                   <td className="small">{(f.triggers ?? [f.trigger]).join(" + ")}
                     <span className="muted"> · {f.filters.length} filter{f.filters.length === 1 ? "" : "s"}
-                    {f.exit_signal_name ? " · exit signal" : ""}</span></td>
+                    {f.exit_signal_name ? ` · exit: ${f.exit_signal_name}` : ""}</span></td>
                   <td className="num">{r2(f.design.expectancy_r)} <span className="muted small">{f.design.trades}</span></td>
+                  {guidedRes && <td className={`num ${(f.validation?.expectancy_r ?? -1) > 0 ? "good-text" : ""}`}>
+                    {r2(f.validation?.expectancy_r)} <span className="muted small">{f.validation?.trades ?? 0}</span></td>}
                   <td className={`num ${(f.test.expectancy_r ?? -1) > 0 ? "good-text" : ""}`}>{r2(f.test.expectancy_r)}{" "}
                     <span className="muted small">{f.test.trades}</span></td>
+                  {res.rank_by && res.rank_by !== "mean" && <td className="num">{fit(f.design, res.rank_by)}
+                    <span className="muted small"> / {fit(f.test, res.rank_by)}</span></td>}
                   <td className="num">{pct(d.win_rate)}</td>
                   <td className="num">{f.design.max_drawdown_r != null ? `${f.design.max_drawdown_r.toFixed(1)}R` : "–"}</td>
                   <td>{saved[f.name] ? <span className="muted small">{saved[f.name]}</span>
@@ -384,8 +487,10 @@ data only, for the best few finds. The newer data stays unseen until the end. Sl
                     <td /><td className="small muted">tuned</td>
                     <td className="small">{f.tuned.when.join(" + ")}</td>
                     <td className="num">{r2(f.tuned.design.expectancy_r)} <span className="muted small">{f.tuned.design.trades}</span></td>
+                    {guidedRes && <td />}
                     <td className={`num ${(f.tuned.test.expectancy_r ?? -1) > 0 ? "good-text" : ""}`}>{r2(f.tuned.test.expectancy_r)}{" "}
                       <span className="muted small">{f.tuned.test.trades}</span></td>
+                    {rankCol && <td />}
                     <td className="num">{pct(f.tuned.details?.win_rate)}</td>
                     <td className="num">{f.tuned.design.max_drawdown_r != null ? `${f.tuned.design.max_drawdown_r.toFixed(1)}R` : "–"}</td>
                     <td>{saved[f.name + " (tuned)"] ? <span className="muted small">{saved[f.name + " (tuned)"]}</span>
@@ -393,7 +498,7 @@ data only, for the best few finds. The newer data stays unseen until the end. Sl
                   </tr>
                 ),
                 isOpen && (
-                  <tr key={f.name + "-d"} className="find-details"><td /><td colSpan={7}>
+                  <tr key={f.name + "-d"} className="find-details"><td /><td colSpan={nCols - 1}>
                     <dl className="find-dl">
                       <dt>Triggers</dt><dd>{(f.triggers ?? [f.trigger]).join(" + ")}{(f.triggers?.length ?? 1) > 1 ? " (all within 3 candles)" : ""}</dd>
                       <dt>Filters</dt><dd>{f.filter_text?.length ? f.filter_text.join(" · ") : "none"}</dd>
@@ -401,7 +506,8 @@ data only, for the best few finds. The newer data stays unseen until the end. Sl
                       <dt>All trades</dt><dd>{d.trades?.toLocaleString()} ({d.per_month}/month), {pct(d.win_rate)} won, total {r2(d.total_r)},
                         profit factor {d.profit_factor ?? "–"}</dd>
                       <dt>Wins / losses</dt><dd>average win {r2(d.avg_win_r)}, average loss {r2(d.avg_loss_r)}</dd>
-                      <dt>Ranges (95%)</dt><dd>design {r2(f.design.range?.[0])} to {r2(f.design.range?.[1])}; test {r2(f.test.range?.[0])} to {r2(f.test.range?.[1])}</dd>
+                      <dt>Ranges (95%)</dt><dd>{guidedRes ? "search" : "design"} {r2(f.design.range?.[0])} to {r2(f.design.range?.[1])};{" "}
+                        {f.validation ? `validation ${r2(f.validation.range?.[0])} to ${r2(f.validation.range?.[1])}; ` : ""}test {r2(f.test.range?.[0])} to {r2(f.test.range?.[1])}</dd>
                       <dt>Pairs</dt><dd>{d.pairs} traded; {d.pairs_in_profit} of {d.pairs_rated} (with 5+ trades) in profit
                         {d.best_pair ? `; best ${d.best_pair[0]} ${r2(d.best_pair[1])}, worst ${d.worst_pair?.[0]} ${r2(d.worst_pair?.[1])}` : ""}</dd>
                       <dt>By timeframe</dt><dd>{Object.entries(d.by_timeframe ?? {}).map(([tf, v]) =>

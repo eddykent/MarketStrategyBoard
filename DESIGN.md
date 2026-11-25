@@ -751,6 +751,9 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
   after its last candle): needs a "fetch older" step. Books already fill gaps (`books backfill --days N`)
 - ✓ Finder v3 (2026-11-25): resume after a restart, choose pairs, best/worst pairs per find, parameter tuning,
   exit-signal trades counted (see "Finder v3")
+- ✓ Finder v4 (2026-11-25, Edward): exit signals for every indicator, optional cuts, rank on average R / low
+  end of the range / Sharpe / win rate, local search and a genetic algorithm next to random (details in the
+  add-on's DESIGN.md). The finder dialog has Algorithm, exit set, Cuts on/off and Rank on controls
 - Finder exits: trailing stops and time exits (close after N candles) as more exit choices
 - Finder: news, Event, COT/Retail/RateDiff/Commodity filters (exit signals done); track record split by news
 - Finder pause survives a restart (save the cache to disk)?
