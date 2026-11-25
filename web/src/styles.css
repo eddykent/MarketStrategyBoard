@@ -407,3 +407,4 @@ tr.row.open td { background: color-mix(in srgb, var(--buy) 12%, var(--surface));
 
 .pair-chips { flex-wrap: wrap; gap: 4px 8px; }
 .finds tr.tuned-row td { border-top: 0; padding-top: 0; font-style: italic; }
+.num-input.wide { width: 9ch; }

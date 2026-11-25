@@ -14,8 +14,9 @@ Keep these straight everywhere (code, UI, docs):
 - **Trigger:** the condition in a strategy that marks the moment (e.g. "RSI(14) crosses below 30"). The log's `signal` column holds the trigger's name.
 - **Filter:** a condition in a strategy that must hold for the trigger to count (e.g. "4h RSI not above 70").
 - **Indicator:** maths only (RSI, EMA, ATR...). Used by triggers and filters; never judged on its own.
-- **Exit trigger** (Edward, 2026-11-25; was "exit signal"): a condition that closes an open trade early, before its
-  stop or target (e.g. "RSI(14) crosses above 70"). Stored as `exits.when`; the finder option is `exit_signals`.
+- **Exit signal:** a condition that closes an open trade early, before its stop or target (e.g. "RSI(14) crosses
+  above 70"). It is just a trigger firing the other way (Edward, 2026-11-25), so the finder tries every trigger,
+  reversed, as an exit signal. Stored as `exits.when`.
 
 The six v0.1 rules together are the built-in strategy **`core`**.
 
@@ -664,8 +665,8 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
 
 ## Finder v3 (Edward, built 2026-11-25)
 
-- **Bug fixed:** trades closed by an exit trigger were left out of the finder's ranking (only stop/target hits
-  counted), which flattered every find with an exit trigger; it's why "close under EMA(20)" filled the first
+- **Bug fixed:** trades closed by an exit signal were left out of the finder's ranking (only stop/target hits
+  counted), which flattered every find with an exit signal; it's why "close under EMA(20)" filled the first
   top 10. With them counted, the design/test correlation of the same search fell from 0.29 to -0.04: the
   ranking was mostly luck. Earlier finder results should be ignored
 - **Pairs:** search all pairs (default) or a chosen few; fewer pairs = much faster caching
@@ -682,8 +683,16 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
 - First real run (4h + D, 2 AND triggers, 3 filters, all pairs): one of 3 tuned finds changed (Williams %R
   level -80 -> -85): design +0.47 -> +0.60R, test +0.39 -> +0.20R. Tuning bought design performance that the
   unseen data didn't confirm: overfitting, shown honestly. The finds have 20-50 design trades; more history next
-- **The finder's exits:** every stop distance x target ticked (balanced: 3 x 3 = 9), each with no exit trigger
-  or one of 3 (RSI back over 70, close under EMA(20), MACD turns down). Not yet: trailing stops, time exits
+- **The finder's exits:** every stop distance x target ticked (balanced: 3 x 3 = 9), each with no exit signal
+  or one of 11: every trigger reversed (Edward: an exit signal is just a trigger the other way) plus close under
+  EMA(20). Caching scores each trade 9 x 12 ways instead of 9 x 4: roughly 3x slower with exit signals on.
+  Not yet: trailing stops, time exits
+- **Max combinations** (Edward, 2026-11-25; replaces "random sample / every combination"): a number, or blank for
+  all of them. Combinations are numbered and visited in a shuffled order without a list (k -> (k*a + b) mod
+  total, a sharing no factor with total, so each exactly once), and only the best 200 plus a 20,000 sample for
+  the design/test correlation are kept: memory stays flat even for 100+ million. Pause / resume as before
+- Real run (4h + D, 2 AND triggers, up to 3 filters, 11 exit signals, 2,000 of 310,200): 61 s in all; 9 different
+  exit signals in the top 10; design/test correlation -0.02 (still luck on one year of candles)
 
 ## Still to do (updated 2026-11-25)
 
@@ -741,7 +750,7 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
   fetch only what's missing. Today raising history_days does NOT fetch older candles (the cache only tops up
   after its last candle): needs a "fetch older" step. Books already fill gaps (`books backfill --days N`)
 - ✓ Finder v3 (2026-11-25): resume after a restart, choose pairs, best/worst pairs per find, parameter tuning,
-  exit-trigger trades counted (see "Finder v3")
+  exit-signal trades counted (see "Finder v3")
 - Finder exits: trailing stops and time exits (close after N candles) as more exit choices
 - Finder: news, Event, COT/Retail/RateDiff/Commodity filters (exit signals done); track record split by news
 - Finder pause survives a restart (save the cache to disk)?

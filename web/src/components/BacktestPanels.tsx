@@ -192,14 +192,13 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
   const [tfs, setTfs] = useState<string[]>(ALL_TFS);
   const [minTrades, setMinTrades] = useState(60);
   const [maxDd, setMaxDd] = useState<string>("60");
-  const [n, setN] = useState(300);
   const [saved, setSaved] = useState<Record<string, string>>({});
   const [windowDays, setWindowDays] = useState(0);            // 0 = all the history there is
   const [maxTriggers, setMaxTriggers] = useState(1);
   const [maxFilters, setMaxFilters] = useState(2);
   const [exitSignals, setExitSignals] = useState<"off" | "with" | "both">("both");
   const [stopMode, setStopMode] = useState("broker");
-  const [grid, setGrid] = useState(false);
+  const [maxComb, setMaxComb] = useState<string>("3000");     // "" = every combination
   const [open, setOpen] = useState<string | null>(null);
   const modes = useStopModes();
 
@@ -226,9 +225,10 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
   const start = () => fetch("/api/plugins/backtest/finder/start", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ risk, stops, targets, timeframes: tfs, min_trades: minTrades,
-                           max_drawdown_r: maxDd === "" ? null : Number(maxDd), n, top: 10,
+                           max_drawdown_r: maxDd === "" ? null : Number(maxDd), top: 10,
                            window_days: windowDays || null, max_triggers: maxTriggers, max_filters: maxFilters,
-                           exit_signals: exitSignals, stop_mode: stopMode, search: grid ? "grid" : "random",
+                           exit_signals: exitSignals, stop_mode: stopMode,
+                           max_combinations: maxComb.trim() === "" ? null : Math.max(1, Number(maxComb)),
                            pairs: pairs ?? [], tune }) })
     .then((r) => r.json()).then(setStatus);
   const control = (action: "pause" | "resume" | "stop") =>
@@ -301,7 +301,7 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
           </div>
         )}
         <div className="opt-row">
-          <span className="opt-label" title="Exit triggers close a trade early (e.g. RSI back over 70) before the stop or target">Exit triggers</span>
+          <span className="opt-label" title="Exit signals close a trade early, before the stop or target. The finder tries every trigger reversed (e.g. RSI back over 70) plus close under EMA(20): 11 in all. More to try = slower caching.">Exit signals</span>
           <div className="segmented">
             {([["off", "Without"], ["with", "With"], ["both", "Both"]] as const).map(([v, l]) => (
               <button key={v} className={exitSignals === v ? "active" : undefined} onClick={() => setExitSignals(v)}>{l}</button>))}
@@ -310,11 +310,9 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
           <select value={stopMode} onChange={(e) => setStopMode(e.target.value)}>
             {(modes.length ? modes : [{ mode: "broker", label: "Normal broker stop" }]).map((m) =>
               <option key={m.mode} value={m.mode}>{m.label}</option>)}</select>
-          <span className="opt-label" title="Random: tries a sample. Every combination: the full grid, up to 200,000.">Search</span>
-          <div className="segmented">
-            <button className={!grid ? "active" : undefined} onClick={() => setGrid(false)}>Random sample</button>
-            <button className={grid ? "active" : undefined} onClick={() => setGrid(true)}>Every combination</button>
-          </div>
+          <label title="Combinations are tried in a shuffled order, each once. Leave empty to try every one (can take hours;
+pause, resume or stop at any time).">Max combinations <input type="number" min={1} step={500} value={maxComb}
+            placeholder="all" onChange={(e) => setMaxComb(e.target.value)} className="num-input wide" /></label>
         </div>
         <div className="opt-row">
           <label>Min trades <input type="number" min={10} max={5000} value={minTrades}
@@ -325,8 +323,7 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
 data only, for the best few finds. The newer data stays unseen until the end. Slower: each new setting is cached.">
             Tune the best <select value={tune} onChange={(e) => setTune(Number(e.target.value))}>
               {[0, 1, 3, 5, 10].map((v) => <option key={v} value={v}>{v === 0 ? "none" : v}</option>)}</select></label>
-          {!grid && <label>Combinations to try <input type="number" min={20} max={50000} step={100} value={n}
-            onChange={(e) => setN(Number(e.target.value))} className="num-input" /></label>}
+
           <span className="muted small">{combos} exit choice{combos === 1 ? "" : "s"}</span>
           <button className="small-btn primary" onClick={start}
                   disabled={running || !stops.length || !targets.length || !tfs.length || (pairs !== null && !pairs.length)}>
@@ -352,7 +349,7 @@ data only, for the best few finds. The newer data stays unseen until the end. Sl
       {res && !running && (
         <>
           <p className="small">Tried {res.tried.toLocaleString()} of {res.combinations?.toLocaleString() ?? "?"} possible combinations
-            {res.stopped_early ? " (stopped early)" : ""}{res.capped ? " (the grid stops at 200,000)" : ""};{" "}
+            {res.stopped_early ? " (stopped early)" : ""}{res.capped ? " (your limit)" : " (all of them)"};{" "}
             {res.ranked.toLocaleString()} met your trade and drawdown limits.
             {res.span ? ` History used: ${new Date(res.span[0]).toLocaleDateString()} to ${new Date(res.span[1]).toLocaleDateString()}.` : ""}
             {" "}Ranked on history before{" "}
@@ -373,7 +370,7 @@ data only, for the best few finds. The newer data stays unseen until the end. Sl
                   <th scope="row">{f.name}</th>
                   <td className="small">{(f.triggers ?? [f.trigger]).join(" + ")}
                     <span className="muted"> · {f.filters.length} filter{f.filters.length === 1 ? "" : "s"}
-                    {f.exit_signal_name ? " · exit trigger" : ""}</span></td>
+                    {f.exit_signal_name ? " · exit signal" : ""}</span></td>
                   <td className="num">{r2(f.design.expectancy_r)} <span className="muted small">{f.design.trades}</span></td>
                   <td className={`num ${(f.test.expectancy_r ?? -1) > 0 ? "good-text" : ""}`}>{r2(f.test.expectancy_r)}{" "}
                     <span className="muted small">{f.test.trades}</span></td>
