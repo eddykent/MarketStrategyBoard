@@ -17,6 +17,10 @@ Two things come in:
   * `news_consensus` / `news_stories` on the candles (Market Mood Board v0.5): how one-sided the pair's news is
     (0 = evenly split, 1 = every story points the same way; good base news and bad quote news both count as
     "up") and how many distinct stories (clusters) are behind the mood. Same lag rule as the mood.
+  * `news_crowd_ig` / `news_crowd_myfxbook` on the candles: retail positioning (% of traders long minus 50,
+    -50..+50) from IG's clients and Myfxbook's community, read by Market Mood Board every 30 minutes. A reading
+    counts from when it was read (no peeking) and goes stale after CROWD_STALE (a source that stops is unknown,
+    not frozen at its last value). A pair only listed the other way round is flipped.
   * `news_rate_diff` on the candles: the base currency's central bank policy rate minus the quote's (% a year,
     from the BIS via Market Mood Board): the carry. Each change counts from the end of the day it took effect.
 
@@ -43,7 +47,10 @@ log = logging.getLogger(__name__)
 DEFAULT_URL = "http://127.0.0.1:8766"
 CACHE_SECONDS = 600
 FAILED_CACHE_SECONDS = 60      # a failed fetch is retried after a minute, not remembered for ten
-NEWS_COLUMNS = ["news_mood", "news_volume", "news_risk", "news_consensus", "news_stories", "news_event_to", "news_event_since", "news_cot", "news_rate_diff"]
+NEWS_COLUMNS = ["news_mood", "news_volume", "news_risk", "news_consensus", "news_stories", "news_event_to", "news_event_since", "news_cot", "news_rate_diff",
+                "news_crowd_ig", "news_crowd_myfxbook"]
+CROWD_SOURCES = ("ig", "myfxbook")
+CROWD_STALE = pd.Timedelta(hours=2)        # 4 missed 30-minute readings
 
 
 class NewsClient:
@@ -165,6 +172,24 @@ class NewsClient:
         idx = rb.index.union(rq.index)
         return (rb.reindex(idx).ffill() - rq.reindex(idx).ffill()).dropna().round(4)
 
+    def crowd(self, pair: str) -> dict[str, pd.Series] | None:
+        """Retail positioning per source (% long minus 50), indexed by when each reading was taken. None when
+        Market Mood Board is unreachable; a source with no readings is left out."""
+        def fetch():
+            flip, rows = False, self._get("/api/positioning/history", {"instrument": pair}).get("rows", [])
+            if not rows:                                      # listed the other way round (e.g. JPYUSD)?
+                rows = self._get("/api/positioning/history", {"instrument": pair[3:] + pair[:3]}).get("rows", [])
+                flip = True
+            out = {}
+            for src in CROWD_SOURCES:
+                mine = [r for r in rows if r.get("source") == src and r.get("long_pct") is not None]
+                if mine:
+                    vals = [(r["short_pct"] if flip else r["long_pct"]) - 50 for r in mine]
+                    out[src] = pd.Series(vals, dtype="float64",
+                                         index=pd.to_datetime([r["at"] for r in mine], utc=True)).sort_index()
+            return out
+        return self._cached(f"crowd:{pair}", fetch)
+
     # --- on the candles ---------------------------------------------------------------------
 
     def pair_mood(self, pair: str) -> pd.Series | None:
@@ -231,17 +256,23 @@ class NewsClient:
                            news_stories=self._known(None if cl is None else cl["stories"], df.index, step))
             out[pair] = df.assign(news_mood=col, news_cot=asof_values(df.index + step, self.pair_cot(pair)),
                                   news_rate_diff=asof_values(df.index + step, self.pair_rate_diff(pair)),
+                                  **{f"news_crowd_{src}": asof_values(df.index + step, (self.crowd(pair) or {}).get(src),
+                                                                      max_age=CROWD_STALE) for src in CROWD_SOURCES},
                                   **event_minutes(df.index, self.event_times(pair)))
         return out
 
 
-def asof_values(known_at: pd.DatetimeIndex, s: pd.Series | None) -> pd.Series:
+def asof_values(known_at: pd.DatetimeIndex, s: pd.Series | None, max_age: pd.Timedelta | None = None) -> pd.Series:
     """The latest value of `s` at or before each `known_at` (NaN before its first value or when s is None),
-    indexed like the candles (known_at - step)."""
+    indexed like the candles (known_at - step). With max_age, a value older than that is NaN (stale)."""
     vals = np.full(len(known_at), np.nan)
     if s is not None and len(s):
         pos = s.index.searchsorted(known_at, side="right") - 1
         ok = pos >= 0
+        if max_age is not None:
+            age = np.full(len(known_at), np.inf)
+            age[ok] = (known_at[ok] - s.index[pos[ok]]) / pd.Timedelta(seconds=1)
+            ok &= age <= max_age.total_seconds()
         vals[ok] = s.to_numpy()[pos[ok]]
     return vals
 

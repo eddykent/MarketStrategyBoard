@@ -144,6 +144,15 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "snapshot. Usually read contrarian: 'Retail.positions below -20' buys when over 70% of traders are "
               "short. Ignored when there's no book data (needs OANDA)",
               centre=0, bounds=(-50, 50)),
+    Indicator("Crowd", ind.crowd, ("news_crowd_ig", "news_crowd_myfxbook"), {}, ("ig", "myfxbook", "both"),
+              "oscillator",
+              "Retail crowd positioning from Market Mood Board (not broker-specific like Retail): % of traders long "
+              "minus 50, -50..+50, 0 = evenly split. ig = IG's clients, myfxbook = Myfxbook's community (demo "
+              "accounts included), both = their average. Read every 30 minutes; a reading counts from when it was "
+              "read and goes stale after 2 hours. Usually contrarian: 'Crowd.both below -20' buys when over 70% "
+              "of traders are short (sells mirror). Ignored when there's no reading (needs IG / Myfxbook in "
+              "Market Mood Board's Setup)",
+              centre=0, bounds=(-50, 50)),
     Indicator("RateDiff", ind.rate_diff, ("news_rate_diff",), {}, ("value",), "oscillator",
               "Interest rate differential (the carry): base currency's central bank policy rate minus the quote's, "
               "% a year (BIS, via Market Mood Board). Holding a pair with a positive differential earns the gap "

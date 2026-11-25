@@ -625,6 +625,13 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
   with the next move: 0.00. **Caveat:** the token is a practice account, and the practice server's books may
   reflect demo traders rather than real clients (the flat ~62% long everywhere suggests so). Worth re-running
   with a live-account token before writing Retail off.
+- **Crowd** (`news_crowd_ig` / `news_crowd_myfxbook`, 2026-11-25): retail positioning that isn't OANDA's, from
+  Market Mood Board's `/api/positioning/history` (IG's client sentiment, Myfxbook's community outlook; Edward's
+  own free accounts, entered in MMB Setup). % long minus 50 like Retail; outputs `ig`, `myfxbook` and `both` (the
+  average of whichever have a value). Each reading counts from when MMB read it and goes **stale after 2 hours**
+  (a source that stops is unknown, not frozen). A pair MMB lists the other way round is flipped. No history before
+  the day the accounts were set up, so backtests only cover from then on. Study it like Retail once there are a
+  few weeks of readings: does IG's or Myfxbook's crowd swing more than OANDA practice's flat ~62%?
 - **RateDiff** (`news_rate_diff`, from Market Mood Board's BIS policy rates): base rate minus quote rate,
   % a year (the carry). Each change counts from the end of the day it took effect.
 - **Commodity** (`commodities.py`, `ext_commodity`): OANDA hourly candles for oil (CAD), copper and gold (AUD);

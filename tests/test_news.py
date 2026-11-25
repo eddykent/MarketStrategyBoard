@@ -223,3 +223,52 @@ def test_news_volume_ratio_spikes():
     v = nc.pair_volume("EURUSD")
     assert abs(v.iloc[-1] - (6 * 6 + 6) / 12) < 1e-6 and abs(v.iloc[-7] - 1.0) < 1e-6
     assert str(Condition.parse("NewsVolume below 2").mirrored()) == "NewsVolume() below 2"
+
+
+# --- retail crowd (IG, Myfxbook via Market Mood Board) ---------------------------------------------------
+
+def crowd_getter(rows_by_pair):
+    def getter(path, params):
+        if path == "/api/positioning/history":
+            return {"rows": rows_by_pair.get(params["instrument"], [])}
+        if path == "/api/history":
+            return {"times": [], "mood": []}
+        return {}
+    return getter
+
+
+def test_crowd_counts_from_the_reading_time_and_goes_stale():
+    at = lambda h, m=0: (T0 + pd.Timedelta(hours=h, minutes=m)).isoformat()
+    rows = {"EURUSD": [{"source": "ig", "at": at(0, 20), "long_pct": 72.0, "short_pct": 28.0},
+                       {"source": "myfxbook", "at": at(0, 20), "long_pct": 40.0, "short_pct": 60.0}]}
+    out = NewsClient(getter=crowd_getter(rows)).attach({"EURUSD": candles(n=4 * 4)}, STEP)["EURUSD"]
+    # the 00:20 reading is first known by the candle closing at 00:30 (open 00:15)
+    assert np.isnan(out["news_crowd_ig"][T0])
+    assert out["news_crowd_ig"][T0 + pd.Timedelta(minutes=15)] == 22.0
+    assert out["news_crowd_myfxbook"][T0 + pd.Timedelta(minutes=15)] == -10.0
+    # 2 hours after the reading it still counts; after that it's stale (unknown), not frozen
+    assert out["news_crowd_ig"][T0 + pd.Timedelta(hours=2, minutes=0)] == 22.0     # closes 02:15, age 1h55
+    assert np.isnan(out["news_crowd_ig"][T0 + pd.Timedelta(hours=2, minutes=15)])  # closes 02:30, age 2h10
+
+
+def test_crowd_flips_a_pair_listed_the_other_way_and_is_unknown_offline():
+    rows = {"EURUSD": [{"source": "ig", "at": T0.isoformat(), "long_pct": 70.0, "short_pct": 30.0}]}
+    assert NewsClient(getter=crowd_getter(rows)).crowd("EURUSD")["ig"].iloc[0] == 20.0
+    inverse = {"JPYUSD": [{"source": "ig", "at": T0.isoformat(), "long_pct": 70.0, "short_pct": 30.0}]}
+    got = NewsClient(getter=crowd_getter(inverse)).crowd("USDJPY")
+    assert got["ig"].iloc[0] == -20.0 and "myfxbook" not in got       # 70% long JPYUSD = 30% long USDJPY
+    offline = NewsClient().attach({"EURUSD": candles()}, STEP)["EURUSD"]
+    assert offline["news_crowd_ig"].isna().all() and offline["news_crowd_myfxbook"].isna().all()
+
+
+def test_crowd_filter_uses_both_sources_and_mirrors_for_sells():
+    c = candles().assign(news_crowd_ig=[-30.0] * 8 + [np.nan] * 8,
+                         news_crowd_myfxbook=[-10.0] * 4 + [np.nan] * 4 + [30.0] * 8)
+    ev = Evaluator(c)
+    buy = Condition.parse("Crowd.both below -15")          # both = average of whichever sources have a value
+    b, s = buy.evaluate(ev), buy.mirrored().evaluate(ev)
+    assert b.iloc[0] and b.iloc[5] and not b.iloc[10]       # -20 (both), -30 (IG only), +30 (Myfxbook only)
+    assert s.iloc[10] and not s.iloc[0]                      # sells: crowd heavily long
+    h = resample(c, "1h")
+    assert h["news_crowd_myfxbook"].iloc[0] == -10.0        # the value known at the bar's close
+    assert not Condition.parse("Crowd.both below -15").evaluate(Evaluator(candles())).any()   # no data: blocks

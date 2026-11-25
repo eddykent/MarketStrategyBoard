@@ -27,6 +27,8 @@ FIELDS = {
     "news_cot": ("COT", "Market Mood Board /api/cot"),
     "news_rate_diff": ("RateDiff", "Market Mood Board /api/rates"),
     "book_retail": ("Retail.positions", "OANDA order/position books"),
+    "news_crowd_ig": ("Crowd.ig", "Market Mood Board /api/positioning (IG)"),
+    "news_crowd_myfxbook": ("Crowd.myfxbook", "Market Mood Board /api/positioning (Myfxbook)"),
     "ext_commodity": ("Commodity", "OANDA commodity candles"),
 }
 

@@ -278,6 +278,14 @@ def retail(positions: Prices, orders: Prices) -> tuple[Prices, Prices]:
     return positions.astype(float), orders.astype(float)
 
 
+def crowd(ig: Prices, myfxbook: Prices) -> tuple[Prices, Prices, Prices]:
+    """Retail crowd positioning from Market Mood Board (% long minus 50 per source) as attached to the candles,
+    plus `both`: the average of whichever sources have a value (NaN only when neither does)."""
+    ig, mfx = ig.astype(float), myfxbook.astype(float)
+    both = pd.concat([ig, mfx], axis=1).mean(axis=1, skipna=True)
+    return ig, mfx, both
+
+
 def rate_diff(diff: Prices) -> Prices:
     """Base minus quote policy rate (% a year) as attached to the candles: passed through."""
     return diff.astype(float)
