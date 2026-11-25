@@ -131,8 +131,11 @@ interface Find {
   name: string; trigger: string; triggers: string[]; filters: number[]; exit: number; exit_signal: number;
   exit_text: string; filter_text: string[]; exit_signal_name: string | null; details: Details; tuned?: Tuned | null;
   design: Stats; validation?: Stats; test: Stats;
+  deflated?: { sr: number; sr0: number; trades: number; trials: number; skew: number; kurtosis: number;
+               psr: number; dsr: number } | null;
   strategy: StrategyFile;
 }
+type ListSet = "standard" | "all" | "heavy";
 
 interface Progress {
   stage?: string; done?: number; total?: number; trigger?: string; when?: string; timeframe?: string;
@@ -214,6 +217,9 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
   const [rankBy, setRankBy] = useState<RankBy>("mean");
   const [exitSet, setExitSet] = useState<ExitSet>("all");
   const [exitCounts, setExitCounts] = useState<Record<ExitSet, number> | null>(null);
+  const [triggerSet, setTriggerSet] = useState<ListSet>("standard");
+  const [filterSet, setFilterSet] = useState<ListSet>("all");
+  const [setCounts, setSetCounts] = useState<{ triggers: Record<ListSet, number>; filters: Record<ListSet, number> } | null>(null);
   const [useMinTrades, setUseMinTrades] = useState(true);
   const [useMaxDd, setUseMaxDd] = useState(true);
   const [population, setPopulation] = useState(60);
@@ -252,7 +258,10 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
     fetch("/api/plugins/backtest/finder/presets").then((r) => r.json())
       .then((d) => {
         setPresets(d.presets); choosePreset("balanced", d.presets); setAllPairs(d.pairs ?? []);
-        if (d.exit_sets) setExitCounts(Object.fromEntries(Object.entries(d.exit_sets).map(([k, v]) => [k, (v as unknown[]).length])) as Record<ExitSet, number>);
+        const counts = (o: Record<string, unknown[]>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v.length]));
+        if (d.exit_sets) setExitCounts(counts(d.exit_sets) as Record<ExitSet, number>);
+        if (d.trigger_sets && d.filter_sets) setSetCounts({ triggers: counts(d.trigger_sets) as Record<ListSet, number>,
+                                                            filters: counts(d.filter_sets) as Record<ListSet, number> });
       }).catch(() => {});
   }, []);
   useEffect(() => {
@@ -267,6 +276,7 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
                            max_drawdown_r: !useMaxDd || maxDd === "" ? null : Number(maxDd), top: 10,
                            window_days: windowDays || null, max_triggers: maxTriggers, max_filters: maxFilters,
                            exit_signals: exitSignals, exit_set: exitSet, stop_mode: stopMode,
+                           trigger_set: triggerSet, filter_set: filterSet,
                            max_combinations: maxComb.trim() === "" ? null : Math.max(1, Number(maxComb)),
                            algorithm, rank_by: rankBy, population, patience,
                            pairs: pairs ?? [], tune }) })
@@ -285,7 +295,7 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
   const combos = stops.length * targets.length;
   const guidedRes = !!res?.algorithm && res.algorithm !== "random";
   const rankCol = !!res?.rank_by && res.rank_by !== "mean";
-  const nCols = 8 + (guidedRes ? 1 : 0) + (rankCol ? 1 : 0);
+  const nCols = 9 + (guidedRes ? 1 : 0) + (rankCol ? 1 : 0);
   return (
     <div className="finder">
       <h4>Strategy finder <span className="muted small">tries trigger + filter + exit combinations</span></h4>
@@ -346,6 +356,22 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
           <span className="opt-label">Filters up to</span>
           <select value={maxFilters} onChange={(e) => setMaxFilters(Number(e.target.value))}>
             {[0, 1, 2, 3, 4, 5, 6].map((v) => <option key={v} value={v}>{v}</option>)}</select>
+        </div>
+        <div className="opt-row">
+          <span className="opt-label" title="Entry triggers to try. 'Every indicator' adds a trigger for each indicator in the registry (each exit signal mirrored, e.g. RSI back over 70 to get out of a buy = RSI under 30 to buy). Caching time and memory grow with the number of triggers. Only the standard ones can be tuned.">Triggers from</span>
+          <select value={triggerSet} onChange={(e) => setTriggerSet(e.target.value as ListSet)}>
+            <option value="standard">the standard list{setCounts ? ` (${setCounts.triggers.standard})` : ""}</option>
+            <option value="all">every indicator{setCounts ? ` (${setCounts.triggers.all}, slower)` : " (slower)"}</option>
+            <option value="heavy">every indicator + chart patterns{setCounts ? ` (${setCounts.triggers.heavy}, slowest)` : ""}</option>
+          </select>
+          <span className="opt-label" title="Filters to try: states like 'close above EMA(50)' or 'RSI below 70', on the same timeframe and the next one up. Filters are cheap to cache.">Filters from</span>
+          <select value={filterSet} onChange={(e) => setFilterSet(e.target.value as ListSet)}>
+            <option value="standard">the standard list{setCounts ? ` (${setCounts.filters.standard})` : ""}</option>
+            <option value="all">every indicator{setCounts ? ` (${setCounts.filters.all})` : ""}</option>
+            <option value="heavy">every indicator + slow ones{setCounts ? ` (${setCounts.filters.heavy})` : ""}</option>
+          </select>
+          {triggerSet !== "standard" && pairs === null && tfs.length > 2 &&
+            <span className="muted small">Tip: with every indicator's triggers, fewer pairs or timeframes keeps caching quick.</span>}
         </div>
         <div className="opt-row">
           <span className="opt-label" title="Fewer pairs = a much faster search (caching time grows with the number of pairs)">Pairs</span>
@@ -456,6 +482,7 @@ data only, for the best few finds. The newer data stays unseen until the end. Sl
               <th className="num">{guidedRes ? "Search (oldest)" : "Design (older 70%)"}</th>
               {guidedRes && <th className="num" title="Finalists are ranked on this slice">Validation</th>}
               <th className="num">Test (unseen)</th>
+              <th className="num" title="Deflated Sharpe ratio: the chance this find's Sharpe is real, allowing for how many candidates it was picked from (Bailey and Lopez de Prado, 2014). Around 95% or more is convincing.">Real? (DSR)</th>
               {res.rank_by && res.rank_by !== "mean" && <th className="num" title={`Ranked on ${res.rank_text}`}>{
                 { lower: "Low end", sharpe: "Sharpe", win_rate: "Win rate", mean: "" }[res.rank_by]}</th>}
               <th className="num">Won</th><th className="num">Drawdown</th><th /></tr></thead>
@@ -475,6 +502,7 @@ data only, for the best few finds. The newer data stays unseen until the end. Sl
                     {r2(f.validation?.expectancy_r)} <span className="muted small">{f.validation?.trades ?? 0}</span></td>}
                   <td className={`num ${(f.test.expectancy_r ?? -1) > 0 ? "good-text" : ""}`}>{r2(f.test.expectancy_r)}{" "}
                     <span className="muted small">{f.test.trades}</span></td>
+                  <td className={`num ${(f.deflated?.dsr ?? 0) >= 0.95 ? "good-text" : ""}`}>{f.deflated ? pct(f.deflated.dsr) : "–"}</td>
                   {res.rank_by && res.rank_by !== "mean" && <td className="num">{fit(f.design, res.rank_by)}
                     <span className="muted small"> / {fit(f.test, res.rank_by)}</span></td>}
                   <td className="num">{pct(d.win_rate)}</td>
@@ -490,6 +518,7 @@ data only, for the best few finds. The newer data stays unseen until the end. Sl
                     {guidedRes && <td />}
                     <td className={`num ${(f.tuned.test.expectancy_r ?? -1) > 0 ? "good-text" : ""}`}>{r2(f.tuned.test.expectancy_r)}{" "}
                       <span className="muted small">{f.tuned.test.trades}</span></td>
+                    <td />
                     {rankCol && <td />}
                     <td className="num">{pct(f.tuned.details?.win_rate)}</td>
                     <td className="num">{f.tuned.design.max_drawdown_r != null ? `${f.tuned.design.max_drawdown_r.toFixed(1)}R` : "–"}</td>
@@ -508,6 +537,14 @@ data only, for the best few finds. The newer data stays unseen until the end. Sl
                       <dt>Wins / losses</dt><dd>average win {r2(d.avg_win_r)}, average loss {r2(d.avg_loss_r)}</dd>
                       <dt>Ranges (95%)</dt><dd>{guidedRes ? "search" : "design"} {r2(f.design.range?.[0])} to {r2(f.design.range?.[1])};{" "}
                         {f.validation ? `validation ${r2(f.validation.range?.[0])} to ${r2(f.validation.range?.[1])}; ` : ""}test {r2(f.test.range?.[0])} to {r2(f.test.range?.[1])}</dd>
+                      <dt>Is it real?</dt><dd>{f.deflated
+                        ? <>Sharpe {f.deflated.sr.toFixed(3)} per trade over {f.deflated.trades.toLocaleString()} {guidedRes ? "search-slice" : "design"} trades.
+                            Chance it's above zero: <strong>{pct(f.deflated.psr)}</strong> (PSR). But it was picked from{" "}
+                            {f.deflated.trials.toLocaleString()} candidates, and luck alone would give a best of about{" "}
+                            {f.deflated.sr0.toFixed(3)}; chance it beats that: <strong>{pct(f.deflated.dsr)}</strong> (deflated Sharpe).
+                            {f.deflated.dsr >= 0.95 ? " Convincing." : f.deflated.dsr >= 0.5 ? " Not convincing yet." : " Most likely luck."}
+                            {" "}Skew {f.deflated.skew}, kurtosis {f.deflated.kurtosis} (3 = normal; fatter tails lower the score).</>
+                        : "too few trades to judge"}</dd>
                       <dt>Pairs</dt><dd>{d.pairs} traded; {d.pairs_in_profit} of {d.pairs_rated} (with 5+ trades) in profit
                         {d.best_pair ? `; best ${d.best_pair[0]} ${r2(d.best_pair[1])}, worst ${d.worst_pair?.[0]} ${r2(d.worst_pair?.[1])}` : ""}</dd>
                       <dt>By timeframe</dt><dd>{Object.entries(d.by_timeframe ?? {}).map(([tf, v]) =>
