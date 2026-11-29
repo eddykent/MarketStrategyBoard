@@ -22,7 +22,7 @@ flowchart LR
 ## Where to start
 
 - **New here?** [Getting started](getting-started.md).
-- **Building strategies:** the [guides](guides/divergences-and-levels.md).
+- **Building strategies:** the [guides](guides/divergences-and-levels.md), [finding strategies and checking they're not luck](guides/finding-strategies.md), and [reading the charts](guides/charts.md).
 - **Connecting your own tools:** the [API](api.md).
 
 !!! note "This guide is growing"

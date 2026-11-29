@@ -1167,14 +1167,15 @@ every pattern had 176,736 "signals" and huge t-values; fixed with dropna (the bo
   search (1h 110 s -> 35 s; 15m+1h+4h 685 s -> 171 s); Aroon and CCI vectorised
 
 ### Not done yet
-- First 5-year finder search (window ~1,825 days; small: 1 trigger, 0-1 filters, 4h/D), watching memory
-- Experiments (Kept #112-#117): the null test on random data, walk-forward folds, the cost check, a carry +
-  momentum baseline, news / positioning edges, regime conditioning
-- Speed: the first backtest of a heavy strategy (Bold Fox: 2 min) should share indicators like the finder;
-  support_resistance (~2.5 s a pair on 15m); startup and chart loading (Kept #84)
-- Kept #90: charts (patterns span more candles, keys on their own charts, clearly separated, sync scroll kept)
-- Kept #93: exit filters (Edward to say what he means); Kept #87: noise test for robustness (parked)
-- Kept #75 (rest): single shares need another source (OANDA has none: IG share CFDs once the IG key works)
+- (Updated 2026-11-29 evening.) DONE today: 5 years of history + board_days; Kept #90 charts; #84 speed (track
+  record, signal charts); #112 null test, #113 walk-forward, #114 cost check, #121 history cache (add-on).
+- Edward: first small 5-year search of his own (Kept #123); look over the null test / walk-forward results
+- Experiments still open: #115 carry + momentum baseline, #116 news shocks / releases / positioning extremes,
+  #117 regime conditioning, #120 candlestick follow-up (daily Engulfing filter, 4h InsideBreak, fading 1h)
+- Speed: a heavy-indicator cache for the backtester and tuning (Bold Fox's first backtest 2 min; support_resistance
+  ~2.5 s a pair on 15m); the signal history card's results (~5 s the first time)
+- Waiting on Edward (on the Questions card): #93 exit filters (Q1), #75 single-shares source (Q2)
+- Kept #87: noise test for robustness (parked)
 - Suggested (not built): the signal log keys on the strategy id; editing a live strategy's rules mixes two
   versions in one track record
 - PARKED with the chart overhaul (Edward): busy default chart, load speed, clearer panels, TradingView-style

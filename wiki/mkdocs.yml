@@ -52,4 +52,6 @@ nav:
   - Getting started: getting-started.md
   - Guides:
       - Divergences, bounces and breakouts: guides/divergences-and-levels.md
+      - Find strategies, and check they're not luck: guides/finding-strategies.md
+      - Read the charts: guides/charts.md
   - API: api.md
