@@ -81,7 +81,10 @@ def scan(base_candles: dict[str, pd.DataFrame], base: str = "15m", method: Metho
                 continue
             pair_bars = {t: bars[t][pair] for t in tfs}
             since = df.index[-min(recent_bars, len(df))] if recent_bars is not None else None
-            ev = pd.concat([exit_levels(s, s.run(pair_bars, tf, tfs, since), df, pair) for s in strategies])
+            here = [s for s in strategies if not s.pairs or pair in s.pairs]     # a find keeps to its pairs (#81)
+            if not here:
+                continue
+            ev = pd.concat([exit_levels(s, s.run(pair_bars, tf, tfs, since), df, pair) for s in here])
             if ev.empty:
                 continue
             ev = ev.copy()

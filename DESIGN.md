@@ -834,3 +834,343 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
 - PARKED (Edward, 2026-11-24): portfolio weights across strategies and one trade per group of correlated pairs
   (Kept #19). Probably a separate tool, most useful once stocks come into ForexStrategyBoard
 - v1.0: packaging for Gumroad (installer; Kept #21 on C++ vs packaging)
+
+## Edward's notes, 2026-11-26 to 28 (Kept #75-#95, filed 2026-11-28)
+
+**Bugs first**
+- Kept #77: "Stop and show results" hangs while history is still loading; it must cancel the load.
+- Kept #80: copying a strategy loses the exit in the UI (a bat harmonic exit showed as "add an exit"), and names get "(copy)" on the end.
+- Kept #81: a strategy was +R in the finder and -R when backtested again. First suspect: the backtest didn't get the finder's exact instruments/timeframe; second: in-sample vs out-of-sample. Investigate before trusting any find.
+
+**Finder**
+- Kept #76: progress while loading history; memory and CPU use shown throughout.
+- Kept #78: don't recompute history that's already calculated (cache it); several workers, default 4.
+- Kept #79: view more (maybe all) results, sortable.
+- Kept #94: custom "indicator selection" (separate for triggers, filters, exits), with parameters, same indicator allowed more than once.
+- Kept #95: drop duplicate indicators and near-duplicates (new similarity-score parameter, e.g. overlap of firing times), to cut combinations.
+- Kept #93: exit filters, added later or tested only at the tuning stage on the backtest pane.
+
+**Backtest and strategies**
+- Kept #86: move strategy tuning into the backtester.
+- Kept #82: remove the signal column from trades; tabbed heat maps (instrument x timeframe, plus an "all instruments" row) at the top of the backtest tab.
+- Kept #89: strategies get an index and a created date (immutable, shown on the form), sorted newest first.
+- Kept #83: track record records which signals? Only a saved strategy's signals.
+- Kept #87 (PARKED): noise injection for robustness; it means recapturing history. Claude to propose other robustness checks (walk-forward, parameter neighbourhoods, instrument hold-out, Monte Carlo of trade order).
+
+**Indicators and data**
+- Kept #75: volumes and volume indicators; check OANDA covers stocks, otherwise add another broker (e.g. IG) and switch.
+- Kept #92: MA fan-outs (price > 20 > 50 > 200), configurable, any MA type (EMA, SMA, WMA...), as triggers, filters and (optionally) exits.
+- Kept #91: candlestick patterns (breakouts on the same timeframe, filters on higher ones).
+- Kept #85: check the lead-lag correlations are cross-correlations over several lags.
+
+**Charts and UI** (part of the parked chart overhaul, now wanted)
+- Kept #90: patterns span more candles (parameter); each chart's key on its own chart; charts clearly separated; keep sync scroll.
+- Kept #88: tooltips on everything without an explanation (e.g. each pattern's settings).
+- Kept #84: startup and chart loading feel slow; profile.
+
+## Kept #81 fixed (2026-11-28, uncommitted for Edward to review): finds keep their scope
+
+**Cause:** a saved find kept its triggers, filters and exits but lost its stop mode, timeframes, pairs and window, so
+the backtest re-ran a different strategy (broker stops, every pair and timeframe, all history) under the same name.
+**Fix:** Strategy has an optional `pairs` list and a `found` record (window start, design/test cutoff, end, stop
+mode, the finder's own design/test/validation numbers); the finder saves `timeframes`, `pairs`, `exits.stop_mode`
+and `found`. The backtest has "Run on: as found (default) / everywhere" and a "When it was found" table: before the
+window, design, validation, test, since found, with "Finder said" alongside (red if they ever disagree).
+`tests/test_found_scope.py` (backtest add-on) checks the backtest gives the finder's exact trades and R, broker and mid.
+Also: finder times are now forced to nanoseconds (pandas 3 can hold microseconds; windows and cutoffs would break).
+Existing finds: stop modes restored from their descriptions (backup in strategies.bak-20261128-2328); their pairs and
+timeframes weren't recorded, so re-run the finder to get finds with full scope.
+
+## Kept #77 fixed (2026-11-29, uncommitted): Stop works at every stage
+
+Stop used to be checked only after a trigger had finished a whole timeframe on every pair (minutes on 15m with
+every exit signal), and never during the history load ("Starting: loading the full history"). Now it's checked
+before every pair, both while loading (stop only; pausing there would hold the lock backtests need) and while
+caching. A half-done load keeps nothing. Stopped before anything was cached: the panel says so instead of going
+quietly back to idle. The button shows "Stopping…". Progress now names the pair ("EURUSD, 3 of 28"): a start on
+Kept #76. Tests: `tests/test_stop_quickly.py` in the add-on (stop heard within 2-3 s with a slow load and cache).
+
+## Kept #80 fixed (2026-11-29, uncommitted): exit not shown, "(copy)" names
+
+- Condition boxes described the dialog's DEFAULT choice (RSI(14) crosses below 30) until opened, not the saved
+  value, so a strategy could look like it had a different (or no) exit. Closed, they now check and describe the
+  saved text.
+- The exit-signal box hid chart patterns, so a finder's pattern exit (e.g. Bat(3).bear) couldn't be shown or edited
+  and "Use" would quietly replace it. Patterns are allowed there now (the engine always accepted them).
+- "(copy)" was added on every "keep both" save, even with a free id; the finder's Save always asks to keep both.
+  Only a real clash adds it now (test in test_strategy_store). Existing names fixed (Amber Willow, Crimson Canyon,
+  Iron Robin, Swift Beacon; backup strategies.bak-20261129-0131-names).
+
+## Kept #78 built (2026-11-29, uncommitted): cached history between searches, 4 workers
+
+- **Trigger cache** (add-on `trigger_cache.py`): each cached trigger is saved to `<cache>\finder\triggers` (C:, the
+  M.2), keyed by the trigger, timeframes, pairs, exits, filters, exit signals, stop mode, a hash of the candles and
+  spreads, and a hash of the engine/finder code. A hit is exactly what caching again would give; any change misses
+  (safe, just slower). The window and search settings (filters per candidate, algorithm, budget) don't affect it.
+  Oldest files go past 4 GB.
+- **History snapshot**: searches within 24 h use the same candles (only those closed by the snapshot time) and
+  spreads, so new 15-minute candles don't invalidate the cache. "Reuse saved history" unticked = newest data.
+  A resumed search uses exactly the snapshot it started on; tuning uses it too.
+- **Workers** (default 4, 1-16): processes caching whole triggers side by side; stop and pause reach them before
+  every pair (as #77). The launcher (`launcher.pyw` and its template) now has the `__main__` guard: without it each
+  worker process on Windows would have started another server.
+- **Measured on the real data** (28 pairs, 1h, 10 standard triggers with exit signals): 1 worker 93.9 s, 4 workers
+  34.3 s (2.7x), again from the cache 0.3 s; cache 75 MB.
+- Tests: `tests/test_trigger_cache.py` (hits identical to a fresh cache, misses on changed data/spreads/exits,
+  workers identical to one, trimming, snapshot reuse, stop with workers).
+
+## Kept #79 and #89 built (2026-11-29, uncommitted)
+
+- **#79 more results, sortable:** "Show" 10 / 30 (default) / 100 / 200 (every find the search keeps). Click any
+  heading to sort (name, design, validation, test, DSR, won, drawdown; "#" = the finder's order). Sorting by test
+  shows a warning: choosing finds by the test column turns it into design data. Test: `test_more_results.py`.
+- **#89 index and created date:** the store sets `index` (next number) and `created` on a strategy's first save and
+  keeps them on every later save; callers can't set them (import or duplicate = a new number). Older files were
+  numbered once, oldest file first, with the file's time as created. Your strategies are listed newest first with
+  their number; the form shows "Strategy #N · created ... · runs on <pairs> · <timeframes> only · found by the
+  finder <date>" (read-only), so a find's scope from #81 is visible.
+
+## Kept #83 answered (2026-11-29): what the track record records
+
+Already as Edward wants: the live log (`signals.sqlite`) only records strategies that are SAVED and switched to
+"Run live" (`StrategyStore.live()` = the built-ins core + patterns, plus enabled user strategies); finder results
+are never logged. On 2026-11-29 it held core 1,233 and patterns 284 live signals, none from finds. Each row carries
+its strategy id; since #81 a live find logs only on its own pairs and timeframes.
+**Suggested (not built):** the log keys on the strategy id, so editing a live strategy's rules under the same id
+mixes two versions in one track record. Fix: a rules hash per row (like code_version), and the track record splits
+by it; or saving changed rules of a live strategy asks "new version?".
+
+## Kept #88 and #86 built (2026-11-29, uncommitted)
+
+- **#88 tooltips:** every indicator and pattern setting has a plain-words explanation (`engine/param_help.py`:
+  a meaning per setting name plus per-indicator overrides where the same name means something else, e.g. `keep` in
+  Smooth vs the divergences), served with `/api/indicators` and shown as a "?" tooltip with its default in the
+  condition dialog. `tests/test_param_help.py` fails if any of the 71 indicators' settings lacks one, or an
+  override names a setting that doesn't exist.
+- **#86 tuning in the backtester:** "Tune" under a saved strategy's backtest (add-on `tune_saved.py`, routes
+  `/api/plugins/backtest/tune` + `/tune/status`). A find is tuned on the split it was found with (its `found`
+  record), so its test stays unseen; a hand-made strategy uses the older 70%. Needs 20+ design trades (fewer is
+  mostly fitting noise; it says so). Several triggers set to "any one" are refused (the tuner treats triggers as
+  AND). The result is a "(tuned)" copy to save (off); the original never changes. The panel shows design before ->
+  after, test, and the one-step-away average (flat hill vs sharp peak). The finder's results say "save to tune"
+  instead of their own Tune button. Finds now also record the min_trades they were searched with.
+
+## Kept #82 built (2026-11-29, uncommitted): heat maps by instrument x timeframe
+
+At the top of a backtest: a table of every instrument x timeframe, plus an "All instruments" row and an "All" column,
+with tabs Per trade / Total R / Win rate / Trades. R is diverging (blue gain, red loss, grey nothing; validated with
+the dataviz checks in light and dark, cell text >= 4.5:1), counts and rates one blue hue; scaled to the 90th
+percentile so one extreme cell doesn't wash the rest out. Cells under 10 trades are faint. Every cell prints its
+value and has a tooltip; clicking one backtests just that instrument / timeframe (the map always shows the whole
+strategy). A note warns that picking cells from it is choosing on the same data. Backend: `result_grid` in the
+add-on's service.py, tested to add up across rows and columns.
+On the real data: Swift Beacon everywhere = 3,208 trades at -0.05R (15m/1h lose, 4h +0.03, D +0.09); Iron Robin's
+72 cells are all under 10 trades (all faint: too little to judge).
+Also found: `serve --no-refresh` loads no candles at all (0 pairs), so it can't be used as an offline preview;
+it should load the cache and only skip downloading.
+**Kept #76 built (2026-11-29):** the finder's progress shows memory (now and peak, the search and its workers
+added up), CPU (% of the whole machine) and the PC's free memory, turning red under 2 GB free with a hint. Standard
+library only (add-on `resources.py`: the Windows API through ctypes; /proc or `resource` elsewhere); each worker
+reports itself with its progress messages. Tested with 2 workers (3+ processes counted).
+
+**Kept #85 checked (2026-11-29): the lead-lag numbers are lagged CROSS-correlations.** `correlations.lead_lag`
+computes corr(A's return k candles ago, B's return now) for every ordered pair A != B and k = 1..3 on log returns:
+a cross-correlation function at several lags, not autocorrelation (a pair with itself is skipped). "Notable" uses a
+Bonferroni-corrected line over 28 x 27 x 3 tests. Correct as it stands. Two possible additions (not built):
+each pair's OWN lags (autocorrelation, with a Ljung-Box test: momentum vs mean reversion per pair), and a joint view
+(several leaders at once: a VAR / Granger test) instead of one pair at a time.
+
+**Kept #92 built (2026-11-29): moving-average fan-outs, and WMA.** New indicators: `WMA(n)` (weights n..1,
+vectorised sliding-window dot product) and `Fan(kind, fast, mid, slow, n)`: bull = 1 while close > fast > mid >
+slow, bear the mirror; kind 0 SMA / 1 EMA / 2 WMA; width_bull / width_bear = fast-to-slow gap in ATR while it holds.
+The finder gets a handful of combinations (EMA 20/50/200, SMA 20/50/200, EMA 8/21/55, WMA 10/30/100): triggers =
+the fan forming (`.bull crosses_above 0.5`), filters = in place (`.bull above 0.5`), exits = the opposite fan
+forming (available, as asked, though probably weak). WMA gets the usual price-line trigger/exit/filters. Tooltips
+for every Fan setting. Tests: `tests/test_fan.py` (weights, all three MA kinds, no look-ahead, fires once when
+formed, bad settings refused). `test_tuning` now picks a find with a tunable trigger (the new filters changed
+which find ranks first, and FibPivots().p has no setting).
+
+**Kept #91 built (2026-11-29): candlestick patterns** (`engine/candles.py`, vectorised, sizes in ATR, causal):
+Engulfing, PinBar (hammer / shooting star), Star (morning / evening), Soldiers (three white soldiers / black
+crows), Marubozu, InsideBreak (inside bar, then the first close beyond the mother bar). Each has bull / bear = 1 on
+the completing candle; reversal ones need a prior move (`trend` candles, 0 = off); `keep` holds an event N
+candles so a higher-timeframe FILTER reads "in the last N candles". In the finder: triggers (`.bull above 0`),
+exits (the opposite one), and filters with keep 5 on the same and next timeframe. Tooltips for every setting.
+Tests: `tests/test_candles.py` (hand-built candles for each pattern fire exactly on the completing candle; the
+trend check; keep; no look-ahead; panels).
+
+**Kept #95 built (2026-11-29): near-duplicate triggers and filters dropped before the search** (add-on
+`dedupe.py`). Triggers alike = Jaccard overlap of the candles they fire on; filters alike = Jaccard overlap of the
+trigger candles they let through (first version used "share of candles they agree on", which two rarely-true
+filters win by both being false: on the real data it called "three soldiers in the last 5 candles" 98% like
+"close above EMA(200) daily"). The earlier one is kept, every drop is reported (results: "Dropped N of M
+triggers..."), measured on DESIGN data only (a test scrambles the test part and checks nothing changes). Setting
+"Drop duplicates": 97% default, 100 = exact only, 0 = off. Real data, 1h, every trigger x every filter: exact
+duplicates alone = MACD line>signal vs hist>0 (identical maths), Pivots / FibPivots / Pivots() p (the same line),
+Bollinger mid = SMA(20), Keltner mid = EMA(20): 198M combinations -> 164M (17% fewer, nothing lost). With the
+Jaccard filter measure, 97% drops exactly those (no false matches); 90% gives 23% fewer (similar MAs merge).
+
+**Bug found by it and fixed: higher-timeframe filters on a search of fewer timeframes.** The finder resolved
+'next' and fixed ('D') filter timeframes against the SEARCHED timeframes only, so a 1h-only search had every
+'next' and 'D' filter as an all-false column: never passing, so no wrong finds, but every higher-timeframe filter
+idea was silently missing from such searches. Now they resolve against every loaded timeframe, like the live
+engine and the backtest. `tests/test_htf_filters.py`: they pass sometimes on a 1h-only search (the old line gives
+exactly 0) and the finder's trades equal the saved strategy's backtest.
+Also seen: with ~1 year of candles, long daily filters (EMA(200) on D) are NaN for most of the history and so
+rarely pass: another reason for "more history" (next on the list).
+
+**Kept #94 built (2026-11-29): your own indicator selection for the finder.** Triggers, filters and exit signals
+each get "my selection" next to the built-in sets. The editor (web `SelectionEditor.tsx`) lists lines built with
+the usual condition dialog (any indicator, any settings, the same one several times), filters with their
+timeframe (same / next / next2 / a fixed one); "+ the standard list / every indicator ..." adds a copy of a
+built-in set to start from; kept in the browser between visits. Server side (`finder.custom_lists`): every line is
+parsed by the engine (a bad one is refused at start with the line named), repeats dropped, trigger style inferred
+(buys on a fall = reversal), at most 200 per list; `/api/plugins/backtest/finder/sets` serves the built-in sets.
+Works with the cache, workers, dedupe and pause/resume. Tests: `tests/test_custom_selection.py`.
+
+**Kept #75 (2026-11-29): volume indicators built; OANDA checked for stocks.** The candles already carry OANDA's
+volume (TICK volume: price changes per candle, FX has no exchange volume), summed on resampling. New: MFI(14)
+(volume-weighted RSI), CMF(20) (Chaikin money flow, -1..1), OBVSlope(20) (OBV vs its EMA in SDs), VWAP(20)
+(rolling), VolRatio(20) (volume / the average of the 20 before: a breakout-on-volume filter, the same for sells).
+The finder gets their triggers / exits / filters (VolRatio above 1.5 as a filter). Tests: `tests/test_volume.py`
+(ranges, VWAP maths, VolRatio uses only earlier candles, no look-ahead, volume summed on resampling); the MFI's
+first value came one candle early (the first candle has no previous price) and was fixed.
+**OANDA has no single stocks** (Edward's account, 2026-11-29: 68 currencies, 21 metals, 34 CFDs = indices such as
+US SPX 500 / Nas 100 / UK 100 / Germany 30 / Japan 225, commodities and bonds). Open (Edward's call): add the
+indices / commodities from OANDA now, and which source for single shares (IG share CFDs, or a data source such as
+Alpha Vantage, already connected to Claude).
+
+**Why the finder took so long to start (Edward, 2026-11-29: "a file read or a large database migration?").**
+Measured on the real data: reading the 28 candle files 0.2 s, resampling 0.8 s, spreads from the signal log
+(SQLite) 0.1 s; caching triggers 11 s each on 1h and 68 s each on 15m+1h+4h. Profiling one 15m trigger (99 s):
+the SRZone filter 71 s, CCI 11 s, Aroon 6 s, exit masks 20 s (first trigger only), the 18,664 trades under every
+exit just 1.8 s. The cause: each trigger built its own Evaluators, so every FILTER indicator (which doesn't depend
+on the trigger) was worked out again for every trigger. Fixed: one Evaluator per pair and timeframe for the whole
+search (ctx["evaluators"]); Aroon and CCI now do every window at once with numpy (identical results, ties and gaps
+included: tests/test_fast_indicators.py, against the old versions). 10 triggers: 1h 110 s -> 35 s, 15m+1h+4h
+685 s -> 171 s, on one worker; plus #78's 4 workers and disk cache (a rerun 0.3 s).
+Still the slowest: support_resistance (about 2.5 s per pair on 15m, now once per search, not per trigger); next
+candidate for speeding up.
+
+**Checked in Chrome after the restart (2026-11-29):** strategies numbered newest first, no "(copy)" (#89, #80);
+Bold Fox's Bat exit and mid stop mode show (#80); Run on: as found, Tune (#81, #86); heat map on Bold Fox (#82:
+-0.29R overall, 15m red, 1h +0.25 but mostly faint cells). A 1h search, 10 standard triggers x 143 filters: caching
+in under 40 s with 4 workers, progress naming each worker's pair, memory / CPU / free RAM (#78, #76, #77); 30 finds,
+sortable, the warning when sorting by test (#79); "Dropped 0 of 10 triggers and 6 of 143 filters" (#95); "save to
+tune" (#86); Search again: done in under 3 s from the saved history (#78). All 30 finds DSR 0%, design/test
+correlation 0.098: nothing real on 1h with the standard triggers, which the board says plainly.
+Seen: the FIRST backtest of a heavy saved strategy (Bold Fox: Bat harmonics, Fourier smoothing) took about 2
+minutes: the backtest path doesn't share indicators the way the finder now does. Next speed-up candidate.
+
+Repaired: tonight's fixes had touched the strategy files, so #89's "created" (from the file time) was wrong for
+several; renumbered from the first backup's file times (Patient Sparrow #1 ... Swift Beacon #6, Iron Robin #7).
+
+## Still to do (updated 2026-11-29)
+
+### Done
+- ✓ v0.1-v0.3: strength heatmap, signals, charts, track records, chart patterns with quality metrics
+- ✓ v0.4 news: Market Mood Board news, economic calendar, NewsMood / Event filters, news lines on charts
+- ✓ v0.5 strategy builder; v0.6 backtests, finder and stop modes (paid add-on)
+- ✓ Real bid/ask candles, spread profile, SpreadATR filter
+- ✓ Exit signals, pivots, ICT concepts (FVG, sweeps, BOS, order blocks), Fourier cycle (Kept #8, #15)
+- ✓ Correlations and lead-lag up to 10 lags (Kept #8)
+- ✓ Backtest metrics (~35: CAGR, Sharpe, Sortino, Calmar, SQN, Kelly, t-test, alpha/beta vs buy and hold...)
+  and winning/losing over time (equity + drawdown, R per month, rolling win rate and R per trade)
+- ✓ NewsClusters filter (Market Mood Board v0.5): consensus (how one-sided the last few hours of news are, 0..1,
+  same for buys and sells) and stories (distinct, last 24 h). NewsMood stays. Charts show one marker per story
+  (copies across sources folded in, "N sources" in the hover). Not testable yet: news is dense only from Nov 2026
+- ✓ Match (AIR's MatchPattern, Kept #22, `engine/analogs.py`): the 20 past stretches most like the last 10 moves
+  (volatility-scaled), from a rolling haystack of the last 500 candles whose next 5 candles had already happened,
+  so no match can be itself; bias / move / error. Passes the look-ahead test. Real data (28 pairs, 1 year): no
+  edge, |bias| >= 0.4 right 50-52% at 15m/1h/4h. Speed: 29 s for all pairs on 15m
+- ✓ Smooth / SmoothSlope (Fourier denoise, Kept #27): each trailing window mirrored, only the 4 slowest waves kept;
+  value, slope and curve (in typical one-candle moves; usually ~0.04, steepest tenth above 0.1). Real data: steep
+  slopes right 48.5-48.7% over the next 5 candles at 1h/4h (+0.4 to +0.7 bp): a description of trend, not a forecast
+- ✓ More pivots: PivotsW and PivotsM (previous week / month), Camarilla (R1-R4/S1-S4) and FibPivots (daily)
+- ✓ Support and resistance (SR: the nearest zone below / above as prices; SRZone: distance in ATR and strength):
+  confirmed swing highs/lows of the last 300 candles (only from the candle that confirms each), merged within
+  0.25 ATR, at least 2 swings; a broken resistance becomes support by itself. Recomputed only when a swing
+  arrives or ages out. `scripts/sr_study.py`-style check (28 pairs, 1 year): after a touch, zones held (1 ATR away
+  before a close 0.5 ATR through) 46.3% (1h) / 46.9% (4h) vs 45.5% / 46.5% for made-up levels at the same
+  distances: no better than random (z 1.2 / 0.3); 3+ swing zones no better either. A first, unfair baseline
+  (made-up levels under the candle's low) had zones looking WORSE than random (z -5.2)
+- ✓ Charts and signals open in 2-3.5 s again (were 17-20 s): the wait was Market Mood Board's sentiment call, now
+  windowed; the chart itself takes 0.5 s and news is kept 10 minutes per pair
+- ✓ Data feeds card (`/api/feeds`, `feeds.py`): for every outside-data filter, how much of the week is filled
+  in, how many pairs have a value now, latest values per pair; partial fields (books, commodity links) only
+  flag pairs that lost data. Found on day one: Market Mood Board timeouts after the backfill, and failed
+  fetches cached for 10 minutes (now retried after 60 s)
+- ✓ `news-reaction` study (`reactions.py`, Kept #38): how each currency's index moved after strong stories.
+  First run (2026-11-24, 1,192 strong live stories over a month, each currency's index vs the other seven,
+  clock from 15 min after the story): 1 h -0.02 bp (t -0.09), 4 h +0.26 bp (t 0.53), 1 day +2.0 bp (t 1.74)
+  against typical moves of 2.8 / 5.7 / 15.9 bp. No reaction within hours; a weak, not significant hint at a
+  day. |score| >= 0.8 is no better. Re-run as the news history grows
+- ✓ NewsVolume filter: news flow vs usual (Kept #37). Also fixed: USD news timed out (history took 5.8 s against a
+  5 s timeout), so NewsMood and NewsClusters were silently missing on every USD pair; timeout now 30 s
+- ✓ RiskMood filter: Market Mood Board's risk on / risk off gauge, the same for every pair (Kept #20)
+- ✓ Batch 2: COT, Retail (order/position books, Kept #30), RateDiff and Commodity filters
+- ✓ Housekeeping (Kept #28): the old build folder (with an fxboard copy) and the FXBoard data folder removed
+- ✓ Crowd filter (2026-11-25): IG and Myfxbook retail positioning from Market Mood Board (ig / myfxbook / both,
+  stale after 2 h). No readings until Edward's accounts are in MMB Setup
+- ✓ `between` condition (Kept #53), with tuning of both bounds and the condition dialog option
+- ✓ Divergences (Kept #51): RSI, MACD line, MACD histogram, Stochastic, CCI; regular + hidden; `keep` for filters;
+  lines on charts with the oscillator panel
+- ✓ Bounces, breakouts, retests, fakeouts (Kept #52) at SR zones, daily and weekly pivots; break margin 0.5 ATR;
+  the SR rule that could never fire fixed
+- ✓ Customer wiki frame (Kept #55) in `wiki/`, first guide (divergences, bounces, breakouts)
+
+- ✓ Finder v2 (2026-11-25): window, up to 3 AND triggers and 6 filters, exit signals with/without/both, stop
+  mode, grid search, pause/resume/stop, 10 results with details; backtest trades table and stop mode; signal
+  history with results; exit signal layout fixed (see "Finder v2" above)
+- ✓ Finder v3 (2026-11-25): resume after a restart, choose pairs, best/worst pairs per find, parameter tuning,
+  exit-signal trades counted (see "Finder v3")
+- ✓ Finder v4 (2026-11-25, Edward): exit signals for every indicator, optional cuts, rank on average R / low
+  end of the range / Sharpe / win rate, local search and a genetic algorithm next to random (details in the
+  add-on's DESIGN.md). The finder dialog has Algorithm, exit set, Cuts on/off and Rank on controls
+- ✓ Edward's UI review (changes-20261125.txt), 2026-11-25: "Instruments" in the top bar; Data feeds in a
+  pop-up; Signals card with Latest / History tabs, Verdict / ATR / Score columns off, Stop loss / Take profit on,
+  "completed candles" explained, Export / Import buttons with dialogs (last N days / newest N; import under a
+  strategy name); strength filters name their method (RSI / Stochastic) and timeframe; Spreads by hour card
+  dropped; correlations fetch every lag up to 10 when opened; Strategies dialog closes only from Close, Export /
+  Import buttons, red Delete with confirm, padlocked backtest panel without the add-on; finder form as a table,
+  max-combinations arrows fixed (min 0), % at the right of the bar, cuts only sort (badges), Tune per result,
+  green Save, Stop-while-caching ranks the cached triggers, exit set default back to the 11; backtest: bad
+  numbers coloured, taller drawdown / R-per-month panels, smoothed win rate vs 50% and overall, instrument /
+  timeframe filters, Exit column (take profit / stop loss / exit signal / time limit), "Held" tooltip, Instrument
+- ✓ Finder pause survives a restart (Finder v3: the cache saved to disk)
+- ✓ Kept #81: the finder and the backtest agree: finds keep their pairs, timeframes, stop mode and dates;
+  backtest "as found" / "everywhere"; "When it was found" table with the finder's numbers alongside
+- ✓ Kept #77: Stop works at every stage; #80: the Bat exit shows, no more "(copy)" names
+- ✓ Kept #78: 4 workers and a disk cache of triggers (a rerun 0.3 s); #76: memory / CPU / free RAM in the progress
+- ✓ Kept #79: up to 200 results, sortable; #89: strategy numbers and created dates
+- ✓ Kept #86: Tune in the backtester; #82: heat maps by instrument x timeframe; #88: a tooltip for every setting
+- ✓ Kept #92: MA fan-outs + WMA; #91: six candlestick patterns; #75 (part): five volume indicators
+- ✓ Kept #95: near-duplicate indicators dropped before a search; #94: your own indicator selection
+- ✓ Kept #83: track record checked (only saved strategies on "Run live"); #85: lead-lag checked (correct)
+- ✓ Higher-timeframe filters on searches of fewer timeframes (never passed before); filter indicators shared per
+  search (1h 110 s -> 35 s; 15m+1h+4h 685 s -> 171 s); Aroon and CCI vectorised
+
+### Not done yet
+- MORE HISTORY (1-5 years): the finder window, walk-forward folds (Kept #113) and long daily filters (EMA(200) on
+  D is empty most of a 1-year history) all need it. Today raising history_days does NOT fetch older candles: needs
+  a "fetch older" step
+- Experiments (Kept #112-#117): the null test on random data, walk-forward folds, the cost check, a carry +
+  momentum baseline, news / positioning edges, regime conditioning
+- Speed: the first backtest of a heavy strategy (Bold Fox: 2 min) should share indicators like the finder;
+  support_resistance (~2.5 s a pair on 15m); startup and chart loading (Kept #84)
+- Kept #90: charts (patterns span more candles, keys on their own charts, clearly separated, sync scroll kept)
+- Kept #93: exit filters (Edward to say what he means); Kept #87: noise test for robustness (parked)
+- Kept #75 (rest): single shares need another source (OANDA has none: IG share CFDs once the IG key works)
+- Suggested (not built): the signal log keys on the strategy id; editing a live strategy's rules mixes two
+  versions in one track record
+- PARKED with the chart overhaul (Edward): busy default chart, load speed, clearer panels, TradingView-style
+  indicators (MACD histogram, PSAR dots...), pattern labels near their pattern, BID / ASK as a switchable view;
+  "Entry price" column (parked by Edward)
+- Finder exits: trailing stops and time exits (close after N candles) as more exit choices
+- Finder: news, Event, COT/Retail/RateDiff/Commodity filters (exit signals done); track record split by news
+- Retail and COT studies on longer history (daily candles back to 2021)
+- Rename to MarketStrategyBoard? Decide once, before selling (Kept #23, low priority)
+- Open questions above: FCA position, OANDA terms, partial-candle exits, desktop packaging
+- PARKED (Edward, 2026-11-24): portfolio weights across strategies and one trade per group of correlated pairs
+  (Kept #19). Probably a separate tool, most useful once stocks come into ForexStrategyBoard
+- v1.0: packaging for Gumroad (installer; Kept #21 on C++ vs packaging)

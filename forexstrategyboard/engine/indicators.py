@@ -23,6 +23,95 @@ def ema(close: Prices, n: int = 20) -> Prices:
     return close.ewm(span=n, adjust=False, min_periods=n).mean()
 
 
+def wma(close: Prices, n: int = 20) -> Prices:
+    """Weighted moving average: the last n closes weighted n, n-1, ... 1 (newest heaviest). NaN for the first n-1
+    candles, and wherever the window has a gap. Vectorised: one sliding-window dot product (Kept #92)."""
+    n = int(n)
+    w = np.arange(1, n + 1, dtype=float)
+    w /= w.sum()
+    x = close.to_numpy(float)
+    out = np.full(x.shape, np.nan)
+    if len(x) >= n:
+        win = np.lib.stride_tricks.sliding_window_view(x, n, axis=0)     # (..., n) windows, oldest first
+        out[n - 1:] = win @ w
+    return close.__class__(out, index=close.index, **({"columns": close.columns} if isinstance(close, pd.DataFrame)
+                                                        else {"name": close.name}))
+
+
+MA_KINDS = {0: ("SMA", sma), 1: ("EMA", ema), 2: ("WMA", wma)}
+
+
+# --- volume (Kept #75, Edward 2026-11-26: "pull volumes and write volume indicators") ------------------------------
+# FX has no exchange volume: OANDA's `volume` is TICK volume (how many times the price changed in the candle), a
+# good stand-in for activity. Summed when candles are resampled. A candle with no volume counts as no information.
+
+def mfi(high: Prices, low: Prices, close: Prices, volume: Prices, n: int = 14) -> Prices:
+    """Money Flow Index, 0..100: an RSI of typical price x volume. Above 80 overbought, below 20 oversold."""
+    tp = (high + low + close) / 3
+    flow = tp * volume
+    has_prev = tp.shift(1).notna()                     # the first candle has nothing to compare with: no flow yet
+    up = flow.where(tp > tp.shift(1), 0.0).where(has_prev)
+    down = flow.where(tp < tp.shift(1), 0.0).where(has_prev)
+    pos, neg = up.rolling(n, min_periods=n).sum(), down.rolling(n, min_periods=n).sum()
+    total = pos + neg
+    return (100 * pos / total).where(total > 0)
+
+
+def cmf(high: Prices, low: Prices, close: Prices, volume: Prices, n: int = 20) -> Prices:
+    """Chaikin Money Flow, -1..1: where each close sits in its candle's range, weighted by volume, over n candles.
+    Above 0 = buying pressure (closes near the highs on volume)."""
+    rng = (high - low)
+    mfm = (((close - low) - (high - close)) / rng).where(rng > 0, 0.0)
+    vol = volume.rolling(n, min_periods=n).sum()
+    return ((mfm * volume).rolling(n, min_periods=n).sum() / vol).where(vol > 0)
+
+
+def obv_slope(close: Prices, volume: Prices, n: int = 20) -> Prices:
+    """On-balance volume against its own EMA(n), in standard deviations of that gap over n candles: above 0 = volume
+    flowing in on up candles faster than usual. (OBV itself is a running total whose level means nothing, so the
+    gap is what can be compared across time and pairs.)"""
+    sign = np.sign(close.diff()).fillna(0.0)
+    obv = (sign * volume).cumsum()
+    gap = obv - ema(obv, n)
+    sd = gap.rolling(n, min_periods=n).std()
+    return (gap / sd).where(sd > 0)
+
+
+def vwap(high: Prices, low: Prices, close: Prices, volume: Prices, n: int = 20) -> Prices:
+    """Rolling volume-weighted average price over the last n candles (typical price weighted by volume)."""
+    tp = (high + low + close) / 3
+    vol = volume.rolling(n, min_periods=n).sum()
+    return ((tp * volume).rolling(n, min_periods=n).sum() / vol).where(vol > 0)
+
+
+def vol_ratio(volume: Prices, n: int = 20) -> Prices:
+    """This candle's volume / the average of the n before it: 2 = twice the usual activity (a breakout on volume)."""
+    avg = volume.shift(1).rolling(n, min_periods=n).mean()
+    return (volume / avg).where(avg > 0)
+
+
+def ma_fan(high: Prices, low: Prices, close: Prices, kind: float = 1, fast: float = 20, mid: float = 50,
+           slow: float = 200, n: int = 14):
+    """Moving-average fan-out (Kept #92, Edward 2026-11-28): bull = 1 while close > fast MA > mid MA > slow MA (all
+    stacked in order, a trend in full flow), bear = 1 while close < fast < mid < slow; else 0. `kind` picks the
+    average: 0 = SMA, 1 = EMA, 2 = WMA. width_bull / width_bear = how far the fast MA is from the slow one in ATR
+    while that fan holds (else 0): how strongly it's fanned. As a trigger 'Fan.bull crosses_above 0.5' = the fan has
+    just formed; as a filter 'Fan.bull above 0.5' = it's in place."""
+    k = int(round(kind))
+    if k not in MA_KINDS:
+        raise ValueError(f"Fan: kind must be 0 (SMA), 1 (EMA) or 2 (WMA), got {kind}")
+    if not 0 < fast < mid < slow:
+        raise ValueError("Fan: needs 0 < fast < mid < slow")
+    f = MA_KINDS[k][1]
+    a, b, c = f(close, int(fast)), f(close, int(mid)), f(close, int(slow))
+    up = (close > a) & (a > b) & (b > c)
+    down = (close < a) & (a < b) & (b < c)
+    ok = c.notna()
+    width = (a - c).abs() / atr(high, low, close, n)
+    bull, bear = (up & ok).astype(float), (down & ok).astype(float)
+    return bull, bear, (width * bull).fillna(0.0), (width * bear).fillna(0.0)
+
+
 def rsi(close: Prices, n: int = 14) -> Prices:
     """Wilder's RSI, 0..100. NaN until n candles of history exist."""
     delta = close.diff()
@@ -79,21 +168,39 @@ def aroon(high: Prices, low: Prices, n: int = 25) -> tuple[Prices, Prices]:
     If the extreme appears more than once in the window, the most recent one counts.
     NaN until n + 1 candles of history exist. Works on a Series or a DataFrame.
     """
-    def candles_since_high(window: np.ndarray) -> float:
-        # window arrives oldest first. Flip it to newest first, then argmax IS
+    def candles_since_high(window: np.ndarray) -> np.ndarray:
+        # windows arrive oldest first. Flip them to newest first, then argmax IS
         # "candles since the high", and ties go to the first match, i.e. the newest.
-        return np.argmax(window[::-1])
+        return np.argmax(window[..., ::-1], axis=-1)
 
-    def candles_since_low(window: np.ndarray) -> float:
+    def candles_since_low(window: np.ndarray) -> np.ndarray:
         # Same idea as above, for the lowest low.
-        return np.argmin(window[::-1])
+        return np.argmin(window[..., ::-1], axis=-1)
 
-    since_high = high.rolling(n + 1, min_periods=n + 1).apply(candles_since_high, raw=True)
+    # Every window at once (2026-11-29: the per-window Python call was 706k calls per search on 15m; same answers,
+    # checked against the old rolling().apply version in tests/test_fast_indicators.py)
+    since_high = _rolling_windows(high, n + 1, candles_since_high)
     aroon_up = 100 * (n - since_high) / n
-    since_low = low.rolling(n + 1, min_periods=n + 1).apply(candles_since_low, raw=True)
+    since_low = _rolling_windows(low, n + 1, candles_since_low)
     aroon_down = 100 * (n - since_low) / n
 
     return aroon_up, aroon_down
+
+
+def _rolling_windows(x: Prices, size: int, func) -> Prices:
+    """func applied to every trailing window of `size` candles at once (oldest first, last axis), like
+    x.rolling(size, min_periods=size).apply(func, raw=True): NaN for the first size-1 candles and for any window
+    with a gap in it."""
+    a = x.to_numpy(float)
+    out = np.full(a.shape, np.nan)
+    if len(a) >= size:
+        win = np.lib.stride_tricks.sliding_window_view(a, size, axis=0)      # (rows, [cols,] size)
+        vals = func(win).astype(float)
+        vals[np.isnan(win).any(axis=-1)] = np.nan
+        out[size - 1:] = vals
+    if isinstance(x, pd.DataFrame):
+        return pd.DataFrame(out, index=x.index, columns=x.columns)
+    return pd.Series(out, index=x.index, name=x.name)
 
 
 def cci(high: Prices, low: Prices, close: Prices, n: int = 20) -> Prices:
@@ -103,7 +210,7 @@ def cci(high: Prices, low: Prices, close: Prices, n: int = 20) -> Prices:
     tp = (high + low + close) / 3
     rm = sma(tp, n)
     # Mean deviation: the average distance of each TP in the window from THAT window's mean.
-    md = tp.rolling(n, min_periods=n).apply(lambda w: np.abs(w - w.mean()).mean(), raw=True)
+    md = _rolling_windows(tp, n, lambda w: np.abs(w - w.mean(axis=-1, keepdims=True)).mean(axis=-1))
     return ((tp - rm) / (0.015 * md)).mask(md == 0, 0.0)
 
 

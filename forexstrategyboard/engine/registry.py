@@ -29,6 +29,7 @@ from forexstrategyboard.engine import levels as lv
 from forexstrategyboard.engine import analogs as an
 from forexstrategyboard.engine import patterns as pat
 from forexstrategyboard.engine import divergence as dv
+from forexstrategyboard.engine import candles as cd
 from forexstrategyboard.engine import levelplay as lp
 
 Prices = pd.Series | pd.DataFrame
@@ -89,6 +90,58 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "Simple moving average of the close"),
     Indicator("EMA", ind.ema, ("close",), {"n": 20}, ("value",), "price",
               "Exponential moving average of the close"),
+    # Candlestick patterns (Kept #91): 1 on the candle that completes the pattern; keep = hold it N candles (filters)
+    Indicator("Engulfing", cd.engulfing, ("open", "high", "low", "close"),
+              {"min_body": 0.3, "trend": 5, "keep": 1, "n": 14}, ("bull", "bear"), "paired",
+              "Engulfing candle: after a fall, an up candle whose body covers the previous down candle's body (bull); "
+              "the mirror after a rise (bear). e.g. 'Engulfing.bull above 0'", bounds=(0, 1),
+              mirror_outputs={"bull": "bear", "bear": "bull"}),
+    Indicator("PinBar", cd.pin_bar, ("open", "high", "low", "close"),
+              {"wick": 2.0, "min_range": 0.5, "trend": 5, "keep": 1, "n": 14}, ("bull", "bear"), "paired",
+              "Pin bar: a hammer after a fall (long lower wick, body at the top: bull) or a shooting star after a rise "
+              "(long upper wick: bear). e.g. 'PinBar.bull above 0'", bounds=(0, 1),
+              mirror_outputs={"bull": "bear", "bear": "bull"}),
+    Indicator("Star", cd.star, ("open", "high", "low", "close"),
+              {"min_body": 0.5, "small": 0.3, "trend": 5, "keep": 1, "n": 14}, ("bull", "bear"), "paired",
+              "Morning star (bull) / evening star (bear): a big candle, a small one, then a big one the other way "
+              "closing past the first one's middle", bounds=(0, 1), mirror_outputs={"bull": "bear", "bear": "bull"}),
+    Indicator("Soldiers", cd.soldiers, ("open", "high", "low", "close"), {"min_body": 0.4, "keep": 1, "n": 14},
+              ("bull", "bear"), "paired",
+              "Three white soldiers (bull) / three black crows (bear): three strong candles in a row the same way, "
+              "each opening inside the last body", bounds=(0, 1), mirror_outputs={"bull": "bear", "bear": "bull"}),
+    Indicator("Marubozu", cd.marubozu, ("open", "high", "low", "close"),
+              {"min_body": 1.0, "max_wick": 0.1, "keep": 1, "n": 14}, ("bull", "bear"), "paired",
+              "Marubozu: a big candle with (almost) no wicks, up (bull) or down (bear): momentum, often a breakout",
+              bounds=(0, 1), mirror_outputs={"bull": "bear", "bear": "bull"}),
+    Indicator("InsideBreak", cd.inside_break, ("open", "high", "low", "close"), {"within": 3, "keep": 1, "n": 14},
+              ("bull", "bear"), "paired",
+              "Inside bar breakout: a candle inside the previous one's range, then the first close above that "
+              "'mother' candle's high (bull) or below its low (bear)", bounds=(0, 1),
+              mirror_outputs={"bull": "bear", "bear": "bull"}),
+    # Volume (Kept #75): OANDA tick volume
+    Indicator("MFI", ind.mfi, ("high", "low", "close", "volume"), {"n": 14}, ("value",), "oscillator",
+              "Money Flow Index: a volume-weighted RSI, 0 to 100 (80 overbought, 20 oversold). FX volume = tick volume",
+              centre=50, bounds=(0, 100)),
+    Indicator("CMF", ind.cmf, ("high", "low", "close", "volume"), {"n": 20}, ("value",), "oscillator",
+              "Chaikin Money Flow, -1 to 1: closes near the highs on volume (above 0, buying) or the lows (below 0)",
+              centre=0, bounds=(-1, 1)),
+    Indicator("OBVSlope", ind.obv_slope, ("close", "volume"), {"n": 20}, ("value",), "oscillator",
+              "On-balance volume against its own EMA, in standard deviations: above 0 = volume coming in on up candles "
+              "faster than usual", centre=0),
+    Indicator("VWAP", ind.vwap, ("high", "low", "close", "volume"), {"n": 20}, ("value",), "price",
+              "Rolling volume-weighted average price over n candles. e.g. 'close crosses_above VWAP'"),
+    Indicator("VolRatio", ind.vol_ratio, ("volume",), {"n": 20}, ("value",), "neutral",
+              "Volume / its average over the n candles before: 2 = twice the usual activity. No direction: a filter "
+              "for breakouts on volume, e.g. 'VolRatio above 1.5'"),
+    Indicator("WMA", ind.wma, ("close",), {"n": 20}, ("value",), "price",
+              "Weighted moving average of the close: the newest closes count most (weights n ... 1)"),
+    Indicator("Fan", ind.ma_fan, ("high", "low", "close"), {"kind": 1, "fast": 20, "mid": 50, "slow": 200, "n": 14},
+              ("bull", "bear", "width_bull", "width_bear"), "paired",
+              "Moving-average fan-out: bull = 1 while close > fast MA > mid MA > slow MA, bear the mirror (a trend "
+              "in full flow). kind: 0 SMA, 1 EMA, 2 WMA. width = fast-to-slow gap in ATR while it holds. e.g. "
+              "'Fan(1,20,50,200).bull crosses_above 0.5' (just formed) or '... above 0.5' as a filter",
+              bounds=None, mirror_outputs={"bull": "bear", "bear": "bull", "width_bull": "width_bear",
+                                           "width_bear": "width_bull"}),
     Indicator("Bollinger", ind.bollinger, ("close",), {"n": 20, "k": 2.0}, ("lower", "mid", "upper"), "price",
               "Bollinger Bands: n-candle average +/- k standard deviations",
               mirror_outputs={"lower": "upper", "mid": "mid", "upper": "lower"}),

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type StrategyFile } from "../api";
 import { MetricGroups, OverTimeCharts, type Metrics, type OverTime } from "./BacktestMetrics";
 import { RowsTable, type Column } from "./RowsTable";
+import { loadSelection, selectionBody, SelectionEditor, type Selection } from "./SelectionEditor";
 
 // The paid add-on's backtest and strategy finder. The free app only displays what the add-on returns.
 
@@ -18,7 +19,13 @@ interface Backtest {
   by_timeframe?: { key: string; trades: number; total_r: number; win_rate: number }[];
   limitations?: string; stop_mode?: string; stop_mode_label?: string; trades_list?: Trade[]; trades_listed_of?: number;
   instruments?: string[]; timeframes?: string[];
+  scope?: "found" | "everywhere"; own_scope?: { pairs: string[] | null; timeframes: string[] | null };
+  found?: { stop_mode?: string; on?: string } | null; phases?: Phase[]; grid?: Grid;
 }
+/** A find's results split by the dates it was found with (Kept #81), next to what the finder said. */
+interface PhaseStats { trades: number; expectancy_r: number | null; win_rate: number | null }
+interface Phase extends PhaseStats { phase: string; label: string; from: string | null; to: string | null; total_r: number;
+  finder: PhaseStats | null }
 type Trade = Record<string, unknown> & { time: string; pair: string; timeframe: string; signal: string; side: string;
   entry: number | null; stop: number | null; target: number | null; outcome: string; exit?: string; held: number | null; r: number | null };
 
@@ -61,12 +68,199 @@ const TRADE_COLS: Column<Trade>[] = [
     render: (t) => <span className={(t.r ?? 0) > 0 ? "good-text" : (t.r ?? 0) < 0 ? "bad-text" : ""}>{r2(t.r, "")}</span> },
 ];
 
+// --- near-duplicates dropped before the search (Kept #95) --------------------------------------------------------
+interface DropRow { dropped: string; kept: string; similarity: number }
+interface Deduped { threshold: number; triggers: DropRow[]; filters: DropRow[]; triggers_before: number; filters_before: number }
+
+function DedupeReport({ d }: { d: Deduped }) {
+  const [open, setOpen] = useState(false);
+  const rows = [...d.triggers.map((x) => ({ ...x, kind: "Trigger" })), ...d.filters.map((x) => ({ ...x, kind: "Filter" }))];
+  return (
+    <div className="dedupe small">
+      <button className="link fold small" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? "▾" : "▸"} Dropped {d.triggers.length} of {d.triggers_before} triggers and {d.filters.length} of {d.filters_before} filters
+        as {Math.round(d.threshold * 100)}%+ alike an earlier one (measured on the design data)</button>
+      {open && (
+        <table className="track-record">
+          <thead><tr><th>Kind</th><th>Dropped</th><th>Same as</th><th className="num">Alike</th></tr></thead>
+          <tbody>{rows.map((x) => (
+            <tr key={x.kind + x.dropped}><td>{x.kind}</td><td>{x.dropped}</td><td>{x.kept}</td>
+              <td className="num">{Math.round(x.similarity * 100)}%</td></tr>))}</tbody>
+        </table>)}
+    </div>
+  );
+}
+
+// --- memory and CPU while the finder runs (Kept #76) -------------------------------------------------------------
+interface Resources { memory_mb: number; peak_mb: number; processes: number; cpu_pct: number | null; cpus: number | null;
+  free_mb?: number; total_mb?: number }
+const LOW_FREE_MB = 2048;        // under 2 GB free: say so (fewer workers or instruments use less)
+
+function ResourceLine({ r }: { r: Resources }) {
+  const low = r.free_mb != null && r.free_mb < LOW_FREE_MB;
+  return (
+    <p className={"small " + (low ? "bad-text" : "muted")} title="Memory: what the search and its workers hold now (and the most so far). CPU: share of the whole machine.">
+      Memory {r.memory_mb.toLocaleString()} MB (peak {r.peak_mb.toLocaleString()}) across {r.processes} process{r.processes === 1 ? "" : "es"}
+      {r.cpu_pct != null ? ` · CPU ${Math.round(r.cpu_pct)}% of ${r.cpus} cores` : ""}
+      {r.free_mb != null ? ` · ${(r.free_mb / 1024).toFixed(1)} GB free of ${((r.total_mb ?? 0) / 1024).toFixed(0)} GB` : ""}
+      {low ? ". Running low: fewer workers or instruments would use less." : ""}
+    </p>
+  );
+}
+
+// --- heat maps by instrument x timeframe (Kept #82) -------------------------------------------------------------
+interface GridCell { pair: string; timeframe: string; trades: number; total_r: number; expectancy_r: number; win_rate: number }
+interface Grid { pairs: string[]; timeframes: string[]; cells: GridCell[] }
+type HeatMetric = "expectancy_r" | "total_r" | "win_rate" | "trades";
+const HEAT_TABS: [HeatMetric, string, string][] = [
+  ["expectancy_r", "Per trade", "Average R per trade: blue makes money, red loses it, grey is about nothing"],
+  ["total_r", "Total R", "All the R the cell added up to: blue gains, red losses"],
+  ["win_rate", "Win rate", "Share of trades won (darker = higher). Read it with the R: a high win rate can still lose"],
+  ["trades", "Trades", "How many trades (darker = more). Few trades = a number to distrust"],
+];
+const MIN_CELL_TRADES = 10;      // below this a cell is drawn faint: too few trades to mean much
+
+/** Fill for a cell: diverging (blue gain / red loss / grey zero) for R, one blue hue for counts and rates.
+ *  Colour is never alone: every cell prints its value and has a tooltip; the table is the accessible view. */
+function heatFill(m: HeatMetric, v: number, scale: number): string {
+  if (!Number.isFinite(v) || scale <= 0) return "var(--heat-mid)";
+  if (m === "expectancy_r" || m === "total_r") {
+    const t = Math.max(-1, Math.min(1, v / scale));
+    const pct = Math.round(Math.abs(t) * 60);   // capped so the cell text (text ink) stays readable
+    return `color-mix(in srgb, ${t >= 0 ? "var(--heat-pos)" : "var(--heat-neg)"} ${pct}%, var(--heat-mid))`;
+  }
+  const t = Math.max(0, Math.min(1, v / scale));
+  return `color-mix(in srgb, var(--heat-pos) ${Math.round(t * 60)}%, var(--heat-mid))`;
+}
+const heatText = (m: HeatMetric, c: GridCell) =>
+  m === "trades" ? String(c.trades) : m === "win_rate" ? pct(c.win_rate) : r2(m === "total_r" ? c.total_r : c.expectancy_r, "");
+
+function HeatMaps({ grid, onPick, picked }: { grid: Grid; onPick: (pair: string, tf: string) => void;
+                                              picked: { pair: string; tf: string } }) {
+  const [m, setM] = useState<HeatMetric>("expectancy_r");
+  const at = new Map(grid.cells.map((c) => [`${c.pair}|${c.timeframe}`, c]));
+  const inner = grid.cells.filter((c) => c.pair !== "all" && c.timeframe !== "all");
+  const vals = inner.map((c) => Math.abs(c[m] as number)).filter(Number.isFinite).sort((a, b) => a - b);
+  // scale to the 90th percentile so one extreme cell doesn't wash out the rest
+  const scale = m === "win_rate" ? 1 : vals.length ? vals[Math.min(vals.length - 1, Math.floor(vals.length * 0.9))] || 1 : 1;
+  const cols = [...grid.timeframes, "all"];
+  const rows = ["all", ...grid.pairs];
+  const td = (pair: string, tf: string) => {
+    const c = at.get(`${pair}|${tf}`);
+    if (!c) return <td key={tf} className="heat-cell empty" />;
+    const faint = c.trades < MIN_CELL_TRADES;
+    const isPicked = (picked.pair || "all") === pair && (picked.tf || "all") === tf;
+    const summary = (pair === "all" ? "All instruments" : pair) + " · " + (tf === "all" ? "all timeframes" : tf) + ": " +
+      c.trades + " trades, " + r2(c.expectancy_r) + " per trade, " + r2(c.total_r) + " total, won " + pct(c.win_rate) +
+      (faint ? ". Few trades: don't read much into it" : "") + ". Click to backtest just this.";
+    return (
+      <td key={tf} className={"heat-cell" + (faint ? " faint" : "") + (isPicked ? " picked" : "")}
+          style={{ background: heatFill(m, c[m] as number, m === "trades" ? (vals[vals.length - 1] || 1) : scale) }}>
+        <button type="button" title={summary} aria-label={summary}
+                onClick={() => onPick(pair === "all" ? "" : pair, tf === "all" ? "" : tf)}>{heatText(m, c)}</button>
+      </td>
+    );
+  };
+  return (
+    <div className="heatmaps">
+      <div className="row-between">
+        <h5>By instrument and timeframe <span className="muted small">click a cell to backtest just that</span></h5>
+        <div className="segmented" role="tablist" aria-label="Heat map">
+          {HEAT_TABS.map(([k, label, title]) => (
+            <button key={k} role="tab" aria-selected={m === k} aria-pressed={m === k} title={title} onClick={() => setM(k)}>{label}</button>
+          ))}
+        </div>
+      </div>
+      <div className="heat-scroll">
+        <table className="heat-table">
+          <thead><tr><th scope="col">Instrument</th>{cols.map((t) => <th key={t} scope="col">{t === "all" ? "All" : t}</th>)}</tr></thead>
+          <tbody>{rows.map((p) => (
+            <tr key={p} className={p === "all" ? "heat-all" : undefined}>
+              <th scope="row">{p === "all" ? "All instruments" : p}</th>{cols.map((t) => td(p, t))}</tr>))}</tbody>
+        </table>
+      </div>
+      <p className="muted small">{HEAT_TABS.find(([k]) => k === m)?.[2]}. Faint = under {MIN_CELL_TRADES} trades.
+        Picking the best cells from here is choosing on the same data: check a pick on unseen data (Run on: as found,
+        then the test row) before trusting it.</p>
+    </div>
+  );
+}
+
+interface TuneStatus {
+  running: boolean; strategy: string | null; error: string | null;
+  progress: { tried?: number; variants_cached?: number; best?: number } | null;
+  result: { changed: boolean; how: string; note?: string; steps?: string[]; tried?: number; start?: number; best?: number;
+            rank_by?: RankBy; design?: Stats; test?: Stats; neighbours_r?: number | null; strategy?: StrategyFile } | null;
+}
+
+/** Tune a saved strategy (Kept #86, moved here from the finder's results): nudge every setting one step at a time
+ *  on the design data only; offered as a new "(tuned)" copy, the original never changes. */
+function TunePanel({ strategyId, onSaved }: { strategyId: string; onSaved?: () => void }) {
+  const [st, setSt] = useState<TuneStatus | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const poll = () => fetch(`/api/plugins/backtest/tune/status?strategy=${encodeURIComponent(strategyId)}`)
+    .then((r) => r.json()).then(setSt).catch(() => {});
+  useEffect(() => { poll(); }, [strategyId]);                   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!st?.running || st.strategy !== strategyId) return;
+    const t = setInterval(poll, 1000);
+    return () => clearInterval(t);
+  }, [st?.running, st?.strategy, strategyId]);                  // eslint-disable-line react-hooks/exhaustive-deps
+  const start = () => {
+    setSaved(null);
+    fetch("/api/plugins/backtest/tune", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ strategy: strategyId }) })
+      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.detail ?? r.statusText); return j; })
+      .then(setSt).catch((e: Error) => setSt({ running: false, strategy: strategyId, error: e.message, progress: null, result: null }));
+  };
+  const save = (s: StrategyFile) => api.saveStrategy({ strategy: s, keep_both: true })
+    .then((x) => { setSaved(`Saved as "${x.name}" (off). Pick it in the list to backtest it.`); onSaved?.(); })
+    .catch((e: Error) => setSaved(e.message));
+  const mine = st && st.strategy === strategyId;
+  const busyElsewhere = st?.running && st.strategy !== strategyId;
+  const r = mine ? st?.result : null;
+  return (
+    <div className="tune-panel">
+      <div className="row-between">
+        <h5>Tune <span className="muted small">nudge every setting one step at a time, on the design data only</span></h5>
+        <button className="small-btn" onClick={start} disabled={!!st?.running}
+                title={busyElsewhere ? `Tuning ${st?.strategy}: one at a time` : "Try each setting one step up and down; keep a change only if the design result improves"}>
+          {mine && st?.running ? `Tuning… ${st.progress?.tried ?? 0} tried` : busyElsewhere ? "Tuning another…" : "Tune"}</button>
+      </div>
+      {mine && st?.error && <p className="banner small">{st.error}</p>}
+      {r && <p className="muted small">Split: {r.how}.</p>}
+      {r?.note && <p className="small">{r.note}</p>}
+      {r && !r.note && !r.changed && <p className="small">Already at its best: no one-step change scored better on the design data
+        ({r.tried} settings tried).</p>}
+      {r?.changed && r.design && r.test && (
+        <>
+          <ul className="small">{r.steps?.map((s) => <li key={s}>{s}</li>)}</ul>
+          <table className="track-record">
+            <thead><tr><th /><th className="num">Trades</th><th className="num">Per trade</th><th className="num">Won</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Design (tuned on)</th><td className="num">{r.design.trades}</td>
+                <td className="num">{fmtFit(r.start, r.rank_by)} → {fmtFit(r.best, r.rank_by)}</td><td className="num">{pct(r.design.win_rate)}</td></tr>
+              <tr className="phase-unseen"><th scope="row">Test (unseen)</th><td className="num">{r.test.trades}</td>
+                <td className={"num " + tone("expectancy_r", r.test.expectancy_r)}>{r2(r.test.expectancy_r)}</td><td className="num">{pct(r.test.win_rate)}</td></tr>
+            </tbody>
+          </table>
+          <p className="muted small">One step away from the tuned settings, design averages {r2(r.neighbours_r)} per trade:
+            close to the tuned score = a flat hill (robust); much lower = a sharp peak (likely luck). Trust the test row.</p>
+          {r.strategy && (saved ? <p className="small">{saved}</p>
+            : <button className="small-btn primary" onClick={() => save(r.strategy!)}>Save tuned copy</button>)}
+        </>
+      )}
+    </div>
+  );
+}
+
 /** A full backtest of one saved strategy: headline stats, winning and losing over time, every metric, by timeframe. */
-export function BacktestPanel({ strategyId }: { strategyId: string }) {
+export function BacktestPanel({ strategyId, onSaved }: { strategyId: string; onSaved?: () => void }) {
   const [data, setData] = useState<Backtest | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState("");               // "" = the strategy's own stop mode
+  const [scope, setScope] = useState<"found" | "everywhere">("found");   // Kept #81: as found by default
   const [showTrades, setShowTrades] = useState(false);
   const [inst, setInst] = useState("");               // "" = every instrument (Edward, 2026-11-25: filter and repaint)
   const [tf, setTf] = useState("");
@@ -75,7 +269,7 @@ export function BacktestPanel({ strategyId }: { strategyId: string }) {
 
   const run = (i = inst, t = tf) => {
     setBusy(true); setError(null);
-    const q = new URLSearchParams({ strategy: strategyId, ...(mode ? { stop_mode: mode } : {}),
+    const q = new URLSearchParams({ strategy: strategyId, scope, ...(mode ? { stop_mode: mode } : {}),
                                     ...(i ? { pair: i } : {}), ...(t ? { timeframe: t } : {}) });
     fetch(`/api/plugins/backtest/backtest?${q}`)
       .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.detail ?? r.statusText); return j; })
@@ -88,6 +282,11 @@ export function BacktestPanel({ strategyId }: { strategyId: string }) {
       <div className="row-between">
         <h4>Backtest <span className="muted small">the whole history, this strategy's own exits, after spread</span></h4>
         <span className="row-end">
+          <label className="small muted" title={"As found: only the instruments and timeframes the strategy was found on " +
+            "(a saved find keeps them). Everywhere: the same rules on every instrument and timeframe. A real edge " +
+            "usually shows up beyond where it was found; one that only lives on its own few charts is a warning sign."}>Run on{" "}
+            <select value={scope} onChange={(e) => setScope(e.target.value as "found" | "everywhere")}>
+              <option value="found">as found</option><option value="everywhere">everywhere</option></select></label>
           <label className="small muted" title="How stops behave in the rollover and news window (15m and 1h only)">Stop mode{" "}
             <select value={mode} onChange={(e) => setMode(e.target.value)}>
               <option value="">the strategy's own</option>
@@ -109,7 +308,11 @@ export function BacktestPanel({ strategyId }: { strategyId: string }) {
         </div>
       )}
       {error && <p className="banner small">{error} (is the strategy saved?)</p>}
+      <TunePanel strategyId={strategyId} onSaved={onSaved} />
       {data && data.trades === 0 && <p className="muted">{data.summary}</p>}
+      {data?.grid && data.grid.cells.length > 1 && (
+        <HeatMaps grid={data.grid} picked={{ pair: inst, tf }} onPick={(i, t) => refilter(i, t)} />
+      )}
       {data && data.trades > 0 && (
         <>
           <div className="stat-grid">
@@ -123,6 +326,7 @@ export function BacktestPanel({ strategyId }: { strategyId: string }) {
             <div className={tone("money", (data.money?.end ?? 0) - (data.money?.start ?? 0))}><span>Money ({data.money?.risk_percent}% risk)</span>
               <strong>{Math.round(data.money?.start ?? 0).toLocaleString()} → {Math.round(data.money?.end ?? 0).toLocaleString()}</strong></div>
           </div>
+          {data.phases && data.phases.length > 0 && <Phases data={data} chosenMode={mode} />}
           {data.equity && data.monthly && data.rolling && (
             <OverTimeCharts data={{ equity: data.equity, monthly: data.monthly, rolling: data.rolling }} />
           )}
@@ -146,6 +350,41 @@ export function BacktestPanel({ strategyId }: { strategyId: string }) {
           <p className="muted small">{data.limitations}</p>
         </>
       )}
+    </div>
+  );
+}
+
+const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
+
+/** Before / design / (validation) / test / since found, with the finder's own numbers alongside. Only the test
+ *  and "since found" rows are honest evidence: design is what the find was picked on. */
+function Phases({ data, chosenMode }: { data: Backtest; chosenMode: string }) {
+  const rows = (data.phases ?? []).filter((p) => p.trades > 0 || p.finder);
+  const other = !!chosenMode && !!data.found?.stop_mode && chosenMode !== data.found.stop_mode;
+  const differs = (p: Phase) => !!p.finder && data.scope === "found" && !other &&
+    (p.finder.trades !== p.trades || Math.abs((p.finder.expectancy_r ?? 0) - (p.expectancy_r ?? 0)) > 0.005);
+  return (
+    <div className="phases">
+      <h5>When it was found <span className="muted small">trust the unseen rows (test, since found), not design</span></h5>
+      <table className="track-record">
+        <thead><tr><th>Part of history</th><th>Dates</th><th className="num">Trades</th><th className="num">Won</th>
+          <th className="num">Per trade</th><th className="num">Total</th><th className="num">Finder said</th></tr></thead>
+        <tbody>{rows.map((p) => (
+          <tr key={p.phase} className={p.phase === "test" || p.phase === "since" ? "phase-unseen" : undefined}>
+            <th scope="row">{p.label}</th>
+            <td className="small muted">{day(p.from) || "start"} → {day(p.to) || "now"}</td>
+            <td className="num">{p.trades}</td><td className="num">{pct(p.win_rate)}</td>
+            <td className={"num " + tone("expectancy_r", p.expectancy_r)}>{r2(p.expectancy_r)}</td>
+            <td className="num">{r2(p.total_r)}</td>
+            <td className={"num " + (differs(p) ? "bad-text" : "muted")}
+                title={differs(p) ? "Different from the finder: please tell Claude (this should never happen)" : undefined}>
+              {p.finder ? r2(p.finder.expectancy_r) + " · " + p.finder.trades : ""}</td>
+          </tr>))}</tbody>
+      </table>
+      {data.scope === "everywhere" && <p className="muted small">Everywhere: the finder's numbers were for its own
+        instruments and timeframes only, so they won't match here.</p>}
+      {other && <p className="muted small">A different stop mode from the one it was found with ({data.found?.stop_mode}),
+        so the finder's numbers won't match.</p>}
     </div>
   );
 }
@@ -175,19 +414,22 @@ interface Find {
                psr: number; dsr: number } | null;
   strategy: StrategyFile;
 }
-type ListSet = "standard" | "all" | "heavy";
+type ListSet = "standard" | "all" | "heavy" | "custom";        // custom: your own selection (#94)
 
 interface Progress {
   stage?: string; done?: number; total?: number; trigger?: string; when?: string; timeframe?: string;
   events?: number; exits?: number; filters?: number; combinations?: number; find?: string; tried?: number;
   variants_cached?: number; best?: number | null; note?: string;
+  pair?: string; pair_no?: number; pairs_total?: number;     // Kept #77: where it is inside a timeframe
+  workers?: number; from_cache?: number;                     // Kept #78
+  running?: { trigger: string; timeframe?: string; pair?: string; pair_no?: number; pairs_total?: number }[];
   algorithm?: Algorithm; evaluated?: number; restarts?: number; optima?: number; moves?: number;
   generation?: number; stale?: number; patience?: number; rank_by?: RankBy;
 }
 
 type Algorithm = "random" | "local" | "genetic";
 type RankBy = "mean" | "lower" | "sharpe" | "win_rate";
-type ExitSet = "triggers" | "all" | "heavy";
+type ExitSet = "triggers" | "all" | "heavy" | "custom";
 const ALGO_TEXT: Record<Algorithm, string> = {
   random: "Tries combinations in a shuffled order, each once: a fair sample, the honest baseline.",
   local: "Hill climbing: start somewhere random, keep making the one change (a trigger, filter, exit) that scores better, restart when stuck.",
@@ -202,6 +444,25 @@ const fmtFit = (v: number | null | undefined, by: RankBy | undefined) =>
   v == null ? "–" : by === "sharpe" ? v.toFixed(2) : by === "win_rate" ? pct(v) : r2(v);
 const fit = (s: Stats | undefined, by: RankBy | undefined) => !s ? "–" : fmtFit(
   by === "sharpe" ? s.sharpe : by === "win_rate" ? s.win_rate : by === "lower" ? s.range?.[0] : s.expectancy_r, by);
+
+// Kept #79: sort the finds by any column ("rank" = the finder's own order: passing cuts first, then fitness).
+type SortKey = "rank" | "name" | "design" | "validation" | "test" | "dsr" | "won" | "drawdown" | "trades";
+const SORT_VALUE: Record<Exclude<SortKey, "rank" | "name">, (f: Find) => number | null | undefined> = {
+  design: (f) => f.design.expectancy_r, validation: (f) => f.validation?.expectancy_r, test: (f) => f.test.expectancy_r,
+  dsr: (f) => f.deflated?.dsr, won: (f) => f.details?.win_rate, drawdown: (f) => f.design.max_drawdown_r,
+  trades: (f) => f.design.trades,
+};
+function sortFinds(finds: Find[], key: SortKey, desc: boolean): Find[] {
+  if (key === "rank") return desc ? finds : [...finds].reverse();
+  const out = [...finds];
+  if (key === "name") out.sort((a, b) => a.name.localeCompare(b.name));
+  else {
+    const v = SORT_VALUE[key];
+    out.sort((a, b) => (v(a) ?? -Infinity) - (v(b) ?? -Infinity));   // blanks last when descending
+  }
+  return desc && key !== "name" ? out.reverse() : !desc && key === "name" ? out.reverse() : out;
+}
+const SHOW_CHOICES = [10, 30, 100, 200];
 
 type Risk = "cautious" | "balanced" | "bold";
 interface Preset { stops: number[]; targets: number[]; min_trades: number; max_drawdown_r: number | null }
@@ -226,6 +487,8 @@ const pairText = (x: PairRow) =>
 function describe(p: Progress | undefined): string {
   if (p?.note) return `${p.note[0].toUpperCase()}${p.note.slice(1)}…`;
   if (!p || !p.stage || p.stage === "starting") return "Starting: loading the full history…";
+  if (p.stage === "loading") return `Loading the history: ${p.pair} on ${p.timeframe} ` +
+    `(${(p.done ?? 0) + 1} of ${p.total}). Stop works here too.`;
   if (p.stage === "tuning") return `Tuning the best finds: ${p.done ?? 0} of ${p.total} done` +
     (p.find ? `; now "${p.find}" (${p.tried ?? 0} settings tried, ${p.variants_cached ?? 0} trigger versions cached` +
       (p.best != null ? `, best so far ${r2(p.best)} on design data)` : ")") : "") + ".";
@@ -239,7 +502,13 @@ function describe(p: Progress | undefined): string {
   if (p.stage === "searching") return `Searching: ${p.done?.toLocaleString()} of ${p.total?.toLocaleString()} combinations tried ` +
     `(${p.combinations?.toLocaleString()} possible), over ${p.events?.toLocaleString()} cached trades.`;
   const pctDone = p.total ? Math.round((100 * (p.done ?? 0)) / p.total) : 0;
-  return `Caching ${p.trigger} (${p.when}) on ${p.timeframe}: ${p.events?.toLocaleString()} trades found so far, ` +
+  const cached = p.from_cache ? ` ${p.from_cache} trigger${p.from_cache === 1 ? "" : "s"} came from the saved history.` : "";
+  if (p.workers && p.running?.length) return `Caching with ${p.workers} workers: ` +
+    p.running.map((w) => `${w.trigger} (${w.timeframe ?? "…"}${w.pair ? `, ${w.pair} ${w.pair_no}/${w.pairs_total}` : ""})`).join("; ") +
+    `. Step ${p.done}/${p.total} (${pctDone}%).${cached}`;
+  return `Caching ${p.trigger} (${p.when}) on ${p.timeframe}` +
+    (p.pair ? `, ${p.pair} (${p.pair_no} of ${p.pairs_total})` : "") +
+    `: ${p.events != null ? `${p.events.toLocaleString()} trades found so far, ` : ""}` +
     `each scored with ${p.exits} exit choices and checked against ${p.filters} filters. Step ${p.done}/${p.total} (${pctDone}%).`;
 }
 
@@ -251,15 +520,17 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
               stopped_early?: boolean; search?: string; capped?: boolean; tuned?: number; resumed?: boolean;
               algorithm?: Algorithm; rank_by?: RankBy; rank_text?: string; evaluated?: number; validation_cutoff?: string;
               generations?: { generation: number; best: number; validation: number | null }[];
-              restarts?: number; optima?: number; partial_triggers?: number | null } | null;
+              restarts?: number; optima?: number; partial_triggers?: number | null; deduped?: Deduped | null } | null;
     saved_at?: string | null; running_now?: boolean; tuning?: string | null;
-    tune_progress?: { tried?: number; best?: number } | null } | null>(null);
+    tune_progress?: { tried?: number; best?: number } | null;
+    resources?: Resources | null; peak_mb?: number | null } | null>(null);
   const [algorithm, setAlgorithm] = useState<Algorithm>("random");
   const [rankBy, setRankBy] = useState<RankBy>("mean");
   const [exitSet, setExitSet] = useState<ExitSet>("triggers");
   const [exitCounts, setExitCounts] = useState<Record<ExitSet, number> | null>(null);
   const [triggerSet, setTriggerSet] = useState<ListSet>("standard");
   const [filterSet, setFilterSet] = useState<ListSet>("all");
+  const [selection, setSelection] = useState<Selection>(() => loadSelection());     // Kept #94
   const [setCounts, setSetCounts] = useState<{ triggers: Record<ListSet, number>; filters: Record<ListSet, number> } | null>(null);
   const [useMinTrades, setUseMinTrades] = useState(true);
   const [useMaxDd, setUseMaxDd] = useState(true);
@@ -281,7 +552,16 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
   const [exitSignals, setExitSignals] = useState<"off" | "with" | "both">("both");
   const [stopMode, setStopMode] = useState("broker");
   const [maxComb, setMaxComb] = useState<string>("3000");     // "" = every combination
+  const [workers, setWorkers] = useState(4);                  // Kept #78
+  const [similarity, setSimilarity] = useState(97);           // Kept #95: % alike to drop a duplicate (0 = off)
+  const [reuseHistory, setReuseHistory] = useState(true);
   const [open, setOpen] = useState<string | null>(null);
+  const [show, setShow] = useState(30);                           // Kept #79: how many finds to list
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "rank", desc: true });
+  const sortBy = (key: SortKey) => setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: key !== "drawdown" }));
+  const head = (key: SortKey, label: string, title?: string) => (
+    <button type="button" className="sort-head" title={title} onClick={() => sortBy(key)}
+            aria-label={`Sort by ${label}`}>{label}{sort.key === key ? (sort.desc ? " ▾" : " ▴") : ""}</button>);
   const modes = useStopModes();
 
   const choosePreset = (r: Risk, all = presets) => {
@@ -313,20 +593,25 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
   const start = () => fetch("/api/plugins/backtest/finder/start", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ risk, stops, targets, timeframes: tfs, min_trades: useMinTrades ? minTrades : 0,
-                           max_drawdown_r: !useMaxDd || maxDd === "" ? null : Number(maxDd), top: 10,
+                           max_drawdown_r: !useMaxDd || maxDd === "" ? null : Number(maxDd), top: show,
                            window_days: windowDays || null, max_triggers: maxTriggers, max_filters: maxFilters,
                            exit_signals: exitSignals, exit_set: exitSet, stop_mode: stopMode,
                            trigger_set: triggerSet, filter_set: filterSet,
+                           ...selectionBody(selection, { triggers: triggerSet === "custom", filters: filterSet === "custom",
+                                                         exits: exitSignals !== "off" && exitSet === "custom" }),
                            max_combinations: maxComb.trim() === "" ? null : Math.max(1, Number(maxComb)),
+                           workers, reuse_history: reuseHistory, similarity: similarity / 100,
                            algorithm, rank_by: rankBy, population, patience,
                            pairs: pairs ?? [], tune: 0 }) })
-    .then((r) => r.json()).then(setStatus);
-  const control = (action: "pause" | "resume" | "stop") =>
-    fetch(`/api/plugins/backtest/finder/${action}`, { method: "POST" }).then((r) => r.json()).then(setStatus);
-  // tuning is a button on each result now (Edward, 2026-11-25), not a setting before the search
-  const tuneFind = (name: string) => fetch("/api/plugins/backtest/finder/tune", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) })
-    .then((r) => r.json()).then(setStatus);
+    .then(async (r) => { const d = await r.json();
+      if (!r.ok) { setStatus((st) => ({ ...(st ?? { state: "idle", progress: {}, result: null }), error: d.detail ?? r.statusText })); return; }
+      setStatus(d); });
+  const [stopping, setStopping] = useState(false);    // Kept #77: show that the stop was heard
+  const control = (action: "pause" | "resume" | "stop") => {
+    if (action === "stop") setStopping(true);
+    return fetch(`/api/plugins/backtest/finder/${action}`, { method: "POST" }).then((r) => r.json()).then(setStatus);
+  };
+  // tuning moved to the backtester (Kept #86, 2026-11-29): save a find, then Tune under its backtest
 
   const save = (f: Find) => api.saveStrategy({ strategy: f.strategy, keep_both: true })
     .then((s) => { setSaved({ ...saved, [f.name]: `saved as "${s.name}" (off)` }); onSaved(); })
@@ -334,6 +619,7 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
 
   const paused = status?.state === "paused";
   const running = status?.state === "running" || paused;
+  useEffect(() => { if (!running) setStopping(false); }, [running]);
   const res = status?.result;
   const p = status?.progress;
   const combos = stops.length * targets.length;
@@ -403,6 +689,7 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
                 <option value="standard">the standard list{setCounts ? ` (${setCounts.triggers.standard})` : ""}</option>
                 <option value="all">every indicator{setCounts ? ` (${setCounts.triggers.all}, slower)` : " (slower)"}</option>
                 <option value="heavy">every indicator + chart patterns{setCounts ? ` (${setCounts.triggers.heavy}, slowest)` : ""}</option>
+                <option value="custom">my selection ({selection.triggers.filter((r) => r.when.trim()).length})</option>
               </select></td></tr>
             <tr><th scope="row" title="Filters: states like 'close above EMA(50)' or 'RSI below 70', on the same timeframe and the next one up. Cheap to cache.">Filters</th><td>
               up to <select value={maxFilters} onChange={(e) => setMaxFilters(Number(e.target.value))}>
@@ -411,6 +698,7 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
                 <option value="standard">the standard list{setCounts ? ` (${setCounts.filters.standard})` : ""}</option>
                 <option value="all">every indicator{setCounts ? ` (${setCounts.filters.all})` : ""}</option>
                 <option value="heavy">every indicator + slow ones{setCounts ? ` (${setCounts.filters.heavy})` : ""}</option>
+                <option value="custom">my selection ({selection.filters.filter((r) => r.when.trim()).length})</option>
               </select></td></tr>
             <tr><th scope="row" title="Exit signals close a trade early, before the stop or target, e.g. enter on a MACD cross and exit when RSI gets overbought. 'Every indicator' roughly triples the caching time.">Exit signals</th><td>
               <div className="segmented">
@@ -422,6 +710,7 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
                   <option value="triggers">triggers reversed{exitCounts ? ` (${exitCounts.triggers})` : ""}</option>
                   <option value="all">every indicator{exitCounts ? ` (${exitCounts.all}, ~3× slower caching)` : ""}</option>
                   <option value="heavy">every indicator + chart patterns{exitCounts ? ` (${exitCounts.heavy}, slowest)` : " (slowest)"}</option>
+                  <option value="custom">my selection ({selection.exits.filter((r) => r.when.trim()).length})</option>
                 </select>)}</td></tr>
             <tr><th scope="row" title="How stops behave in the rollover and news window (changes 15m and 1h only)">Stop mode</th><td>
               <select value={stopMode} onChange={(e) => setStopMode(e.target.value)}>
@@ -446,8 +735,24 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
               <input type="number" min={0} step={500} value={maxComb}
                 placeholder={algorithm === "random" ? "all" : "until it stops"} onChange={(e) => setMaxComb(e.target.value)} className="num-input wide" />
               <span className="muted small"> {algorithm === "random" ? "empty = every combination" : "candidates to evaluate; empty = until it stops"}</span></td></tr>
+            <tr><th scope="row" title="Processes caching triggers side by side. More = faster caching, more memory (each holds a copy of the candles). This PC has plenty of cores; 4 is a good start.">Workers</th><td>
+              <input type="number" min={1} max={16} value={workers} onChange={(e) => setWorkers(Math.max(1, Math.min(16, Number(e.target.value) || 1)))} className="num-input" />
+              <label className="small" title="Searches within a day use the same snapshot of the history, so triggers already cached are reused instead of worked out again. Untick to use the newest candles (everything is cached again).">
+                {" "}<input type="checkbox" checked={reuseHistory} onChange={(e) => setReuseHistory(e.target.checked)} /> reuse saved history (up to a day old)</label></td></tr>
+            <tr><th scope="row" title="Before searching, drop triggers that fire on (almost) the same candles as an earlier one, and filters that pass and fail together with an earlier one: fewer, more different combinations. Measured on the design data only. 100 = exact duplicates only; 0 = keep everything.">Drop duplicates</th><td>
+              <input type="number" min={0} max={100} step={1} value={similarity} className="num-input"
+                     onChange={(e) => setSimilarity(Math.max(0, Math.min(100, Number(e.target.value) || 0)))} />
+              <span className="muted small"> % alike or more (0 = off)</span></td></tr>
+            <tr><th scope="row" title="How many of the best finds to list (it keeps the best 200 while searching). More takes a few seconds longer at the end.">Show</th><td>
+              <select value={show} onChange={(e) => setShow(Number(e.target.value))}>
+                {SHOW_CHOICES.map((n) => <option key={n} value={n}>{n === 200 ? "200 (all it keeps)" : n}</option>)}</select>
+              <span className="muted small"> best finds</span></td></tr>
           </tbody>
         </table>
+        {(triggerSet === "custom" || filterSet === "custom" || (exitSignals !== "off" && exitSet === "custom")) && (
+          <SelectionEditor value={selection} onChange={setSelection}
+            show={[...(triggerSet === "custom" ? ["triggers" as const] : []), ...(filterSet === "custom" ? ["filters" as const] : []),
+                   ...(exitSignals !== "off" && exitSet === "custom" ? ["exits" as const] : [])]} />)}
         <div className="row-end">
           <button className="small-btn primary" onClick={start}
                   disabled={running || !stops.length || !targets.length || !tfs.length || (pairs !== null && !pairs.length)}>
@@ -465,14 +770,17 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
           <p className="small">{paused ? (status?.running_now ? "Paused (saved: it can be resumed after a restart). "
                                                  : `A paused search was saved${status?.saved_at ? ` (${status.saved_at.replace("T", " ")})` : ""}: resume it, or stop to see what it has so far. `)
                                      : ""}{describe(p)}</p>
+          {status?.resources && <ResourceLine r={status.resources} />}
           <span className="row-end">
             {paused ? <button className="small-btn primary" onClick={() => control("resume")}>Resume</button>
                     : <button className="small-btn" onClick={() => control("pause")}>Pause</button>}
-            <button className="small-btn" onClick={() => control("stop")}
-              title="Stop now and rank what has been tried so far (while still caching: the triggers cached so far)">Stop and show results</button>
+            <button className="small-btn" onClick={() => control("stop")} disabled={stopping}
+              title="Stop now and rank what has been tried so far (while still caching: the triggers cached so far)">
+              {stopping ? "Stopping…" : "Stop and show results"}</button>
           </span>
         </div>
       )}
+      {!running && p?.stage === "stopped" && p.note && <p className="muted small">Stopped: {p.note}.</p>}
       {status?.error && <p className="banner small">{status.error}</p>}
       {res && !running && (
         <>
@@ -498,18 +806,26 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
             {res.cutoff ? new Date(res.cutoff).toLocaleDateString() : "–"} (<strong>design</strong>); <strong>test</strong> is
             after it, unseen while choosing. Design/test correlation: <strong>{res.design_test_correlation ?? "–"}</strong>.</p>
             </>}
+          {res.deduped && (res.deduped.triggers.length + res.deduped.filters.length) > 0 && <DedupeReport d={res.deduped} />}
           {res.best.length === 0 && <p className="muted">Nothing passed the cuts. Turn a cut off, or loosen it.</p>}
-          {res.best.length > 0 && (
+          {res.best.length > 0 && (<>
+          <p className="small muted finds-sort">{res.best.length} finds · click a heading to sort
+            {sort.key !== "rank" && <> · <button className="link small" onClick={() => setSort({ key: "rank", desc: true })}>back to the finder's order</button></>}</p>
+          {(sort.key === "test" || sort.key === "validation" && !guidedRes) && (
+            <p className="banner small">Sorted by the test column: picking finds by it turns the test into design data, so it
+              stops being unseen. Use it to look, not to choose. Choose on design (or validation), then check test.</p>)}
+          {sort.key === "validation" && guidedRes && (
+            <p className="muted small">Validation is what the finalists were ranked on; test stays the unseen check.</p>)}
           <table className="track-record finds">
-            <thead><tr><th /><th>Name</th><th>Triggers</th>
-              <th className="num">{guidedRes ? "Search (oldest)" : "Design (older 70%)"}</th>
-              {guidedRes && <th className="num" title="Finalists are ranked on this slice">Validation</th>}
-              <th className="num">Test (unseen)</th>
-              <th className="num" title="Deflated Sharpe ratio: the chance this find's Sharpe is real, allowing for how many candidates it was picked from (Bailey and Lopez de Prado, 2014). Around 95% or more is convincing.">Real? (DSR)</th>
+            <thead><tr><th>{head("rank", "#", "The finder's own order")}</th><th>{head("name", "Name")}</th><th>Triggers</th>
+              <th className="num">{head("design", guidedRes ? "Search (oldest)" : "Design (older 70%)")}</th>
+              {guidedRes && <th className="num">{head("validation", "Validation", "Finalists are ranked on this slice")}</th>}
+              <th className="num">{head("test", "Test (unseen)")}</th>
+              <th className="num">{head("dsr", "Real? (DSR)", "Deflated Sharpe ratio: the chance this find's Sharpe is real, allowing for how many candidates it was picked from (Bailey and Lopez de Prado, 2014). Around 95% or more is convincing.")}</th>
               {res.rank_by && res.rank_by !== "mean" && <th className="num" title={`Ranked on ${res.rank_text}`}>{
                 { lower: "Low end", sharpe: "Sharpe", win_rate: "Win rate", mean: "" }[res.rank_by]}</th>}
-              <th className="num">Won</th><th className="num">Drawdown</th><th /></tr></thead>
-            <tbody>{res.best.map((f) => {
+              <th className="num">{head("won", "Won")}</th><th className="num">{head("drawdown", "Drawdown")}</th><th /></tr></thead>
+            <tbody>{sortFinds(res.best, sort.key, sort.desc).map((f) => {
               const d = f.details ?? {};
               const isOpen = open === f.name;
               return [
@@ -536,10 +852,8 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
                   <td className="row-actions">
                     {saved[f.name] ? <span className="muted small">{saved[f.name]}</span>
                        : <button className="small-btn save" onClick={() => save(f)}>Save</button>}
-                    {!f.tuned && <button className="small-btn" disabled={!!status?.tuning}
-                      title="Nudge every indicator setting and level in this find, one step at a time, on the older data only"
-                      onClick={() => tuneFind(f.name)}>{status?.tuning === f.name
-                        ? `Tuning…${status.tune_progress?.tried ? ` ${status.tune_progress.tried}` : ""}` : "Tune"}</button>}
+                    {!f.tuned && !saved[f.name] && <span className="muted small" title="Tuning moved to the backtester (Kept #86): save the find, pick it in the list, and press Tune under its backtest">
+                      save to tune</span>}
                     {f.tuned && !f.tuned.changed && <span className="muted small" title="No one-step change scored better on the older data">
                       {(f.tuned as { error?: string }).error ? "tuning failed" : "already at its best"}</span>}</td>
                 </tr>,
@@ -600,7 +914,7 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
                 ),
               ];
             })}</tbody>
-          </table>)}
+          </table></>)}
           <p className="muted small">{res.how}</p>
         </>
       )}

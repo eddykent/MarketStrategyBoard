@@ -73,7 +73,8 @@ function SeriesPicker({ value, onChange, cat, allowPatterns }: {
         ))}
       </select>
       {ind && Object.entries(ind.params).map(([k, d]) => (
-        <label key={k} className="param">{k}
+        <label key={k} className="param" title={ind.param_help?.[k] ? `${ind.param_help[k]} Default ${d}.` : undefined}>
+          {k}{ind.param_help?.[k] ? <span className="help-dot" aria-hidden="true">?</span> : null}
           <input type="number" step="any" value={value.params[k] ?? d}
                  onChange={(e) => onChange({ ...value, params: { ...value.params, [k]: Number(e.target.value) } })} />
         </label>
@@ -134,8 +135,11 @@ export function ConditionField({ value, onChange, disabled, allowPatterns = true
     return `${l} ${op} ${rightKind === "number" ? (rightNum.trim() || "0") : seriesText(right, cat)}`;
   }, [cat, left, op, rightKind, rightNum, upperNum, right, bars, isPattern, mode, value]);
 
-  // Ask the engine whether it understands the current text (shown as you build it).
-  const shown = typing ? value : text;
+  // Ask the engine whether it understands the current text (shown as you build it). Closed, that's the saved
+  // value: until 2026-11-29 it was the dialog's default choice, so the summary could describe a different
+  // condition from the one saved (Kept #80: a Bat harmonic exit didn't show).
+  const [editing, setEditing] = useState(false);
+  const shown = editing && !typing ? text : value;
   useEffect(() => {
     if (!shown || mode === "series") { setCheck(null); return; }
     const t = setTimeout(() => {
@@ -148,6 +152,7 @@ export function ConditionField({ value, onChange, disabled, allowPatterns = true
   const open = () => {
     if (!cat) return;
     setTyping(false);
+    setEditing(true);
     const words = value.trim().split(/\s+/);
     const at = words.findIndex((w) => OPS.some((o) => o.op === w));
     const l = parseSeries(mode === "series" ? value : at > 0 ? words.slice(0, at).join(" ") : "", cat);
@@ -183,7 +188,7 @@ export function ConditionField({ value, onChange, disabled, allowPatterns = true
                    {!disabled && <span className="link small">edit</span>}</>
                : <span className="muted">{placeholder ?? "Choose…"}</span>}
       </button>
-      <dialog ref={dialog} className="modal condition-modal" onClick={(e) => { if (e.target === dialog.current) dialog.current?.close(); }}>
+      <dialog ref={dialog} className="modal condition-modal" onClose={() => setEditing(false)} onClick={(e) => { if (e.target === dialog.current) dialog.current?.close(); }}>
         <div className="card-head">
           <h3>{mode === "series" ? "Choose a line" : "Build a condition"}</h3>
           <button className="link" onClick={() => dialog.current?.close()}>Close ✕</button>

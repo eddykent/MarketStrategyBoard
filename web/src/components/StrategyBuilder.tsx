@@ -151,7 +151,8 @@ export function StrategyBuilder({ onChanged, features = [] }: { onChanged: () =>
               {list.map((s) => (
                 <li key={s.id}>
                   <button className={draft?.id === s.id ? "active" : undefined} onClick={() => { setFinding(false); edit(s); }}>
-                    {s.name} <span className="muted small">{s.builtin ? "built-in" : s.enabled ? "· live" : "· off"}
+                    {s.index ? <><span className="kept-no">#{s.index}</span>{" "}</> : null}{s.name}{" "}
+                    <span className="muted small">{s.builtin ? "built-in" : s.enabled ? "· live" : "· off"}
                     {s.error ? " · broken file" : ""}</span>
                   </button>
                 </li>
@@ -167,6 +168,14 @@ export function StrategyBuilder({ onChanged, features = [] }: { onChanged: () =>
             {draft && (
               <>
                 {readOnly && <p className="muted small">Built-in strategies can't be changed. <button className="link" onClick={duplicate}>Duplicate to edit</button></p>}
+                {!isNew && (draft.index || draft.created || draft.pairs || draft.timeframes) && (
+                  <p className="muted small strategy-meta">
+                    {draft.index ? <>Strategy <strong>#{draft.index}</strong></> : null}
+                    {draft.created ? <> · created {new Date(draft.created).toLocaleString()}</> : null}
+                    {draft.pairs?.length ? <> · runs on {draft.pairs.join(", ")}</> : null}
+                    {draft.timeframes?.length ? <> · {draft.timeframes.join(", ")} only</> : null}
+                    {draft.found?.on ? <> · found by the finder {new Date(draft.found.on).toLocaleDateString()}</> : null}
+                  </p>)}
                 <label>Name<input value={draft.name} disabled={readOnly}
                   onChange={(e) => set({ name: e.target.value, ...(isNew ? { id: slug(e.target.value) } : {}) })} /></label>
                 <label>Id<input value={draft.id} disabled={readOnly || !isNew} onChange={(e) => set({ id: slug(e.target.value) })} /></label>
@@ -238,7 +247,7 @@ export function StrategyBuilder({ onChanged, features = [] }: { onChanged: () =>
                     <span className="row-label">Exit signal</span>
                     <span className="muted small">optional: close an open trade early when this happens (written for buys, mirrored for sells)</span>
                   </div>
-                  <ConditionField value={String(draft.exits?.when ?? "")} disabled={readOnly} allowPatterns={false}
+                  <ConditionField value={String(draft.exits?.when ?? "")} disabled={readOnly}
                                   placeholder="e.g. RSI(14) crosses_above 70"
                                   onChange={(t) => set({ exits: { ...(draft.exits ?? {}), when: t || undefined } })} />
                 </div>
@@ -261,7 +270,7 @@ export function StrategyBuilder({ onChanged, features = [] }: { onChanged: () =>
                          onCancel={() => setConfirmDelete(false)}
                          message={<p>"{draft.name}" will be deleted. Its logged signals stay in the history. This can't be undone
                            (export it first if you might want it back).</p>} />
-                {hasBacktest && !isNew && <BacktestPanel key={draft.id} strategyId={draft.id} />}
+                {hasBacktest && !isNew && <BacktestPanel key={draft.id} strategyId={draft.id} onSaved={() => { reload(); onChanged(); }} />}
                 {hasBacktest && !isNew && <StopModesPanel key={"stops-" + draft.id} strategyId={draft.id} />}
                 {!hasBacktest && !isNew && (
                   <div className="locked-panel" aria-disabled="true">

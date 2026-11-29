@@ -270,8 +270,10 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
         data = dict(body.get("strategy") or {})
         store = state.strategy_store
         if body.get("keep_both") and data.get("id"):
-            data["id"] = store.free_id(slug(str(data["id"])))
-            data["name"] = f"{data.get('name', data['id'])} (copy)"
+            wanted = slug(str(data["id"]))
+            data["id"] = store.free_id(wanted)
+            if data["id"] != wanted:          # only a real clash is a copy (Kept #80: every saved find got "(copy)")
+                data["name"] = f"{data.get('name', data['id'])} (copy)"
         try:
             saved = store.save(data, overwrite=bool(body.get("overwrite")))
         except FileExistsError as e:
@@ -315,9 +317,10 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
     @app.get("/api/indicators")
     def indicators():
         """Every indicator the engine knows (the registry), for pickers in the dashboard."""
+        from forexstrategyboard.engine.param_help import help_for
         return {"indicators": [{
             "name": spec.name, "description": spec.description, "kind": spec.kind,
-            "params": spec.params, "outputs": list(spec.outputs),
+            "params": spec.params, "param_help": help_for(spec.name, spec.params or {}), "outputs": list(spec.outputs),
             "bounds": list(spec.bounds) if spec.bounds else None, "pattern": spec.draw is not None,
         } for spec in INDICATORS.values()]}
 

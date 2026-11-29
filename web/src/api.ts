@@ -206,6 +206,7 @@ export interface IndicatorInfo {
   description: string;
   kind: "oscillator" | "price" | "paired" | "neutral";
   params: Record<string, number>;
+  param_help?: Record<string, string>;   // what each setting means (Kept #88)
   outputs: string[];
   bounds: [number, number] | null;
   pattern: boolean;               // drawn as shapes on the candles
@@ -224,6 +225,10 @@ export interface StrategyFile {
            when?: string;              // when: an exit signal (written for buys, mirrored for sells)
            stop_mode?: string };       // how the stop behaves in the rollover/news window (Backtest add-on)
   timeframes?: string[];
+  pairs?: string[];                    // a find keeps to the instruments it was found on (Kept #81)
+  found?: { on?: string; start?: string; cutoff?: string; end?: string; stop_mode?: string } | null;
+  index?: number;                      // set once by the board, never edited (Kept #89)
+  created?: string;
   trigger_logic?: "any" | "all";       // all = every trigger within trigger_within candles (confluence)
   trigger_within?: number;
 }

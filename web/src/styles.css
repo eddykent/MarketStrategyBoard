@@ -455,3 +455,41 @@ a.small-btn.primary { color: #fff; }
 .exit-stop { color: var(--sell); }
 .exit-exit { color: var(--buy); }
 .exit-time { color: var(--muted); }
+
+/* Kept #81: a find's backtest by when it was found; the unseen rows are the ones to trust */
+.phases h5 { margin: 10px 0 2px; }
+.track-record tr.phase-unseen th, .track-record tr.phase-unseen td { background: color-mix(in srgb, var(--accent, #4a8) 8%, transparent); font-weight: 600; }
+
+/* Kept #79: sortable finder results */
+.sort-head { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: inherit; cursor: pointer; }
+.sort-head:hover { text-decoration: underline; }
+.finds-sort { margin: 6px 0 2px; }
+
+/* Kept #88: a small "?" on settings that have a tooltip */
+.help-dot { display: inline-block; margin-left: 3px; width: 12px; height: 12px; line-height: 12px; border-radius: 50%;
+  font-size: 9px; text-align: center; background: var(--border); color: inherit; cursor: help; vertical-align: 1px; }
+
+/* Kept #82: heat maps by instrument x timeframe. Diverging blue (gain) / red (loss) with a grey "nothing" midpoint,
+   stepped separately for light and dark (dataviz reference palette); fills capped at 60% so text ink stays legible. */
+:root { --heat-pos: #1b64be; --heat-neg: #ec4647; --heat-mid: #efefef; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --heat-pos: #338ced; --heat-neg: #eb6263; --heat-mid: #383838; } }
+:root[data-theme="dark"] { --heat-pos: #338ced; --heat-neg: #eb6263; --heat-mid: #383838; }
+.heatmaps { margin: 8px 0 12px; }
+.heat-scroll { overflow-x: auto; max-height: 420px; overflow-y: auto; }
+.heat-table { border-collapse: separate; border-spacing: 2px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.heat-table th { font-weight: 600; text-align: left; padding: 2px 6px; white-space: nowrap; position: sticky; background: var(--surface); }
+.heat-table thead th { top: 0; z-index: 1; text-align: center; }
+.heat-table tbody th { left: 0; }
+.heat-cell { padding: 0; border-radius: 4px; min-width: 56px; }
+.heat-cell button { all: unset; display: block; width: 100%; padding: 4px 6px; text-align: center; color: var(--text); cursor: pointer; box-sizing: border-box; }
+.heat-cell button:focus-visible { outline: 2px solid var(--text); border-radius: 4px; }
+.heat-cell.faint { opacity: 0.45; }
+.heat-cell.picked { box-shadow: inset 0 0 0 2px var(--text); }
+.heat-cell.empty { background: transparent; }
+.heat-all th, .heat-all .heat-cell button { font-weight: 700; }
+
+/* Kept #94: your own selection for the finder */
+.selection-editor { margin: 8px 0; padding: 8px; border: 1px solid var(--border); border-radius: 6px; }
+.selection-rows { margin: 6px 0; padding-left: 22px; max-height: 360px; overflow-y: auto; }
+.selection-rows li { display: flex; gap: 8px; align-items: center; margin: 3px 0; }
+.selection-rows li .condition-field { flex: 1; }

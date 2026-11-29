@@ -133,10 +133,14 @@ class Strategy:
     filters: tuple[Filter, ...] = ()
     description: str = ""
     timeframes: tuple[str, ...] | None = None    # None = run on every timeframe
+    pairs: tuple[str, ...] | None = None         # None = run on every pair (2026-11-28, Kept #81: finds keep theirs)
     atr_n: int = 14                              # ATR attached to every signal, as a guide to stop size
     exits: dict = field(default_factory=lambda: dict(DEFAULT_EXITS))
     trigger_logic: str = "any"                   # "any": each trigger alone; "all": every trigger, within N candles
     trigger_within: int = 3
+    # where and how the finder found it (Kept #81): window start, design/test cutoff, end, stop mode, scores.
+    # Information only: the backtest uses it to split results into before / design / test / since found.
+    found: dict = field(default_factory=dict, compare=False)
     extra: dict = field(default_factory=dict, compare=False)
 
     def __post_init__(self):
@@ -152,20 +156,31 @@ class Strategy:
 
     @classmethod
     def from_dict(cls, d: dict) -> Strategy:
-        tfs = d.get("timeframes")
+        tfs, pairs = d.get("timeframes"), d.get("pairs")
+        if pairs is not None and (not isinstance(pairs, (list, tuple)) or not all(isinstance(p, str) for p in pairs)):
+            raise ValueError("pairs must be a list of instrument names, e.g. [\"EUR_USD\"]")
+        found = d.get("found") or {}
+        if not isinstance(found, dict):
+            raise ValueError("found must be an object")
         return cls(d["id"], d.get("name", d["id"]), tuple(Trigger.from_dict(t) for t in d["triggers"]),
                    tuple(Filter.from_dict(f) for f in d.get("filters", [])), d.get("description", ""),
-                   tuple(tfs) if tfs else None, exits={**DEFAULT_EXITS, **d.get("exits", {})},
-                   trigger_logic=d.get("trigger_logic", "any"), trigger_within=int(d.get("trigger_within", 3)))
+                   tuple(tfs) if tfs else None, pairs=tuple(sorted({p.upper() for p in pairs})) if pairs else None,
+                   exits={**DEFAULT_EXITS, **d.get("exits", {})},
+                   trigger_logic=d.get("trigger_logic", "any"), trigger_within=int(d.get("trigger_within", 3)),
+                   found=dict(found))
 
     def to_dict(self) -> dict:
         d = {"id": self.id, "name": self.name, "description": self.description,
              "triggers": [t.to_dict() for t in self.triggers], "filters": [f.to_dict() for f in self.filters]}
         if self.timeframes:
             d["timeframes"] = list(self.timeframes)
+        if self.pairs:
+            d["pairs"] = list(self.pairs)
         if self.trigger_logic == "all":
             d["trigger_logic"], d["trigger_within"] = "all", self.trigger_within
         d["exits"] = self.exits          # always written out, even the defaults: clearer, and safer to edit
+        if self.found:
+            d["found"] = self.found
         return d
 
     @classmethod

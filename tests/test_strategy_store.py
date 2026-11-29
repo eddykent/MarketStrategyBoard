@@ -74,6 +74,11 @@ def test_api_builder_round_trip(state, tmp_path):  # noqa: F811
         assert c.post("/api/strategies", json={"strategy": MINE}).status_code == 409          # clash
         copy = c.post("/api/strategies", json={"strategy": MINE, "keep_both": True}).json()
         assert copy["id"] == "rsi-dip-2" and copy["name"].endswith("(copy)")
+        # Kept #80: keep_both with a free id is not a copy (the finder's Save always asks to keep both)
+        fresh = c.post("/api/strategies", json={"strategy": {**MINE, "id": "fresh-find", "name": "Fresh Find"},
+                                                "keep_both": True}).json()
+        assert fresh["id"] == "fresh-find" and fresh["name"] == "Fresh Find"
+        assert c.delete("/api/strategies/fresh-find").status_code == 200
         bad = c.post("/api/strategies", json={"strategy": {**MINE, "id": "x", "triggers": []}})
         assert bad.status_code == 422 and "no triggers" in bad.json()["detail"]
         exported = c.get("/api/strategies/rsi-dip", params={"download": True})
@@ -87,3 +92,30 @@ def test_api_builder_round_trip(state, tmp_path):  # noqa: F811
         assert c.delete("/api/strategies/rsi-dip-2").status_code == 200
         assert c.delete("/api/strategies/core").status_code == 422
         assert c.get("/api/strategies/nope").status_code == 404
+
+
+def test_index_and_created_are_set_once_and_listed_newest_first(tmp_path):
+    """Kept #89 (Edward, 2026-11-26): an index and a created date on every strategy, never edited; newest first."""
+    import os
+    store = StrategyStore(tmp_path)
+    a = store.save({**MINE, "id": "a", "index": 99, "created": "1999-01-01"})      # the caller can't choose them
+    assert a["index"] == 1 and a["created"] != "1999-01-01"
+    b = store.save({**MINE, "id": "b"})
+    again = store.save({**MINE, "id": "a", "name": "Renamed", "index": 7, "created": "x"}, overwrite=True)
+    assert (again["index"], again["created"]) == (1, a["created"]) and again["name"] == "Renamed"
+    mine = [x for x in store.list() if not x["builtin"]]
+    assert [x["id"] for x in mine] == ["b", "a"] and mine[0]["index"] == b["index"] == 2
+    assert store.get_file("a")["index"] == 1
+
+
+def test_old_files_get_numbered_oldest_first(tmp_path):
+    import os
+    import time
+    for i, sid in enumerate(["old", "older"]):
+        p = tmp_path / f"{sid}.json"
+        p.write_text(json.dumps({**MINE, "id": sid}), encoding="utf-8")
+        os.utime(p, (time.time() - (i + 1) * 3600,) * 2)                        # "older" is the older file
+    mine = [x for x in StrategyStore(tmp_path).list() if not x["builtin"]]
+    assert [(x["id"], x["index"]) for x in mine] == [("old", 2), ("older", 1)]
+    assert all(x["created"] for x in mine)
+    assert json.loads((tmp_path / "old.json").read_text())["index"] == 2          # written once, stays

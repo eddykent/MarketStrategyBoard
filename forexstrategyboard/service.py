@@ -28,11 +28,14 @@ LAUNCHER = '''# Written by "python -m forexstrategyboard service install". Safe 
 import os, sys
 from pathlib import Path
 os.chdir({cwd!r})
-{dev}log = Path({log!r})
-log.parent.mkdir(parents=True, exist_ok=True)
-sys.stdout = sys.stderr = open(log, "a", encoding="utf-8", buffering=1)
-from forexstrategyboard.__main__ import main
-sys.exit(main(["serve", "--port", "{port}", "--no-browser"]))
+{dev}# The guard matters: the finder's worker processes re-import this file on Windows; without it each would
+# start another server (2026-11-29, Kept #78).
+if __name__ == "__main__":
+    log = Path({log!r})
+    log.parent.mkdir(parents=True, exist_ok=True)
+    sys.stdout = sys.stderr = open(log, "a", encoding="utf-8", buffering=1)
+    from forexstrategyboard.__main__ import main
+    sys.exit(main(["serve", "--port", "{port}", "--no-browser"]))
 '''
 
 

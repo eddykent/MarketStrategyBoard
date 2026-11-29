@@ -11,11 +11,13 @@ from __future__ import annotations
 import json
 import random
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 from forexstrategyboard.engine.strategy import LIVE, STRATEGY_DIR, Strategy, builtin
 
 FORMAT_VERSION = 1
+META = ("index", "created")      # set by the store once, never edited (Kept #89)
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 
 # Random human-readable names, so a strategy can be referred to ("is Amber Falcon still working?").
@@ -68,20 +70,60 @@ class StrategyStore:
     def get_file(self, strategy_id: str) -> dict:
         """The exportable file for a strategy (built-ins included, marked as such)."""
         s = self.get(strategy_id)
-        enabled = True if self.is_builtin(strategy_id) else self._read(self._path(strategy_id)).get("enabled", False)
-        return {"format_version": FORMAT_VERSION, **s.to_dict(), "enabled": enabled}
+        if self.is_builtin(strategy_id):
+            return {"format_version": FORMAT_VERSION, **s.to_dict(), "enabled": True}
+        d = self._read(self._path(strategy_id))
+        return {"format_version": FORMAT_VERSION, **s.to_dict(), "enabled": d.get("enabled", False),
+                **{k: d[k] for k in META if k in d}}
 
     def list(self) -> list[dict]:
+        """Built-ins first, then yours newest first (by index, Kept #89)."""
+        self._number_old_files()
         out = [{**builtin(i).to_dict(), "builtin": True, "enabled": True} for i in LIVE]
+        mine = []
         for path in self._user_files():
             try:
                 d = self._read(path)
                 s = Strategy.from_dict(d)
-                out.append({**s.to_dict(), "builtin": False, "enabled": bool(d.get("enabled", False))})
+                mine.append({**s.to_dict(), "builtin": False, "enabled": bool(d.get("enabled", False)),
+                             **{k: d[k] for k in META if k in d}})
             except Exception as e:  # a broken file is listed, not fatal
-                out.append({"id": path.stem, "name": path.stem, "builtin": False, "enabled": False,
-                            "error": f"{type(e).__name__}: {e}"})
-        return out
+                mine.append({"id": path.stem, "name": path.stem, "builtin": False, "enabled": False,
+                             "error": f"{type(e).__name__}: {e}"})
+        mine.sort(key=lambda x: (x.get("index") or 0, x["id"]), reverse=True)
+        return out + mine
+
+    # --- index and created date (Kept #89, Edward 2026-11-26): set once, never edited -------------------
+
+    def _next_index(self) -> int:
+        top = 0
+        for path in self._user_files():
+            try:
+                top = max(top, int(self._read(path).get("index") or 0))
+            except (OSError, ValueError, TypeError):
+                continue
+        return top + 1
+
+    def _number_old_files(self) -> None:
+        """Strategies saved before indexes existed: numbered once, oldest file first, created = the file's time."""
+        missing = []
+        for path in self._user_files():
+            try:
+                d = self._read(path)
+            except (OSError, ValueError):
+                continue
+            if not d.get("index"):
+                missing.append((path.stat().st_mtime, path, d))
+        if not missing:
+            return
+        n = self._next_index()
+        for mtime, path, d in sorted(missing, key=lambda x: x[0]):
+            d["index"] = n
+            d.setdefault("created", datetime.fromtimestamp(mtime, timezone.utc).isoformat(timespec="seconds"))
+            n += 1
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(d, indent=2) + "\n", encoding="utf-8")
+            tmp.replace(path)
 
     def enabled(self) -> list[Strategy]:
         """Your strategies switched on to run live (broken files are skipped)."""
@@ -113,12 +155,22 @@ class StrategyStore:
             raise StrategyError(f"'{sid}' is a built-in strategy; save yours under another id")
         if path.exists() and not overwrite:
             raise FileExistsError(f"A strategy with id '{sid}' already exists")
-        body = {k: v for k, v in data.items() if k not in ("format_version", "enabled", "builtin", "error")}
+        body = {k: v for k, v in data.items() if k not in ("format_version", "enabled", "builtin", "error", *META)}
         try:
             strategy = Strategy.from_dict(body)              # every check the engine makes when loading
         except (ValueError, KeyError, TypeError) as e:
             raise StrategyError(f"Can't save this strategy: {e}") from None
-        out = {"format_version": FORMAT_VERSION, **strategy.to_dict(), "enabled": bool(data.get("enabled", False))}
+        # index and created date: kept from the file being replaced, else new (never taken from the caller)
+        old = {}
+        if path.exists():
+            try:
+                old = self._read(path)
+            except (OSError, ValueError):
+                old = {}
+        meta = {"index": old.get("index") or self._next_index(),
+                "created": old.get("created") or datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        out = {"format_version": FORMAT_VERSION, "index": meta["index"], "created": meta["created"],
+               **strategy.to_dict(), "enabled": bool(data.get("enabled", False))}
         self.folder.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
