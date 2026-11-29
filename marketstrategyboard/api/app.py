@@ -192,7 +192,7 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
               conditions: list[str] = Query([]), side: Literal["BUY", "SELL"] | None = None,
               strategy: str = "core", method: Method = "rsi", refs: list[str] = Query([]),
               zones: list[str] = Query([]), focus: str | None = None,
-              news_neutral_max: float = Query(0.7, ge=0, le=1)):
+              news_neutral_max: float = Query(0.7, ge=0, le=1), pattern_order: int | None = Query(None, ge=2, le=40)):
         """Candles + the series a signal's conditions use + signal markers. See marketstrategyboard/chart.py."""
         pair = pair.upper()
         if pair not in PAIRS:
@@ -208,7 +208,8 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
             out = chart_data(base, pair, tf, state.settings.base_timeframe, bars, utc(end) if end else None,
                              conditions, [strat], side={"BUY": 1, "SELL": -1}.get(side or ""),
                              filter_strategy=strat, strength=state.strength_history(method), method=method,
-                             refs=refs, zones=zones, focus=utc(focus) if focus else None)
+                             refs=refs, zones=zones, focus=utc(focus) if focus else None,
+                             pattern_order=pattern_order)
         except ValueError as e:
             raise HTTPException(422, str(e))
         out["news"], out["events"] = [], []

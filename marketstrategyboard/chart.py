@@ -38,13 +38,15 @@ def chart_data(base_candles: pd.DataFrame, pair: str, tf: str, base: str = "15m"
                strategies: list[Strategy] | tuple = (), side: int | None = None,
                filter_strategy: Strategy | None = None, strength: dict[str, pd.DataFrame] | None = None,
                method: str = "rsi", refs: list[str] | tuple = (), zones: list[str] | tuple = (),
-               focus: pd.Timestamp | None = None) -> dict:
+               focus: pd.Timestamp | None = None, pattern_order: int | None = None) -> dict:
     """Everything the dashboard needs to draw one chart.
 
     end: the last candle to show (open time); None = the latest. The window is the `bars`
          completed candles up to it. Indicators are computed on the full history first, so
          the first candles on screen already have proper values.
     refs: extra series to draw by reference, e.g. "EMA(50)", "RSI(14)" (no levels).
+    pattern_order: for the patterns in `refs` (the pair chart), how many candles each side a swing needs (their
+         'order'): bigger = patterns spanning more candles (Kept #90). Patterns a signal's conditions use keep theirs.
     focus: a signal's candle (open time). Patterns that come from `conditions` are then limited to the
          one that fired on that candle, so a signal's chart shows only its own pattern.
     zones: filter regions to shade, as "condition" or "condition @ timeframe" (e.g. "close above EMA(200) @ D");
@@ -88,6 +90,10 @@ def chart_data(base_candles: pd.DataFrame, pair: str, tf: str, base: str = "15m"
     for text in refs:
         r = Ref.parse(text)
         if r.indicator is not None:
+            spec = r.indicator
+            if pattern_order and spec.draw is not None and "order" in spec.params:
+                i = list(spec.params).index("order")
+                r = Ref(r.name, r.params[:i] + (int(pattern_order),) + r.params[i + 1:], r.output)
             r = Ref(r.name, r.params, r.output)
             refs_by_name.setdefault(str(r), r)
             emphasis.add(str(r))

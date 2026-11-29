@@ -10,7 +10,8 @@ export const CONTEXT_AFTER = 40;   // candles shown after the signal, when they 
 export const TF_MINUTES: Record<string, number> = { "5m": 5, "10m": 10, "15m": 15, "1h": 60, "4h": 240, D: 1440, W: 10080 };
 
 // Panel heights in pixels: the candles, each indicator panel, and each filter row.
-const PRICE_PX = 300, PANEL_PX = 120, FILTER_ROW_PX = 20, GAP_PX = 14;
+// GAP_PX: clear space between panels (Kept #90: they looked bunched together).
+const PRICE_PX = 300, PANEL_PX = 120, FILTER_ROW_PX = 20, GAP_PX = 34;
 
 function css(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -96,11 +97,16 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
     hoverlabel: { namelength: 0 },
   }];
 
-  series.forEach((s, i) => {
+  // Each panel has its own key (Kept #90), so colours start again in every panel.
+  const legendOf = (p: number) => (p === 0 ? "legend" : `legend${p + 1}`);
+  const usedInPanel = new Map<number, number>();
+  series.forEach((s) => {
     const p = panels.findIndex((q) => q.id === s.panel);
+    const n = usedInPanel.get(p) ?? 0;
+    usedInPanel.set(p, n + 1);
     data.push({
-      type: "scatter", mode: "lines", name: s.ref, x, y: s.values, xaxis: "x", yaxis: axis(p),
-      line: { color: LINE_COLOURS[i % LINE_COLOURS.length], width: s.emphasis === false ? 1 : 2.2 },
+      type: "scatter", mode: "lines", name: s.ref, x, y: s.values, xaxis: "x", yaxis: axis(p), legend: legendOf(p),
+      line: { color: LINE_COLOURS[n % LINE_COLOURS.length], width: s.emphasis === false ? 1 : 2.2 },
       opacity: s.emphasis === false ? 0.5 : 1,
       hovertemplate: `${s.ref}: %{y:.5~g}<extra></extra>`,
     });
@@ -257,7 +263,7 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
   const layout: Record<string, unknown> = {
     paper_bgcolor: surface, plot_bgcolor: surface, font: { color: text, size: 11 },
     margin: { l: 8, r: strip.length ? 84 : 64, t: 8, b: 32 }, height: plotPx + 40, annotations,
-    showlegend: true, legend: { orientation: "h", x: 0, y: 1.0, yanchor: "bottom", font: { size: 11 } },
+    showlegend: true,
     hovermode: "x unified", dragmode: "pan", shapes,
     xaxis: { type: "date", anchor: axis(heights.length - 1), rangeslider: { visible: false },
              rangebreaks: gaps(x, chart.step_minutes), gridcolor: border, linecolor: border, tickangle: 0,
@@ -266,6 +272,13 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
              showspikes: true, spikemode: "across", spikethickness: 1, spikecolor: muted },
   };
   panels.forEach((p, i) => {
+    // The panel's own key, inside its top-left corner (Kept #90), and a frame so panels read as separate charts.
+    layout[i === 0 ? "legend" : `legend${i + 1}`] = {
+      orientation: "h", x: 0.005, xanchor: "left", y: domains[i][1], yanchor: "top", yref: "paper",
+      bgcolor: alpha(surface, 0.8), bordercolor: border, borderwidth: 1, font: { size: 10 },
+    };
+    shapes.push({ type: "rect", xref: "paper", yref: "paper", x0: 0, x1: 1, y0: domains[i][0], y1: domains[i][1],
+                  line: { color: border, width: 1 }, fillcolor: "rgba(0,0,0,0)", layer: "below" });
     layout[axisKey(i)] = {
       domain: domains[i], anchor: "x", side: "right", gridcolor: border, zerolinecolor: border,
       tickformat: p.id === "price" ? ".5~g" : undefined,

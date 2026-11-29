@@ -7,6 +7,9 @@ import { ZonePicker } from "./ZonePicker";
 
 const DEFAULT_INDICATORS = ["EMA(50)", "Bollinger(20,2).upper", "Bollinger(20,2).lower", "RSI(14)"];
 const DEFAULT_PATTERNS = ["DoubleExtreme(5,0.5,1.5).top", "HeadShoulders(5,0.5,1.5).bull"];
+// Pattern size (Kept #90): candles each side a swing needs. Bigger = patterns spanning more candles.
+const PATTERN_SIZES: [number, string][] = [[0, "as set"], [5, "small (5)"], [10, "medium (10)"], [15, "large (15)"],
+                                          [25, "very large (25)"]];
 
 interface Props {
   pairs: string[];
@@ -21,6 +24,7 @@ export function PairChart({ pairs, timeframes, version }: Props) {
   const [indicators, setIndicators] = useStored<string[]>("marketstrategyboard.chart.indicators.v4", DEFAULT_INDICATORS);
   const [patterns, setPatterns] = useStored<string[]>("marketstrategyboard.chart.patterns", DEFAULT_PATTERNS);
   const [zones, setZones] = useStored<string[]>("marketstrategyboard.chart.zones", []);
+  const [patternOrder, setPatternOrder] = useStored<number>("marketstrategyboard.chart.patternOrder", 10);
   const [chart, setChart] = useState<Chart | null>(null);
   const [error, setError] = useState<string | null>(null);
   const el = useRef<HTMLDivElement>(null);
@@ -29,11 +33,11 @@ export function PairChart({ pairs, timeframes, version }: Props) {
     if (!version) return;
     let alive = true;
     setError(null);
-    api.chart(pair, tf, { bars: 300, refs: [...indicators, ...patterns], zones })
+    api.chart(pair, tf, { bars: 300, refs: [...indicators, ...patterns], zones, patternOrder: patternOrder || undefined })
       .then((c) => alive && setChart(c))
       .catch((e: Error) => alive && setError(e.message));
     return () => { alive = false; };
-  }, [pair, tf, indicators, patterns, zones, version]);
+  }, [pair, tf, indicators, patterns, zones, version, patternOrder]);
 
   usePlot(el, chart);
 
@@ -48,6 +52,12 @@ export function PairChart({ pairs, timeframes, version }: Props) {
               {(pairs.length ? pairs : [pair]).map((p) => (
                 <option key={p} value={p}>{p.slice(0, 3)}/{p.slice(3)}</option>
               ))}
+            </select>
+          </label>
+          <label title="How many candles each side a swing needs before a pattern can use it. Bigger: patterns that span more candles (and fewer of them).">
+            Pattern size
+            <select value={patternOrder} onChange={(e) => setPatternOrder(Number(e.target.value))}>
+              {PATTERN_SIZES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
             </select>
           </label>
           <div className="chart-tfs" role="group" aria-label="Chart timeframe">

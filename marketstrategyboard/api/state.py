@@ -106,12 +106,28 @@ class BoardState:
             if download:
                 self._log_live(latest)
                 self._log_forming()
+            self._warm_news()
         except Exception as e:  # keep serving the old results
             log.exception("Refresh failed")
             self.last_error = f"{type(e).__name__}: {e}"
         finally:
             self.refreshing = False
             self._refresh_lock.release()
+
+    def _warm_news(self) -> None:
+        """Fetch every pair's headlines and calendar in the background (Kept #84): a chart used to wait up to ~2 s
+        for Market Mood Board the first time each pair was opened."""
+        if self.news is None or not self.candles:
+            return
+
+        def run(pairs=sorted(self.candles)):
+            for p in pairs:
+                try:
+                    self.news.stories(p)
+                    self.news.events(p, impact=None)
+                except Exception:          # news is optional: a warm-up never matters enough to log loudly
+                    log.debug("Warming news for %s failed", p, exc_info=True)
+        threading.Thread(target=run, name="warm-news", daemon=True).start()
 
     def _update_books(self) -> None:
         """Top up OANDA's order/position book snapshots (hourly, back up to 3 days; a few requests per hour)."""

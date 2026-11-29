@@ -1209,3 +1209,18 @@ every pattern had 176,736 "signals" and huge t-values; fixed with dropna (the bo
 - Tests after the rename: 1034 here, 142 add-on, 223 Market Mood Board, 97 MyNotesBoard, all passing. Committed
   8b3fca4.
 
+
+## Kept #90 charts and #84 speed (2026-11-29 evening)
+
+- **#90:** the pair chart has **Pattern size** (swing `order` of the chosen patterns: as set / 5 / 10 / 15 / 25,
+  default 10; API `pattern_order`, only for patterns picked on the pair chart, never a signal's own); every panel
+  has its own key inside its top-left corner (Plotly multiple legends), line colours restart per panel; panels are
+  framed and 34 px apart (was 14). Still one shared x axis, so pan/zoom stay in sync. Test:
+  `test_pattern_size_widens_the_patterns_drawn`.
+- **#84, measured:** startup to first refresh 9 s (fine); pair chart 0.1 s (fine). The slow parts were (1) the
+  track-record card: 72 s on 5 years, recomputed after every 15-minute refresh; (2) a signal chart waiting ~1-2 s
+  for Market Mood Board's headlines the first time each pair opened. Fixed: the add-on's track record (coin flip
+  sampled, answers kept across refreshes, warmed at startup; see its DESIGN.md) and Market Mood Board's
+  `/api/sentiment` (0.1-0.5 s); the board now fetches every pair's news in the background after each refresh
+  (`AppState._warm_news`). After a restart: track record 0.02 s, signal chart 0.09 s. Not touched: the signal
+  history card's results (~5 s first time).

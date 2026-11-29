@@ -41,6 +41,7 @@ export interface TrackRecordRow {
 /** What the MarketStrategyBoard Backtest add-on returns (GET /api/plugins/backtest/track-record). */
 export interface TrackRecordResult {
   summary: string;
+  updating?: boolean;   // the answer from before the last refresh, while the new one is worked out
   rows?: TrackRecordRow[];
   rules?: string;
   /** Pattern strategies: results split into thirds by each quality metric (lowest/middle/highest). */
@@ -260,7 +261,8 @@ export const api = {
     request<Signals>(`/api/signals?method=${method}&bars=${bars}`),
   chart: (pair: string, tf: string, opts: { bars?: number; end?: string; conditions?: string[];
                                             side?: "BUY" | "SELL"; strategy?: string; method?: string;
-                                            refs?: string[]; zones?: string[]; focus?: string } = {}) => {
+                                            refs?: string[]; zones?: string[]; focus?: string;
+                                            patternOrder?: number } = {}) => {
     const q = new URLSearchParams({ tf, bars: String(opts.bars ?? 300) });
     if (opts.end) q.set("end", opts.end);
     if (opts.side) q.set("side", opts.side);
@@ -270,6 +272,7 @@ export const api = {
     for (const r of opts.refs ?? []) q.append("refs", r);
     for (const z of opts.zones ?? []) q.append("zones", z);
     if (opts.focus) q.set("focus", opts.focus);
+    if (opts.patternOrder) q.set("pattern_order", String(opts.patternOrder));
     return request<Chart>(`/api/chart/${pair}?${q}`);
   },
   strategies: () => request<{ strategies: StrategyInfo[] }>("/api/strategies"),

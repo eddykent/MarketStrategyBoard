@@ -220,3 +220,19 @@ def test_a_signals_chart_keeps_its_held_divergence():
     d = chart_data(BASE, "EURUSD", "1h", bars=300, end=later[-1], conditions=["RSIDiv(14,5,60,6).bull above 0"],
                    focus=later[-1])
     assert len(d["patterns"]) == 1 and pd.Timestamp(d["patterns"][0]["fired"]) < later[-1]
+
+
+def test_pattern_size_widens_the_patterns_drawn():
+    """Kept #90: 'Pattern size' sets the swing order of the patterns chosen on the pair chart."""
+    refs = ["DoubleExtreme(3,0.5,1.5).top", "DoubleExtreme(3,0.5,1.5).bottom"]
+    small = chart_data(BASE, "EURUSD", "15m", bars=2000, refs=refs)
+    wide = chart_data(BASE, "EURUSD", "15m", bars=2000, refs=refs, pattern_order=12)
+
+    def span(d):
+        return [pd.Timestamp(p["points"][-1][0]) - pd.Timestamp(p["points"][0][0]) for p in d["patterns"]]
+
+    assert small["patterns"], "expected some patterns on 2000 candles"
+    if wide["patterns"]:
+        assert min(span(wide)) >= pd.Timedelta(minutes=15 * 12)
+        assert sum(span(wide), pd.Timedelta(0)) / len(span(wide)) > sum(span(small), pd.Timedelta(0)) / len(span(small))
+    assert len(wide["patterns"]) <= len(small["patterns"])

@@ -49,7 +49,8 @@ export function TrackRecord({ signal }: { signal: Signal }) {
       {stats?.track_record === "available" && !record && !failed && (
         <p className="muted small">Working it out (the first time takes a few seconds)…</p>
       )}
-      {record && <p>{record.summary}</p>}
+      {record && <p>{record.summary}{record.updating && (
+        <span className="muted small" title="Shown straight away; the board is working out the new candles in the background and will have them on the next look."> (from before the last refresh; updating…)</span>)}</p>}
       {record?.rows && record.rows.length > 0 && (
         <table className="track-record">
           <thead>
