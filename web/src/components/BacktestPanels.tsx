@@ -520,7 +520,8 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
               stopped_early?: boolean; search?: string; capped?: boolean; tuned?: number; resumed?: boolean;
               algorithm?: Algorithm; rank_by?: RankBy; rank_text?: string; evaluated?: number; validation_cutoff?: string;
               generations?: { generation: number; best: number; validation: number | null }[];
-              restarts?: number; optima?: number; partial_triggers?: number | null; deduped?: Deduped | null } | null;
+              restarts?: number; optima?: number; partial_triggers?: number | null; deduped?: Deduped | null;
+              walk_forward?: WalkForward; cost_check?: CostCheck } | null;
     saved_at?: string | null; running_now?: boolean; tuning?: string | null;
     tune_progress?: { tried?: number; best?: number } | null;
     resources?: Resources | null; peak_mb?: number | null } | null>(null);
@@ -555,6 +556,10 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
   const [workers, setWorkers] = useState(4);                  // Kept #78
   const [similarity, setSimilarity] = useState(97);           // Kept #95: % alike to drop a duplicate (0 = off)
   const [reuseHistory, setReuseHistory] = useState(true);
+  const [walkForward, setWalkForward] = useState(false);        // Kept #113
+  const [wfDesign, setWfDesign] = useState(730);
+  const [wfTest, setWfTest] = useState(182);
+  const [costCheck, setCostCheck] = useState(false);            // Kept #114
   const [open, setOpen] = useState<string | null>(null);
   const [show, setShow] = useState(30);                           // Kept #79: how many finds to list
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "rank", desc: true });
@@ -590,9 +595,8 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
     return () => clearInterval(id);
   }, [status?.state, status?.tuning]);
 
-  const start = () => fetch("/api/plugins/backtest/finder/start", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ risk, stops, targets, timeframes: tfs, min_trades: useMinTrades ? minTrades : 0,
+  // the search's settings, shared by the finder and the null test (Kept #112)
+  const searchBody = () => ({ risk, stops, targets, timeframes: tfs, min_trades: useMinTrades ? minTrades : 0,
                            max_drawdown_r: !useMaxDd || maxDd === "" ? null : Number(maxDd), top: show,
                            window_days: windowDays || null, max_triggers: maxTriggers, max_filters: maxFilters,
                            exit_signals: exitSignals, exit_set: exitSet, stop_mode: stopMode,
@@ -601,8 +605,11 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
                                                          exits: exitSignals !== "off" && exitSet === "custom" }),
                            max_combinations: maxComb.trim() === "" ? null : Math.max(1, Number(maxComb)),
                            workers, reuse_history: reuseHistory, similarity: similarity / 100,
+                           walk_forward: walkForward, wf_design_days: wfDesign, wf_test_days: wfTest, cost_check: costCheck,
                            algorithm, rank_by: rankBy, population, patience,
-                           pairs: pairs ?? [], tune: 0 }) })
+                           pairs: pairs ?? [], tune: 0 });
+  const start = () => fetch("/api/plugins/backtest/finder/start", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(searchBody()) })
     .then(async (r) => { const d = await r.json();
       if (!r.ok) { setStatus((st) => ({ ...(st ?? { state: "idle", progress: {}, result: null }), error: d.detail ?? r.statusText })); return; }
       setStatus(d); });
@@ -739,6 +746,14 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
               <input type="number" min={1} max={16} value={workers} onChange={(e) => setWorkers(Math.max(1, Math.min(16, Number(e.target.value) || 1)))} className="num-input" />
               <label className="small" title="Searches within a day use the same snapshot of the history, so triggers already cached are reused instead of worked out again. Untick to use the newest candles (everything is cached again).">
                 {" "}<input type="checkbox" checked={reuseHistory} onChange={(e) => setReuseHistory(e.target.checked)} /> reuse saved history (up to a day old)</label></td></tr>
+            <tr><th scope="row" title="After the search, run the same search on rolling folds: pick the best on each fold's design period, then see how that pick did on the NEXT period, which it never saw. What using the finder for real would have earned. Needs history longer than design + test.">Walk-forward</th><td>
+              <label className="small"><input type="checkbox" checked={walkForward} onChange={(e) => setWalkForward(e.target.checked)} /> after the search</label>
+              {walkForward && <span className="small"> design{" "}
+                <input type="number" min={7} max={3000} value={wfDesign} className="num-input" onChange={(e) => setWfDesign(Math.max(7, Number(e.target.value) || 730))} /> days, then test{" "}
+                <input type="number" min={3} max={1500} value={wfTest} className="num-input" onChange={(e) => setWfTest(Math.max(3, Number(e.target.value) || 182))} /> days, stepping by the test length
+                <span className="muted"> (set the window to "all" or long enough for several folds)</span></span>}</td></tr>
+            <tr><th scope="row" title="After the search, work out the same trades again with no spread (every fill at the mid price) and compare: how much R per trade costs take on each timeframe, and how the best finds would do without them. Caches everything twice, so it takes about twice as long.">Cost check</th><td>
+              <label className="small"><input type="checkbox" checked={costCheck} onChange={(e) => setCostCheck(e.target.checked)} /> also score with no spread</label></td></tr>
             <tr><th scope="row" title="Before searching, drop triggers that fire on (almost) the same candles as an earlier one, and filters that pass and fail together with an earlier one: fewer, more different combinations. Measured on the design data only. 100 = exact duplicates only; 0 = keep everything.">Drop duplicates</th><td>
               <input type="number" min={0} max={100} step={1} value={similarity} className="num-input"
                      onChange={(e) => setSimilarity(Math.max(0, Math.min(100, Number(e.target.value) || 0)))} />
@@ -914,8 +929,178 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
             })}</tbody>
           </table></>)}
           <p className="muted small">{res.how}</p>
+          {res.walk_forward && <WalkForwardTable wf={res.walk_forward} />}
+          {res.cost_check && <CostCheckTable cc={res.cost_check} />}
         </>
       )}
+      <NullTestBox settings={searchBody} finderBusy={running} />
     </div>
+  );
+}
+
+type CostCheck = { stopped?: boolean; by_timeframe?: Record<string, { r_per_trade: number; trades: number }>;
+  finds?: { name: string; design_r: number | null; test_r: number | null; design_r_free: number | null; test_r_free: number | null }[] };
+
+/** Kept #114: what the spread takes, per timeframe, and the best finds with no costs at all. */
+function CostCheckTable({ cc }: { cc: CostCheck }) {
+  const r2 = (x: number | null | undefined) => (x == null ? "–" : `${x >= 0 ? "+" : ""}${x.toFixed(2)}R`);
+  if (cc.stopped) return <p className="muted small">Cost check: stopped before it finished.</p>;
+  const tfs = Object.entries(cc.by_timeframe ?? {});
+  return (
+    <div className="cost-check">
+      <h5>Cost check <span className="muted small">the same trades with no spread (mid prices)</span></h5>
+      {tfs.length > 0 && <p className="small">Costs take, per trade:{" "}
+        {tfs.map(([tf, v], i) => <span key={tf}>{i > 0 && " · "}<strong>{tf}</strong> {v.r_per_trade.toFixed(2)}R</span>)}
+        <span className="muted"> (every trigger and exit, {tfs.reduce((a, [, v]) => a + v.trades, 0).toLocaleString()} trades).
+        An edge smaller than this is eaten by costs; it shrinks on longer timeframes because stops are wider.</span></p>}
+      {(cc.finds?.length ?? 0) > 0 && (
+        <table className="trade-table">
+          <thead><tr><th>Find</th><th className="num">Design R</th><th className="num">no costs</th>
+            <th className="num">Test R</th><th className="num">no costs</th></tr></thead>
+          <tbody>{cc.finds!.map((f) => (
+            <tr key={f.name}><td>{f.name}</td><td className="num">{r2(f.design_r)}</td><td className="num muted">{r2(f.design_r_free)}</td>
+              <td className="num">{r2(f.test_r)}</td><td className="num muted">{r2(f.test_r_free)}</td></tr>))}</tbody>
+        </table>)}
+    </div>
+  );
+}
+
+type WFFold = { fold: number; design_from: string; test_from: string; test_to: string; tried: number; find?: string;
+                design?: { trades: number; expectancy_r: number | null }; test?: { trades: number; expectancy_r: number | null } };
+type WalkForward = { folds: WFFold[]; design_days?: number; test_days?: number; stopped?: boolean;
+  summary: { folds: number; with_trades: number; test_r_per_trade: number; test_r_mean_of_folds: number;
+             design_r_mean_of_folds: number; test_positive_share: number; test_trades: number;
+             same_find_most_folds: number; verdict: string } | null };
+
+/** Kept #113: each fold's best find (chosen on its design period) and how it did on the next, unseen period. */
+function WalkForwardTable({ wf }: { wf: WalkForward }) {
+  const r2 = (x: number | null | undefined) => (x == null ? "–" : `${x >= 0 ? "+" : ""}${x.toFixed(2)}R`);
+  const d = (t: string) => new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "2-digit" });
+  const s = wf.summary;
+  if (wf.stopped) return <p className="muted small">Walk-forward: stopped before it finished.</p>;
+  if (!wf.folds.length) return <p className="muted small">Walk-forward: not enough history for one fold of{" "}
+    {wf.design_days} + {wf.test_days} days. Use a longer window (or shorter folds).</p>;
+  return (
+    <div className="walk-forward">
+      <h5>Walk-forward <span className="muted small">pick on {wf.design_days} days, trade the next {wf.test_days}, roll on</span></h5>
+      {s && <p className={`small ${s.verdict.startsWith("holds") ? "good-text" : ""}`}>
+        <strong>{s.verdict}.</strong> Unseen test periods: {r2(s.test_r_per_trade)} per trade over {s.test_trades} trades;
+        positive in {Math.round(s.test_positive_share * 100)}% of {s.with_trades} folds (design said {r2(s.design_r_mean_of_folds)} on
+        average). The same find won {s.same_find_most_folds} of {s.folds} folds.</p>}
+      <table className="trade-table">
+        <thead><tr><th>Fold</th><th>Design from</th><th>Test</th><th>Best on design</th>
+          <th className="num">Design R</th><th className="num">Test R</th></tr></thead>
+        <tbody>{wf.folds.map((f) => (
+          <tr key={f.fold}><td>{f.fold}</td><td>{d(f.design_from)}</td><td>{d(f.test_from)} to {d(f.test_to)}</td>
+            <td className="small">{f.find ?? "–"}</td>
+            <td className="num">{r2(f.design?.expectancy_r)} <span className="muted small">{f.design?.trades ?? ""}</span></td>
+            <td className={`num ${(f.test?.expectancy_r ?? -1) > 0 ? "good-text" : ""}`}>{r2(f.test?.expectancy_r)}{" "}
+              <span className="muted small">{f.test?.trades ?? ""}</span></td></tr>))}</tbody>
+      </table>
+    </div>
+  );
+}
+
+type NullRun = { seed: number; tried?: number; name?: string; design_r?: number | null; test_r?: number | null;
+                 design_trades?: number; test_trades?: number; dsr?: number | null; correlation?: number | null };
+type Dist = { median: number | null; p90: number | null; p95: number | null; max: number | null };
+type NullStatus = { state: string; error: string | null;
+  progress: { run?: number; runs?: number; stage?: string; done?: number; total?: number; note?: string };
+  result: { method: string; runs: NullRun[]; finished?: boolean; stopped?: boolean; elapsed_s?: number;
+            summary: { runs: number; design: Dist; test: Dist; dsr_95_share: number | null;
+                       real?: { name?: string; design_r: number; test_r: number | null; design_beats: number;
+                                test_beats: number | null } } | null } | null };
+
+/** Kept #112: the same search, with the same settings, on prices that can't be predicted, many times. The best
+ *  find on random data each time is the luck line a real find has to clearly beat. */
+function NullTestBox({ settings, finderBusy }: { settings: () => object; finderBusy: boolean }) {
+  const [st, setSt] = useState<NullStatus | null>(null);
+  const [runs, setRuns] = useState(10);
+  const [method, setMethod] = useState<"flip" | "shuffle">("flip");
+  const [err, setErr] = useState<string | null>(null);
+  const poll = () => fetch("/api/plugins/backtest/null-test/status").then((r) => r.json()).then(setSt).catch(() => {});
+  useEffect(() => { poll(); }, []);
+  useEffect(() => {
+    if (st?.state !== "running") return;
+    const id = setInterval(poll, 1500);
+    return () => clearInterval(id);
+  }, [st?.state]);
+  const start = () => {
+    setErr(null);
+    fetch("/api/plugins/backtest/null-test/start", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...settings(), runs, method }) })
+      .then(async (r) => { const d = await r.json(); if (!r.ok) setErr(d.detail ?? r.statusText); else setSt(d); });
+  };
+  const stop = () => fetch("/api/plugins/backtest/null-test/stop", { method: "POST" }).then((r) => r.json()).then(setSt);
+  const running = st?.state === "running";
+  const res = st?.result, sum = res?.summary, p = st?.progress;
+  const r2 = (x: number | null | undefined) => (x == null ? "–" : `${x >= 0 ? "+" : ""}${x.toFixed(2)}R`);
+  const pc = (x: number | null | undefined) => (x == null ? "–" : `${Math.round(x * 100)}%`);
+  return (
+    <details className="null-test" open={running || !!res}>
+      <summary><strong>Null test</strong> <span className="muted small">how good does the best find look on random
+        prices? (Kept #112)</span></summary>
+      <p className="muted small">Runs this exact search (the settings above) on prices with no edge:{" "}
+        <strong>flip</strong> keeps every real candle in place but flips its direction at random (sizes, sessions and
+        spreads stay real); <strong>shuffle</strong> puts the candles in a random order. Whatever the finder "finds"
+        there is luck, so the best of each run shows how good luck looks. A real find has to clearly beat it.
+        Each run takes about as long as one search.</p>
+      <div className="row">
+        <label>Runs <input type="number" min={1} max={200} value={runs} disabled={running}
+                           onChange={(e) => setRuns(Math.max(1, Number(e.target.value) || 1))} style={{ width: "4.5em" }} /></label>
+        <label>Random prices{" "}
+          <select value={method} disabled={running} onChange={(e) => setMethod(e.target.value as "flip" | "shuffle")}>
+            <option value="flip">flip (recommended)</option><option value="shuffle">shuffle</option>
+          </select></label>
+        {running ? <button onClick={stop}>Stop</button>
+          : <button className="primary" disabled={finderBusy} onClick={start}
+                    title={finderBusy ? "Wait for the finder to finish: they share the workers" : undefined}>Run the null test</button>}
+      </div>
+      {err && <p className="banner" role="alert">{err}</p>}
+      {st?.error && <p className="banner" role="alert">{st.error}</p>}
+      {running && <p className="muted small">Run {p?.run ?? 0} of {p?.runs ?? runs}: {p?.stage ?? "starting"}
+        {p?.total ? ` ${p.done ?? 0} / ${p.total}` : ""}{p?.note ? ` (${p.note})` : ""}</p>}
+      {sum && (
+        <>
+          <table className="trade-table">
+            <thead><tr><th>Best find on random prices ({sum.runs} run{sum.runs === 1 ? "" : "s"}, {res?.method})</th>
+              <th className="num">median</th><th className="num">90%</th><th className="num">95%</th><th className="num">best</th></tr></thead>
+            <tbody>
+              <tr><td>Design R per trade (what it was picked on)</td><td className="num">{r2(sum.design.median)}</td>
+                <td className="num">{r2(sum.design.p90)}</td><td className="num">{r2(sum.design.p95)}</td><td className="num">{r2(sum.design.max)}</td></tr>
+              <tr><td>Test R per trade (unseen)</td><td className="num">{r2(sum.test.median)}</td>
+                <td className="num">{r2(sum.test.p90)}</td><td className="num">{r2(sum.test.p95)}</td><td className="num">{r2(sum.test.max)}</td></tr>
+            </tbody>
+          </table>
+          <p className="small">
+            Luck line: on prices with no edge the best find still shows about <strong>{r2(sum.design.median)}</strong> per
+            trade on design data (1 run in 10 reaches {r2(sum.design.p90)}). {sum.dsr_95_share != null &&
+              <>Random best finds rated 95%+ "real" by the deflated Sharpe: {pc(sum.dsr_95_share)}.</>}
+          </p>
+          {sum.real ? (
+            <p className={`small ${sum.real.design_beats >= 0.95 && (sum.real.test_beats ?? 0) >= 0.9 ? "good-text" : ""}`}>
+              Your last real search's best find ({sum.real.name}): design {r2(sum.real.design_r)}, test {r2(sum.real.test_r)}.
+              It beats {pc(sum.real.design_beats)} of the random runs on design data and {pc(sum.real.test_beats)} on test.{" "}
+              {sum.real.design_beats >= 0.95 && (sum.real.test_beats ?? 0) >= 0.9
+                ? "That's well above luck: worth a closer look (walk-forward next)."
+                : "That's within what luck produces: don't trust it yet."}
+            </p>
+          ) : <p className="muted small">Run a real search with the same settings to place its best find against this line.</p>}
+          <details><summary className="small">Every run</summary>
+            <table className="trade-table">
+              <thead><tr><th>Run</th><th>Best find</th><th className="num">Design R</th><th className="num">Test R</th>
+                <th className="num">Real? (DSR)</th><th className="num">Design/test corr.</th><th className="num">Tried</th></tr></thead>
+              <tbody>{res?.runs.map((r, i) => (
+                <tr key={r.seed}><td>{i + 1}</td><td>{r.name ?? "–"}</td>
+                  <td className="num">{r2(r.design_r)} <span className="muted small">{r.design_trades ?? ""}</span></td>
+                  <td className="num">{r2(r.test_r)} <span className="muted small">{r.test_trades ?? ""}</span></td>
+                  <td className="num">{pc(r.dsr)}</td><td className="num">{r.correlation ?? "–"}</td><td className="num">{r.tried ?? "–"}</td></tr>
+              ))}</tbody>
+            </table>
+          </details>
+          {res?.stopped && <p className="muted small">Stopped early: {res.runs.length} run(s) so far.</p>}
+        </>
+      )}
+    </details>
   );
 }
