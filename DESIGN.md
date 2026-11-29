@@ -1065,6 +1065,22 @@ minutes: the backtest path doesn't share indicators the way the finder now does.
 Repaired: tonight's fixes had touched the strategy files, so #89's "created" (from the file time) was wrong for
 several; renumbered from the first backup's file times (Patient Sparrow #1 ... Swift Beacon #6, Iron Robin #7).
 
+## Candlestick study (2026-11-29, `scripts/candle_study.py`)
+
+Edward: "a selection of candlestick patterns might make good triggers". The six (#91) tested on 28 pairs, one year
+(2025-11-23 to 2026-11-27), 1h / 4h / D, moves over the next 1 / 5 / 10 candles IN THE PATTERN'S DIRECTION, in
+ATR, against every candle as the baseline (108 tests). First run was wrong: pandas 3's stack() keeps empty cells, so
+every pattern had 176,736 "signals" and huge t-values; fixed with dropna (the boards' own code checked: unaffected).
+- 20 of 108 tests |t| > 2 (luck: ~5), only 4 |t| > 3. Averaged over timeframes and horizons every pattern is
+  within +-0.05 ATR of nothing: not good triggers on their own.
+- Strongest: 4h InsideBreak bull, next candle +0.065 ATR, t 4.6, hit 52.9% vs 50.8% (about the size of costs;
+  the bear side doesn't match). Daily bullish Engulfing +0.31 / +0.40 ATR over 5 / 10 days, t ~3, but only ~220
+  signals: a candidate higher-timeframe FILTER (keep = 5).
+- Some 1h "reversal" patterns go the other way: after a 1h shooting star (PinBar bear) price rose over the next
+  5-10 candles (-0.07 / -0.11 ATR, t ~ -3); 1h engulfings did the opposite of their name over the next candle.
+  Short term they may mark exhaustion, not a turn: worth testing FADED.
+- Re-run with more history and walk-forward before trusting any of it (one year, 108 tests).
+
 ## Still to do (updated 2026-11-29)
 
 ### Done
