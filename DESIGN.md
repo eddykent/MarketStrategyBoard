@@ -1167,9 +1167,7 @@ every pattern had 176,736 "signals" and huge t-values; fixed with dropna (the bo
   search (1h 110 s -> 35 s; 15m+1h+4h 685 s -> 171 s); Aroon and CCI vectorised
 
 ### Not done yet
-- MORE HISTORY (1-5 years): the finder window, walk-forward folds (Kept #113) and long daily filters (EMA(200) on
-  D is empty most of a 1-year history) all need it. Today raising history_days does NOT fetch older candles: needs
-  a "fetch older" step
+- First 5-year finder search (window ~1,825 days; small: 1 trigger, 0-1 filters, 4h/D), watching memory
 - Experiments (Kept #112-#117): the null test on random data, walk-forward folds, the cost check, a carry +
   momentum baseline, news / positioning edges, regime conditioning
 - Speed: the first backtest of a heavy strategy (Bold Fox: 2 min) should share indicators like the finder;
@@ -1185,8 +1183,29 @@ every pattern had 176,736 "signals" and huge t-values; fixed with dropna (the bo
 - Finder exits: trailing stops and time exits (close after N candles) as more exit choices
 - Finder: news, Event, COT/Retail/RateDiff/Commodity filters (exit signals done); track record split by news
 - Retail and COT studies on longer history (daily candles back to 2021)
-- Rename to MarketStrategyBoard? Decide once, before selling (Kept #23, low priority)
 - Open questions above: FCA position, OANDA terms, partial-candle exits, desktop packaging
 - PARKED (Edward, 2026-11-24): portfolio weights across strategies and one trade per group of correlated pairs
   (Kept #19). Probably a separate tool, most useful once stocks come into MarketStrategyBoard
 - v1.0: packaging for Gumroad (installer; Kept #21 on C++ vs packaging)
+
+## 5 years of history, board_days, and the rename (2026-11-29 evening, Edward)
+
+- **More history (done):** `history_days = 1826` in settings.toml. `CandleCache.update` now also fetches OLDER
+  candles when the cache starts later than wanted (more than `OLDER_SLACK` = 4 days, for weekends/holidays), once
+  per run and pair, so a provider without that much history isn't asked every refresh. Commodities the same. All
+  28 pairs now start 2021-11-29 (EURUSD 124,501 15m candles, no gaps over a weekend, bid/ask on every candle;
+  165 MB on disk). Test: `tests/test_data.py::test_raising_history_days_fetches_the_older_candles`.
+- **`board_days` (new, default 365):** the live board loads only the last year (`state.candles`), so it stays as
+  quick as before; `state.history_candles` holds everything kept, and the backtest add-on uses that.
+- **Finder memory** follows the backtest window, and its workers share read-only data: see the add-on's DESIGN.md
+  ("Shared read-only data, search workers, memory follows the window").
+- **Renamed to MarketStrategyBoard (Kept #23 done):** package `marketstrategyboard`, plug-in group
+  `marketstrategyboard.plugins`, `MARKETSTRATEGYBOARD_SETTINGS` / `MARKETSTRATEGYBOARD_BACKTEST_DEV_KEY`, data folder
+  `%LOCALAPPDATA%\MarketStrategyBoard` (moved, not re-downloaded), Startup shortcut `MarketStrategyBoard.lnk`
+  (re-made with `service install --dev-key`), GitHub `eddykent/MarketStrategyBoard` (renamed; old URLs redirect).
+- **Moved:** this repo, the add-on, Market Mood Board, MarketRobotBoard and the Boards Wiki now live in
+  `Documents\MarketBoards`. After a move, reinstall the editable packages into the venv
+  (`python -m pip install --no-deps --no-build-isolation -e . -e ..\MarketStrategyBoard-backtest`).
+- Tests after the rename: 1034 here, 142 add-on, 223 Market Mood Board, 97 MyNotesBoard, all passing. Committed
+  8b3fca4.
+
