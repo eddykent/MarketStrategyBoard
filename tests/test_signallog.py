@@ -7,13 +7,13 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-from forexstrategyboard.api import BoardState, create_app
-from forexstrategyboard.board import scan
-from forexstrategyboard.config import Settings
-from forexstrategyboard.data import CandleCache, normalise
-from forexstrategyboard.data.oanda import OandaSource
-from forexstrategyboard.engine.resample import bar_close
-from forexstrategyboard.signallog import SCHEMA, SCHEMA_VERSION, SignalLog, code_version
+from marketstrategyboard.api import BoardState, create_app
+from marketstrategyboard.board import scan
+from marketstrategyboard.config import Settings
+from marketstrategyboard.data import CandleCache, normalise
+from marketstrategyboard.data.oanda import OandaSource
+from marketstrategyboard.engine.resample import bar_close
+from marketstrategyboard.signallog import SCHEMA, SCHEMA_VERSION, SignalLog, code_version
 from tests.test_engine import all_pairs
 
 T0 = datetime(2026, 11, 23, 9, 0, 20, tzinfo=timezone.utc)

@@ -2,12 +2,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from forexstrategyboard.chart import chart_data
-from forexstrategyboard.engine.conditions import Condition
-from forexstrategyboard.engine.patterns import double_extreme_events, double_extremes, pivots
-from forexstrategyboard.engine.registry import Evaluator
-from forexstrategyboard.engine.strategy import builtin
-from forexstrategyboard.markets import timeframes_from
+from marketstrategyboard.chart import chart_data
+from marketstrategyboard.engine.conditions import Condition
+from marketstrategyboard.engine.patterns import double_extreme_events, double_extremes, pivots
+from marketstrategyboard.engine.registry import Evaluator
+from marketstrategyboard.engine.strategy import builtin
+from marketstrategyboard.markets import timeframes_from
 from tests.test_engine import candles_15m
 
 STEP, WICK = 0.001, 0.0002
@@ -150,7 +150,7 @@ def test_chart_draws_patterns_as_shapes_not_lines():
 
 
 def test_live_scan_runs_core_and_patterns():
-    from forexstrategyboard.engine.strategy import LIVE
+    from marketstrategyboard.engine.strategy import LIVE
     assert LIVE == ("core", "patterns")
     assert timeframes_from("15m")  # the strategies run on every timeframe
 
@@ -158,7 +158,7 @@ def test_live_scan_runs_core_and_patterns():
 
 # --- triple tops, head and shoulders, harmonics, trend patterns ------------------------------------------
 
-from forexstrategyboard.engine.patterns import five_swing_shapes, harmonics, trend_patterns  # noqa: E402
+from marketstrategyboard.engine.patterns import five_swing_shapes, harmonics, trend_patterns  # noqa: E402
 
 
 def test_head_and_shoulders():
@@ -215,7 +215,7 @@ def test_new_patterns_never_look_ahead():
 
 
 def test_every_pattern_is_registered_mirrors_and_draws():
-    from forexstrategyboard.engine.registry import INDICATORS
+    from marketstrategyboard.engine.registry import INDICATORS
     drawn = [spec for spec in INDICATORS.values() if spec.draw is not None]
     assert len(drawn) == 18
     df = candles_15m("2026-01-05", 2000, seed=4)
@@ -261,7 +261,7 @@ def test_pattern_signals_carry_their_metrics():
 
 
 def test_quality_groups_on_a_textbook_double_top():
-    from forexstrategyboard.engine.patterns import quality
+    from marketstrategyboard.engine.patterns import quality
     df = path_candles((30, STEP), *DOUBLE_TOP, (30, -STEP))
     d = next(p for p in double_extremes(df.high, df.low, df.close)).to_dict()
     q = quality(d, df)
@@ -274,7 +274,7 @@ def test_quality_groups_on_a_textbook_double_top():
 
 
 def test_quality_harmonic_ratio_error_is_small_when_built_to_the_ratios():
-    from forexstrategyboard.engine.patterns import quality
+    from marketstrategyboard.engine.patterns import quality
     df = path_candles((20, -STEP), (100, STEP), (70, -STEP), (42, STEP), (51, -(1.072 - 1.0214) / 51),
                       (30, STEP), start=1.02)
     d = harmonics(df.high, df.low, df.close)[0].to_dict()
@@ -290,7 +290,7 @@ def test_pattern_signals_carry_grouped_quality():
 
 
 def test_forming_needs_price_near_the_line():
-    from forexstrategyboard.engine.patterns import forming
+    from marketstrategyboard.engine.patterns import forming
     near = path_candles((20, STEP), (10, -STEP), (10, STEP), (10, -STEP))   # last close ~0.2 ATR above the neckline
     far = path_candles((20, STEP), (10, -STEP), (10, STEP), (4, -STEP))     # still ~4 ATR above it
     (f,) = forming(near.high, near.low, near.close)
@@ -300,7 +300,7 @@ def test_forming_needs_price_near_the_line():
 
 
 def test_pattern_signals_get_percentiles_within_their_type_and_timeframe():
-    from forexstrategyboard.board import scan
+    from marketstrategyboard.board import scan
     from tests.test_engine import all_pairs
     sig = scan(all_pairs(periods=4 * 24 * 40), recent_bars=None)
     pats = [c[0]["pattern"] for c in sig[sig.strategy == "patterns"].components if c and c[0].get("pattern")]

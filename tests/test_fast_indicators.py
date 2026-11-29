@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from forexstrategyboard.engine.indicators import aroon, cci, sma
+from marketstrategyboard.engine.indicators import aroon, cci, sma
 
 
 def old_aroon(high, low, n=25):

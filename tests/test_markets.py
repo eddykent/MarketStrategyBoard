@@ -2,7 +2,7 @@ from collections import Counter
 
 import pytest
 
-from forexstrategyboard.markets import CURRENCIES, PAIRS, split_pair, timeframes_from
+from marketstrategyboard.markets import CURRENCIES, PAIRS, split_pair, timeframes_from
 
 
 def test_there_are_28_unique_pairs():

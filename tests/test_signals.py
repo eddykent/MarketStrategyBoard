@@ -2,10 +2,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from forexstrategyboard.board import SIGNAL_COLUMNS, scan
-from forexstrategyboard.engine.indicators import atr, bollinger, macd
-from forexstrategyboard.engine.resample import bar_close, complete_bars, resample
-from forexstrategyboard.engine.signals import detect, gap_asof, pip_size
+from marketstrategyboard.board import SIGNAL_COLUMNS, scan
+from marketstrategyboard.engine.indicators import atr, bollinger, macd
+from marketstrategyboard.engine.resample import bar_close, complete_bars, resample
+from marketstrategyboard.engine.signals import detect, gap_asof, pip_size
 from tests.test_engine import all_pairs, candles_15m
 
 
@@ -95,7 +95,7 @@ def test_scan_returns_ranked_signals():
 
 
 def test_judge_counts_filters():
-    from forexstrategyboard.board import judge
+    from marketstrategyboard.board import judge
     f = lambda passed, counts=True: {"kind": "filter", "passed": passed, **({} if counts else {"counts": False})}  # noqa: E731
     comps = pd.Series([[f(True), f(True)], [f(True), f(False)], [f(False), f(False), f(True)], [],
                        [f(False, counts=False), f(True)]])
@@ -152,7 +152,7 @@ def test_signals_carry_structured_components():
 def test_live_window_changes_nothing(monkeypatch, k):
     """A live scan only looks at the last LIVE_HISTORY candles per timeframe. Running the same live scan
     with no window at all must give exactly the same signals, levels and verdicts."""
-    import forexstrategyboard.board as board
+    import marketstrategyboard.board as board
     candles = all_pairs(periods=board.LIVE_HISTORY + 1500, strong="GBP")
     windowed = scan(candles, recent_bars=k)
     monkeypatch.setattr(board, "LIVE_HISTORY", 10 ** 9)

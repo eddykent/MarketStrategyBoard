@@ -14,11 +14,11 @@ import numpy as np
 import pandas as pd
 
 if __name__ == "__main__":
-    from forexstrategyboard.engine import candles as cd
-    from forexstrategyboard.engine.indicators import atr
-    from forexstrategyboard.engine.resample import complete_bars, resample
+    from marketstrategyboard.engine import candles as cd
+    from marketstrategyboard.engine.indicators import atr
+    from marketstrategyboard.engine.resample import complete_bars, resample
 
-    files = sorted(glob.glob(r"C:\Users\Ed\AppData\Local\ForexStrategyBoard\15m\*.parquet"))
+    files = sorted(glob.glob(r"C:\Users\Ed\AppData\Local\MarketStrategyBoard\15m\*.parquet"))
     raw = {Path(f).stem: pd.read_parquet(f) for f in files}
     until = max(df.index[-1] for df in raw.values()) + pd.Timedelta(minutes=15)
     PATTERNS = {"Engulfing": cd.engulfing, "PinBar": cd.pin_bar, "Star": cd.star, "Soldiers": cd.soldiers,

@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from forexstrategyboard.engine import levels as lv
+from marketstrategyboard.engine import levels as lv
 
 
 def frame(rows, start="2026-03-02 00:00", freq="1h"):

@@ -2,9 +2,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from forexstrategyboard.data import CandleCache, normalise
-from forexstrategyboard.data.csv_source import CsvSource
-from forexstrategyboard.data.oanda import MAX_COUNT, OandaSource
+from marketstrategyboard.data import CandleCache, normalise
+from marketstrategyboard.data.csv_source import CsvSource
+from marketstrategyboard.data.oanda import MAX_COUNT, OandaSource
 
 STEP = pd.Timedelta(minutes=15)
 NOW = pd.Timestamp("2026-11-20 12:00", tz="UTC")
@@ -28,7 +28,8 @@ class FakeSource:
         self.calls.append((pair, timeframe, start))
         if pair in self.fail_for:
             raise RuntimeError("provider down")
-        return normalise(make_candles(start, self.now))
+        stop = self.now if end is None else min(self.now, pd.Timestamp(end) + STEP)
+        return normalise(make_candles(start, stop))
 
 
 # --- cache -------------------------------------------------------------------
@@ -44,6 +45,29 @@ def test_first_update_downloads_history(tmp_path):
     assert src.calls[0][2] == NOW - pd.Timedelta(days=2)
     assert (tmp_path / "15m" / "EURUSD.parquet").is_file()
 
+
+
+def test_raising_history_days_fetches_the_older_candles(tmp_path):
+    cache = CandleCache(tmp_path)
+    cache.update("EURUSD", FakeSource(), history_days=10, now=NOW)
+    src = FakeSource()
+    r = cache.update("EURUSD", src, history_days=30, now=NOW)
+    assert src.calls[0][2] == NOW - pd.Timedelta(days=30)
+    df = cache.load("EURUSD")
+    assert df.index[0] == NOW - pd.Timedelta(days=30) and df.index[-1] == NOW - STEP
+    assert df.index.is_unique and (df.index[1:] - df.index[:-1] == STEP).all()
+    assert r.added == 20 * 24 * 4
+    again = FakeSource()                    # asked once per run: no repeat when the provider has no more
+    cache.update("EURUSD", again, history_days=30, now=NOW)
+    assert again.calls == []
+
+
+def test_a_few_days_short_is_not_refetched(tmp_path):
+    cache = CandleCache(tmp_path)
+    cache.update("EURUSD", FakeSource(), history_days=10, now=NOW)
+    src = FakeSource()
+    cache.update("EURUSD", src, history_days=12, now=NOW)   # weekends/holidays: within the slack
+    assert src.calls == []
 
 def test_second_update_only_fetches_whats_missing(tmp_path):
     cache = CandleCache(tmp_path)

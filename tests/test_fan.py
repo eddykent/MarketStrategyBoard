@@ -3,9 +3,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from forexstrategyboard.engine.conditions import Condition
-from forexstrategyboard.engine.indicators import ma_fan, wma
-from forexstrategyboard.engine.registry import Evaluator
+from marketstrategyboard.engine.conditions import Condition
+from marketstrategyboard.engine.indicators import ma_fan, wma
+from marketstrategyboard.engine.registry import Evaluator
 
 
 def _candles(close: np.ndarray) -> pd.DataFrame:

@@ -1,8 +1,8 @@
-# ForexStrategyBoard — Design
+# MarketStrategyBoard — Design
 
 A forex signal dashboard that shows a short list of promising signals and the reasons behind each one: the indicators, currency strength, patterns and news, so a trade is fully understood before it's placed.
 
-Separate from AIR. AIR stays parked as the learning record; ForexStrategyBoard is a fresh codebase. Ideas from AIR (e.g. currency strength) are rewritten, not copied.
+Separate from AIR. AIR stays parked as the learning record; MarketStrategyBoard is a fresh codebase. Ideas from AIR (e.g. currency strength) are rewritten, not copied.
 
 Original brainstorm: `idea.txt`.
 
@@ -30,7 +30,7 @@ The six v0.1 rules together are the built-in strategy **`core`**.
 
 ## Non-goals (for now)
 
-- Placing trades automatically. ForexStrategyBoard informs, the trader decides.
+- Placing trades automatically. MarketStrategyBoard informs, the trader decides.
 - Markets beyond the 8 major currencies.
 
 ---
@@ -71,7 +71,7 @@ Why 15m rather than 10m: it's a standard timeframe on most trading platforms (MT
 - **Storage: the data is a cache, not a database.** Every candle can be downloaded again, so:
   - One Parquet file per pair (e.g. `EURUSD.parquet`), storing only the base-timeframe candles. All other timeframes are built in memory.
   - Small: about 25k rows per pair per year at 15m, a few MB for all 28 pairs.
-  - Kept in the per-user app folder (`%LOCALAPPDATA%\ForexStrategyBoard` on Windows, via `platformdirs`), and the location can be changed.
+  - Kept in the per-user app folder (`%LOCALAPPDATA%\MarketStrategyBoard` on Windows, via `platformdirs`), and the location can be changed.
   - A missing or corrupt file is simply downloaded again.
   - No database server to install, so it can ship on Gumroad.
 
@@ -178,15 +178,15 @@ Each part goes into the created signal's `components` list with its value and pa
 - **SQLite** (`sqlite3`, standard library): safe to append while the server runs, easy to query, and a unique key stops rescans writing duplicates. Not CSV (no unique key), not Parquet (poor at small appends; it stays for candles).
 - **Unique key:** strategy, pair, timeframe, candle time, signal (the trigger's name).
 - **Fields:** pair, timeframe, candle time, signal, direction, style, verdict, detail, ATR, **first seen** (wall-clock time the scan found it), **bid/ask at that moment**, **code version** (git commit hash, so you can always tell which rules produced a signal), and **source** (`live` or `backfill`).
-- **Records only while ForexStrategyBoard is running.** Gaps are expected.
-- **Built 2026-11-23** (`forexstrategyboard/signallog.py`). Also logged per row (Edward's idea, 2026-11-23):
+- **Records only while MarketStrategyBoard is running.** Gaps are expected.
+- **Built 2026-11-23** (`marketstrategyboard/signallog.py`). Also logged per row (Edward's idea, 2026-11-23):
   - **`strategy`**: which strategy created it. `"core"` = the built-in `detect()` rules; saved strategies get their own ids later. Part of the unique key, so two strategies can each create a signal on the same candle.
   - **`detail`**: one human sentence ("RSI(14) fell below 30 to 28.1").
   - **`components`**: a structured JSON list of everything that produced the signal: `{"kind": "indicator", name, params, value, rule}` and `{"kind": "filter", name, method, timeframe, value, passed}`; chart patterns will add `{"kind": "pattern", ...}`. A new kind never needs a schema change, and SQLite's `json_each()` can query inside it (e.g. "every signal whose 1h strength filter passed").
   - The file carries a schema version (`PRAGMA user_version`); a newer file is refused rather than misread.
 - **Live means seen promptly:** a signal is only logged as `live` if its candle closed within **30 minutes** (two base candles) of being seen. Otherwise, e.g. Friday's daily candle first seen on Monday, the log would pair an old signal with Monday's price. Those are left for backfill. Pairs whose download failed are skipped too.
 - **Bid/ask** come from OANDA's newest 5-second `BA` candle (no account ID needed), fetched only for pairs with a new signal.
-- View it with `python -m forexstrategyboard log [PAIR]` or `GET /api/log`.
+- View it with `python -m marketstrategyboard log [PAIR]` or `GET /api/log`.
 
 **Backfill and reproducibility.** `detect()` only uses completed candles and never looks ahead (tested), so past signals can be regenerated exactly from candles **for a given code version**. The backtest uses this to fill gaps, but backfilled rows are labelled `source = backfill` and never mixed into the live record. What a backfill can't recover:
 - the exact moment it would have been seen (it uses candle close + the usual refresh delay instead)
@@ -203,7 +203,7 @@ Each part goes into the created signal's `components` list with its value and pa
 
 **First question it answers:** within `core`, do "trend agrees" signals beat "against trend" ones? If not, the strength-judging idea needs rethinking.
 
-**Track record engine: built 2026-11-23** (private add-on, `forexstrategyboard_backtest/track_record.py` + `service.py`):
+**Track record engine: built 2026-11-23** (private add-on, `marketstrategyboard_backtest/track_record.py` + `service.py`):
 - **The measure:** enter at the signal candle's close (buy at the ask, sell at the bid). WIN = +1 ATR before -1 ATR within 50 candles of the signal's timeframe, at the price you'd exit at; a candle touching both = LOSS (assume the worst); EXPIRED if neither; OPEN if there aren't enough candles yet. Vectorised with a sliding window over each signal's next 50 candles.
 - **Spreads:** the median **logged live** spread per pair once the log has 5+ quotes for it, otherwise an assumed one on the generous side (1.5 pips majors, 3 pips crosses). The result says which was used.
 - **Rows:** strategy (backtest, with filters), trigger alone (backtest, no filters), live (from the log, entered at the logged bid/ask), and the **coin flip** (the same test from every candle, for the same mix of pairs, timeframes and directions).
@@ -358,10 +358,10 @@ broken level within `within` candles that holds; a close back through cancels it
 
 | Part | What it is | Runs as |
 |---|---|---|
-| **Engine** | indicators, signals, patterns, strength, signal log | library inside ForexStrategyBoard (could later become `forexstrategyboard-core`) |
-| **ForexStrategyBoard app** | API + React UI | the main process |
-| **`forexstrategyboard-backtest`** (paid) | track records, hit rates, full-history backtests, and the strategy finder (decided 2026-11-23: paid) | **in-process plugin.** It must run exactly the same `detect()` code as the live scan, so it uses the engine and never copies it |
-| **News reader** | separate project / product | **its own service** (own data, own schedule, own dependencies such as an LLM key). ForexStrategyBoard calls a small API (e.g. `GET /events?currencies=JPY,USD&since=...` returning events with citations). If it isn't running, news filters show "news unavailable" and everything else still works |
+| **Engine** | indicators, signals, patterns, strength, signal log | library inside MarketStrategyBoard (could later become `marketstrategyboard-core`) |
+| **MarketStrategyBoard app** | API + React UI | the main process |
+| **`marketstrategyboard-backtest`** (paid) | track records, hit rates, full-history backtests, and the strategy finder (decided 2026-11-23: paid) | **in-process plugin.** It must run exactly the same `detect()` code as the live scan, so it uses the engine and never copies it |
+| **News reader** | separate project / product | **its own service** (own data, own schedule, own dependencies such as an LLM key). MarketStrategyBoard calls a small API (e.g. `GET /events?currencies=JPY,USD&since=...` returning events with citations). If it isn't running, news filters show "news unavailable" and everything else still works |
 
 If the backtest ever needs to be separate (a hosted version, heavy strategy-finder runs), the boundary already exists, so splitting it off is a small job.
 
@@ -371,16 +371,16 @@ If the backtest ever needs to be separate (a hosted version, heavy strategy-find
 ## Exits, targets and risk (Edward, 2026-11-23)
 
 - **A strategy says where its stop and target go** (`exits` in the strategy file): each one in ATR multiples (`{"atr": 1.5}`), pips (`{"pips": 20}`), or at an indicator's level (`{"indicator": "Bollinger(20,2).lower"}`, mirrored for sells); the target can also be a reward multiple of the stop (`{"rr": 2}`). Default: 1 ATR each way (the same as the track record). An indicator stop sits exactly on the indicator; if that's on the wrong side of the entry, the plan says so rather than quietly moving it.
-- **Risk:** `[risk]` in settings.toml: `account_balance`, `account_currency`, `risk_percent` (default 10,000 GBP, 1%). Each signal gets a **trade plan**: entry, stop, target, pips, reward:risk, **position size in lots** (risk money / (stop pips x pip value per lot)), money at risk and at target, in the account currency. Pip values are converted with the latest closes of the 28 pairs (`forexstrategyboard/risk.py`). Warnings for a wrong-side stop/target or a size below 0.01 lots.
+- **Risk:** `[risk]` in settings.toml: `account_balance`, `account_currency`, `risk_percent` (default 10,000 GBP, 1%). Each signal gets a **trade plan**: entry, stop, target, pips, reward:risk, **position size in lots** (risk money / (stop pips x pip value per lot)), money at risk and at target, in the account currency. Pip values are converted with the latest closes of the 28 pairs (`marketstrategyboard/risk.py`). Warnings for a wrong-side stop/target or a size below 0.01 lots.
 - **Later:** the track record should use each strategy's own exits (and a coin flip with the same exits); loading/saving strategies comes with the strategy builder/finder.
 
 ## Plugin ideas (Edward, 2026-11-23)
 
-All go through the same plugin socket (`forexstrategyboard.plugins`), so none of their code or heavy dependencies ever ships in the free app:
+All go through the same plugin socket (`marketstrategyboard.plugins`), so none of their code or heavy dependencies ever ships in the free app:
 
 | Plugin | Status | Notes |
 |---|---|---|
-| **Backtester** (paid) | **built 2026-11-23** (backtests + strategy finder) | `ForexStrategyBoard-backtest`: track records (own exits, R, coin flip, quality buckets), signal import/export; next: full backtests and the strategy finder |
+| **Backtester** (paid) | **built 2026-11-23** (backtests + strategy finder) | `MarketStrategyBoard-backtest`: track records (own exits, R, coin flip, quality buckets), signal import/export; next: full backtests and the strategy finder |
 | **News reader** | idea | its own service; central-bank calendar first, then general news; news as filters and chart regions, always citing the source |
 | **ML layer** | idea, much later | meta-labelling on the signal log, walk-forward only (see below) |
 | **Live trading** | **parked (2026-11-23)**: Edward's own use only, not for sale | placing orders through a broker's API. Today "placing trades automatically" is a **non-goal**, so this would be a deliberate change: strictly opt-in, separate plugin, demo account first, hard risk limits (max size, max daily loss, kill switch), every order logged and linked to its signal, and a check of the FCA position before anyone else uses it. The OANDA adapter stays read-only; trading code would live only in the plugin. |
@@ -417,12 +417,12 @@ A plugin that adds machine learning on top of what the engine already records. N
 - **The data is already being collected:** every logged signal carries its components (triggers, filters with values, pattern quality metrics), the first-seen time and the bid/ask, and the track record engine labels each one (win/loss in R). That is a ready-made, honest training set.
 - **Most promising first use: "meta-labelling".** Keep strategies as they are, and train a model to estimate *which of a strategy's signals are likely to work* from their features (filters, strength, pattern quality, timeframe, volatility). It's a filter learned from data, and its value can be measured the same way as any filter: strategy-with-model vs strategy-alone, against a coin flip.
 - **Ground rules (lessons from AIR):** no look-ahead in features; **walk-forward validation** only (train on the past, test on later, locked data); the same **overfitting view** as the strategy finder; results judged in R after spread, with sample sizes. AIR's ANN/XGBoost scaffolding can be a reference, not copied.
-- **Packaging:** its own plugin through the same socket (`forexstrategyboard.plugins`), so heavy ML dependencies never touch the free app. Free or paid: undecided.
+- **Packaging:** its own plugin through the same socket (`marketstrategyboard.plugins`), so heavy ML dependencies never touch the free app. Free or paid: undecided.
 
 ## Built 2026-11-23 (later): builder, generic verdicts, signal I/O, quality buckets, forming patterns
 
 - **Verdict and score from filters** (no longer forex-specific): `filters agree` (all counted filters passed), `mixed` (at least half), `filters against`, `no filters`; score = % of counted filters passed. Currency strength is just another filter. A **reversal's own-timeframe strength check is shown but not counted** (`counts: false`): reversals fight their own timeframe by design.
-- **Strategy builder (free):** `strategy_store.py` keeps your strategies as JSON in `%LOCALAPPDATA%\ForexStrategyBoard\strategies`, checked by the engine before saving. **Enabled ones run live** next to `core` and `patterns` (logged, track-recorded). New strategies get a **random human-readable name** (e.g. "Cobalt Summit"). Export/import as JSON (format_version 1); an id clash is refused (409) unless overwriting, or imported as a copy with a free id ("keep both"). Built-ins are read-only: duplicate to edit. The dashboard's **Strategies** dialog edits triggers, filters (with timeframe) and exits.
+- **Strategy builder (free):** `strategy_store.py` keeps your strategies as JSON in `%LOCALAPPDATA%\MarketStrategyBoard\strategies`, checked by the engine before saving. **Enabled ones run live** next to `core` and `patterns` (logged, track-recorded). New strategies get a **random human-readable name** (e.g. "Cobalt Summit"). Export/import as JSON (format_version 1); an id clash is refused (409) unless overwriting, or imported as a copy with a free id ("keep both"). Built-ins are read-only: duplicate to edit. The dashboard's **Strategies** dialog edits triggers, filters (with timeframe) and exits.
 - **Signal panel in a modal** over the dashboard.
 - **Signal log schema v3** (old logs migrated on open, keeping every row): source can be `imported`; a `forming` table.
 - **Signal import/export (paid):** JSON or CSV from the add-on; imported rows keep first_seen, bid/ask, code_version and strategy, never count as this computer's live record, and a clash keeps the local row.
@@ -441,18 +441,18 @@ A plugin that adds machine learning on top of what the engine already records. N
 
 ### How the paid add-on is gated
 
-- **Backtest code never ships in the core** (no flag to flip). It lives in a **private repo** and is delivered only through Gumroad as a wheel (`pip install forexstrategyboard_backtest-x.y.z.whl`). Buyers get updates by downloading the new file from Gumroad.
-- **Discovery:** the core looks for installed plugins via Python entry points (`importlib.metadata.entry_points(group="forexstrategyboard.plugins")`). A plugin registers its API routes (a FastAPI router) and tells the UI which panels it adds. `GET /api/plugins` lists what's installed.
+- **Backtest code never ships in the core** (no flag to flip). It lives in a **private repo** and is delivered only through Gumroad as a wheel (`pip install marketstrategyboard_backtest-x.y.z.whl`). Buyers get updates by downloading the new file from Gumroad.
+- **Discovery:** the core looks for installed plugins via Python entry points (`importlib.metadata.entry_points(group="marketstrategyboard.plugins")`). A plugin registers its API routes (a FastAPI router) and tells the UI which panels it adds. `GET /api/plugins` lists what's installed.
 - **Licence key:** checked against Gumroad's licence-verification API when it's first entered, then cached so it works offline. (Check Gumroad's current API details when building.)
-- **Locked teaser in the free UI:** when the plugin is absent, the UI shows the count ("fired 38 times") and a locked "Track record 🔒: unlock with ForexStrategyBoard Backtest" panel.
+- **Locked teaser in the free UI:** when the plugin is absent, the UI shows the count ("fired 38 times") and a locked "Track record 🔒: unlock with MarketStrategyBoard Backtest" panel.
 - **Realistic about piracy:** Python is readable, and a determined person can share a wheel. The aim is to keep honest people honest, not DRM. Don't spend weeks on protection.
 - **Portfolio tension:** employers can't see private paid code. Show it through a public demo notebook and screenshots, or walk through it in interviews.
 
 **Built 2026-11-23** (Edward: the paid part must be separate so it can't ship by accident):
-- **Free side:** `forexstrategyboard/plugins.py` loads whatever is registered under `forexstrategyboard.plugins`. A missing, broken or failing add-on is logged and skipped, never fatal. Add-ons serve routes under `/api/plugins/<name>/`; `/api/status` lists installed ones (with their `features`); `/api/strategy-stats` gives the free teaser (live signals logged) and says whether the track record is `locked` or `available`. Each signal's reasons have a Track record box: the count, then 🔒 or the add-on's summary.
-- **Guard tests** (`tests/test_free_core.py`) fail if paid code leaks in: no `forexstrategyboard_backtest` imports, no paid-looking modules in the package, not a dependency, the add-on folder isn't inside this repo, and the **real built wheel** contains no add-on code, secrets or data (marked `slow`).
-- **The add-on:** `Documents\ForexStrategyBoard-backtest`, its own git repo, private on GitHub (`eddykent/ForexStrategyBoard-backtest`). Depends on `forexstrategyboard`, never the reverse. Only claims the `track_record` feature when licensed, so an unlicensed install still shows the free teaser.
-- **Placeholders, clearly marked there:** licence checking (a `FOREXSTRATEGYBOARD_BACKTEST_DEV_KEY` development shortcut for now; never release with it) and the track record engine.
+- **Free side:** `marketstrategyboard/plugins.py` loads whatever is registered under `marketstrategyboard.plugins`. A missing, broken or failing add-on is logged and skipped, never fatal. Add-ons serve routes under `/api/plugins/<name>/`; `/api/status` lists installed ones (with their `features`); `/api/strategy-stats` gives the free teaser (live signals logged) and says whether the track record is `locked` or `available`. Each signal's reasons have a Track record box: the count, then 🔒 or the add-on's summary.
+- **Guard tests** (`tests/test_free_core.py`) fail if paid code leaks in: no `marketstrategyboard_backtest` imports, no paid-looking modules in the package, not a dependency, the add-on folder isn't inside this repo, and the **real built wheel** contains no add-on code, secrets or data (marked `slow`).
+- **The add-on:** `Documents\MarketBoards\MarketStrategyBoard-backtest`, its own git repo, private on GitHub (`eddykent/MarketStrategyBoard-backtest`). Depends on `marketstrategyboard`, never the reverse. Only claims the `track_record` feature when licensed, so an unlicensed install still shows the free teaser.
+- **Placeholders, clearly marked there:** licence checking (a `MARKETSTRATEGYBOARD_BACKTEST_DEV_KEY` development shortcut for now; never release with it) and the track record engine.
 
 ## Charts (v0.2, built 2026-11-23)
 
@@ -467,7 +467,7 @@ A plugin that adds machine learning on top of what the engine already records. N
 
 ## API (v0.1, built 2026-11-22)
 
-`python -m forexstrategyboard serve` runs FastAPI on `127.0.0.1:8000` (this computer only). Interactive docs are at `/docs`.
+`python -m marketstrategyboard serve` runs FastAPI on `127.0.0.1:8000` (this computer only). Interactive docs are at `/docs`.
 
 | Endpoint | Returns |
 |---|---|
@@ -497,7 +497,7 @@ On start it serves the cached data at once, then downloads anything new in the b
 
 - **Gumroad download first**, bring-your-own API key. £0 running cost, no data redistribution.
 - **Hosted subscription later**, only if Gumroad sales show demand. It needs a commercial data licence, logins and billing.
-- **Paid backtesting add-on (leaning towards, 2026-11-21).** Backtesting (v0.6) is sold separately on Gumroad as its own package, `forexstrategyboard-backtest`, which plugs into ForexStrategyBoard when installed. Only buyers get the download. Gumroad sells and delivers the download (with a licence key); it does not host the app.
+- **Paid backtesting add-on (leaning towards, 2026-11-21).** Backtesting (v0.6) is sold separately on Gumroad as its own package, `marketstrategyboard-backtest`, which plugs into MarketStrategyBoard when installed. Only buyers get the download. Gumroad sells and delivers the download (with a licence key); it does not host the app.
   - Design rule: the core app must work fully without the add-on, and must find and load it if present (a simple plugin hook). Keep backtest code out of the core repo.
   - Open: is the core app free (to grow users) or paid too? Possibly a bundle discount with the Backtest Kit.
 - **Present it as an analysis tool, not a signals service.** Show the reasons; the trader decides. Clear risk disclaimers.
@@ -521,7 +521,7 @@ On start it serves the cached data at once, then downloads anything new in the b
 
 **Data (free core).** OANDA candles are downloaded as `price=MBA` (mid, bid and ask in one request). The cache keeps
 `open/high/low/close` as the MID (so the engine is unchanged) plus `bid_open..bid_close` and `ask_open..ask_close`.
-`python -m forexstrategyboard spreads backfill` fills in bid/ask for older candles (a year of all 28 pairs: about
+`python -m marketstrategyboard spreads backfill` fills in bid/ask for older candles (a year of all 28 pairs: about
 110 s). CSV sources have no bid/ask: everything falls back to mid +/- an assumed spread, and spread filters block.
 
 **Spread profile (free).** `spreads [PAIR]` on the command line, `GET /api/spreads`, and the "Spreads by hour" card:
@@ -538,7 +538,7 @@ GBPJPY 24.7 vs 3.6 (6.9x).
 A stop the price GAPS through (the candle opens past it, e.g. after a weekend or at a wide-spread open) fills at
 that open, so a loss can be worse than -1R. A target that the price gaps through fills at the better open.
 
-**Stop modes (paid; `python -m forexstrategyboard_backtest stop-modes [STRATEGY]`, `/api/plugins/backtest/stop-modes`,
+**Stop modes (paid; `python -m marketstrategyboard_backtest stop-modes [STRATEGY]`, `/api/plugins/backtest/stop-modes`,
 and the Stop modes panel in the builder).** The "chaos window" = candles overlapping 16:45-18:00 New York, plus
 any candle whose spread is over 3x the pair's median. Only on 15m and 1h: on 4h and longer every bar contains
 the rollover.
@@ -587,7 +587,7 @@ filter list; news windows as a second kind of chaos window (with Market Mood Boa
 
 ## News from Market Mood Board (built 2026-11-24)
 
-Market Mood Board (MMB) stays a separate app; ForexStrategyBoard reads its API (`forexstrategyboard/news.py`).
+Market Mood Board (MMB) stays a separate app; MarketStrategyBoard reads its API (`marketstrategyboard/news.py`).
 Without MMB running, news is unknown: `news_mood` is NaN, a news filter blocks, charts show no news.
 
 - Settings `[news]`: `enabled` (default true), `url` (default http://127.0.0.1:8766), `lag_minutes` (default 15).
@@ -614,8 +614,8 @@ in MMB. News windows (scheduled releases) as a second chaos window for the stop 
 - **Contrarian news filters:** filters are written for the buy side and mirrored, so `NewsMood below -0.1` buys on
   bad news and sells on good news; `NewsMood above 0.1` follows the news.
 - **Economic calendar (decided 2026-11-24):** official calendars, collected by Market Mood Board (fundamentals),
-  read by ForexStrategyBoard (technicals) over its API, like news.
-- **Economic calendar in ForexStrategyBoard (2026-11-24):** `news.py` reads Market Mood Board's `/api/calendar`
+  read by MarketStrategyBoard (technicals) over its API, like news.
+- **Economic calendar in MarketStrategyBoard (2026-11-24):** `news.py` reads Market Mood Board's `/api/calendar`
   (high-impact releases for either currency). Candles get `news_event_to` / `news_event_since` (minutes from the
   candle's open to the next / since the last release; scheduled, so no lag). Filter indicator `Event` (`Event.to`,
   `Event.since`), e.g. `Event.to above 60`; ignored like news when there's no calendar. Charts: an amber line at
@@ -832,7 +832,7 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
 - Rename to MarketStrategyBoard? Decide once, before selling (Kept #23, low priority)
 - Open questions above: FCA position, OANDA terms, partial-candle exits, desktop packaging
 - PARKED (Edward, 2026-11-24): portfolio weights across strategies and one trade per group of correlated pairs
-  (Kept #19). Probably a separate tool, most useful once stocks come into ForexStrategyBoard
+  (Kept #19). Probably a separate tool, most useful once stocks come into MarketStrategyBoard
 - v1.0: packaging for Gumroad (installer; Kept #21 on C++ vs packaging)
 
 ## Edward's notes, 2026-11-26 to 28 (Kept #75-#95, filed 2026-11-28)
@@ -1188,5 +1188,5 @@ every pattern had 176,736 "signals" and huge t-values; fixed with dropna (the bo
 - Rename to MarketStrategyBoard? Decide once, before selling (Kept #23, low priority)
 - Open questions above: FCA position, OANDA terms, partial-candle exits, desktop packaging
 - PARKED (Edward, 2026-11-24): portfolio weights across strategies and one trade per group of correlated pairs
-  (Kept #19). Probably a separate tool, most useful once stocks come into ForexStrategyBoard
+  (Kept #19). Probably a separate tool, most useful once stocks come into MarketStrategyBoard
 - v1.0: packaging for Gumroad (installer; Kept #21 on C++ vs packaging)

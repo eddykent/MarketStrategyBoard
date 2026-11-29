@@ -852,8 +852,6 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
                   <td className="row-actions">
                     {saved[f.name] ? <span className="muted small">{saved[f.name]}</span>
                        : <button className="small-btn save" onClick={() => save(f)}>Save</button>}
-                    {!f.tuned && !saved[f.name] && <span className="muted small" title="Tuning moved to the backtester (Kept #86): save the find, pick it in the list, and press Tune under its backtest">
-                      save to tune</span>}
                     {f.tuned && !f.tuned.changed && <span className="muted small" title="No one-step change scored better on the older data">
                       {(f.tuned as { error?: string }).error ? "tuning failed" : "already at its best"}</span>}</td>
                 </tr>,

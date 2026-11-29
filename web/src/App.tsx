@@ -16,10 +16,10 @@ const POLL_MS = 10_000;
 const GOOD = new Set(["filters agree"]);
 
 export default function App() {
-  const [method, setMethod] = useStored<Method>("forexstrategyboard.method", "rsi");
-  const [bars, setBars] = useStored<number>("forexstrategyboard.bars", 1);
-  const [agreeOnly, setAgreeOnly] = useStored<boolean>("forexstrategyboard.agreeOnly", false);
-  const [sort, setSort] = useStored<Sort>("forexstrategyboard.sort.v2", DEFAULT_SORT);
+  const [method, setMethod] = useStored<Method>("marketstrategyboard.method", "rsi");
+  const [bars, setBars] = useStored<number>("marketstrategyboard.bars", 1);
+  const [agreeOnly, setAgreeOnly] = useStored<boolean>("marketstrategyboard.agreeOnly", false);
+  const [sort, setSort] = useStored<Sort>("marketstrategyboard.sort.v2", DEFAULT_SORT);
   const [focus, setFocus] = useState<string | null>(null);
   const [selected, setSelected] = useState<Signal | null>(null);
   const [strategiesVersion, setStrategiesVersion] = useState(0);   // bumps when a strategy is saved
@@ -43,7 +43,7 @@ export default function App() {
     const tick = () =>
       api.status()
         .then((s) => { if (alive) { setStatus(s); setError(null); } })
-        .catch(() => alive && setError("Can't reach the ForexStrategyBoard server. Is `python -m forexstrategyboard serve` running?"));
+        .catch(() => alive && setError("Can't reach the MarketStrategyBoard server. Is `python -m marketstrategyboard serve` running?"));
     tick();
     const id = setInterval(tick, POLL_MS);
     return () => { alive = false; clearInterval(id); };
@@ -128,7 +128,7 @@ export default function App() {
         </ErrorBoundary>
       </main>
       <footer className="muted small">
-        ForexStrategyBoard is an analysis tool, not financial advice. Trading foreign exchange carries a high risk of losing
+        MarketStrategyBoard is an analysis tool, not financial advice. Trading foreign exchange carries a high risk of losing
         money.
       </footer>
     </div>

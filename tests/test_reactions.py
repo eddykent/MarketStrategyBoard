@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from forexstrategyboard.reactions import currency_indices, study
+from marketstrategyboard.reactions import currency_indices, study
 
 T0 = pd.Timestamp("2026-03-02 00:00", tz="UTC")
 

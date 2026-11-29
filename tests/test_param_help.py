@@ -1,6 +1,6 @@
 """Kept #88: every indicator setting has a plain-words tooltip."""
-from forexstrategyboard.engine.param_help import BY_INDICATOR, help_for
-from forexstrategyboard.engine.registry import INDICATORS
+from marketstrategyboard.engine.param_help import BY_INDICATOR, help_for
+from marketstrategyboard.engine.registry import INDICATORS
 
 
 def test_every_setting_of_every_indicator_is_explained():

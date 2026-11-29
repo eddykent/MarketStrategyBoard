@@ -1,4 +1,4 @@
-# ForexStrategyBoard
+# MarketStrategyBoard
 
 Build trading strategies from indicators, chart patterns and outside data, watch the signals they create, and
 (with the backtest add-on) test them and let the strategy finder search for new ones.

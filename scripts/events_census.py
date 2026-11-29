@@ -8,12 +8,12 @@ import time
 
 import numpy as np
 
-from forexstrategyboard.board import load_all
-from forexstrategyboard.config import load_settings
-from forexstrategyboard.data import make_cache
-from forexstrategyboard.engine.indicators import atr
-from forexstrategyboard.engine.registry import INDICATORS
-from forexstrategyboard.engine.resample import resample
+from marketstrategyboard.board import load_all
+from marketstrategyboard.config import load_settings
+from marketstrategyboard.data import make_cache
+from marketstrategyboard.engine.indicators import atr
+from marketstrategyboard.engine.registry import INDICATORS
+from marketstrategyboard.engine.resample import resample
 
 AHEAD = 10
 NAMES = ["RSIDiv", "MACDDiv", "MACDHistDiv", "SRPlay", "PivotPlay", "PivotPlayW"]

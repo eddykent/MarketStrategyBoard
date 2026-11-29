@@ -2,10 +2,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from forexstrategyboard.engine.conditions import OPS, Condition
-from forexstrategyboard.engine.indicators import bollinger, macd, rsi
-from forexstrategyboard.engine.registry import INDICATORS, Evaluator, Ref, get_indicator
-from forexstrategyboard.engine.signals import _crossed_above, _crossed_below
+from marketstrategyboard.engine.conditions import OPS, Condition
+from marketstrategyboard.engine.indicators import bollinger, macd, rsi
+from marketstrategyboard.engine.registry import INDICATORS, Evaluator, Ref, get_indicator
+from marketstrategyboard.engine.signals import _crossed_above, _crossed_below
 from tests.test_engine import candles_15m
 
 

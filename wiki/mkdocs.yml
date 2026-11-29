@@ -1,9 +1,9 @@
 # The customer wiki (Kept #55): ships with the board. How to USE it: guides, tutorials, the API, the maths a user
-# needs. The inner workings in full detail live in the PRIVATE Boards Wiki (Documents\BoardsWiki), never here.
+# needs. The inner workings in full detail live in the PRIVATE Boards Wiki (Documents\MarketBoards\BoardsWiki), never here.
 # Build or preview with the Boards Wiki's venv:
 #   ..\BoardsWiki\.venv\Scripts\python.exe -m mkdocs serve -f wiki\mkdocs.yml
-site_name: ForexStrategyBoard guide
-site_description: How to use ForexStrategyBoard
+site_name: MarketStrategyBoard guide
+site_description: How to use MarketStrategyBoard
 docs_dir: docs
 site_dir: site
 not_in_nav: |

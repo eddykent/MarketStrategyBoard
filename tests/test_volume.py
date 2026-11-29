@@ -3,9 +3,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from forexstrategyboard.engine import indicators as ind
-from forexstrategyboard.engine.conditions import Condition
-from forexstrategyboard.engine.registry import Evaluator
+from marketstrategyboard.engine import indicators as ind
+from marketstrategyboard.engine.conditions import Condition
+from marketstrategyboard.engine.registry import Evaluator
 
 
 def _candles(n=300, seed=3):
@@ -55,7 +55,7 @@ def test_conditions_work_and_have_no_look_ahead(text):
 
 
 def test_volume_survives_resampling():
-    from forexstrategyboard.engine.resample import resample
+    from marketstrategyboard.engine.resample import resample
     idx = pd.date_range("2026-01-05", periods=8, freq="15min", tz="UTC", name="time")
     df = pd.DataFrame({"open": 1.0, "high": 1.1, "low": 0.9, "close": 1.0, "volume": [1, 2, 3, 4, 5, 6, 7, 8]}, index=idx)
     assert resample(df, "1h", "15m")["volume"].tolist() == [10, 26]

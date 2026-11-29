@@ -2,12 +2,12 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-from forexstrategyboard.api import create_app
-from forexstrategyboard.chart import chart_data, panel_of
-from forexstrategyboard.engine.indicators import ema, rsi
-from forexstrategyboard.engine.registry import Ref
-from forexstrategyboard.engine.resample import resample
-from forexstrategyboard.engine.strategy import builtin
+from marketstrategyboard.api import create_app
+from marketstrategyboard.chart import chart_data, panel_of
+from marketstrategyboard.engine.indicators import ema, rsi
+from marketstrategyboard.engine.registry import Ref
+from marketstrategyboard.engine.resample import resample
+from marketstrategyboard.engine.strategy import builtin
 from tests.test_api import state  # noqa: F401  (fixture)
 from tests.test_engine import candles_15m
 
@@ -89,14 +89,14 @@ def test_api_chart(state):  # noqa: F811
 # --- filter rows (the strip under the chart) ---------------------------------------------------
 
 def _strength():
-    from forexstrategyboard.board import strength_by_timeframe
+    from marketstrategyboard.board import strength_by_timeframe
     from tests.test_engine import all_pairs
     pairs = all_pairs(periods=4 * 24 * 20, strong="GBP")
     return pairs, strength_by_timeframe(pairs)
 
 
 def test_filter_rows_strength_matches_the_gap_sign():
-    from forexstrategyboard.engine.signals import strength_gap
+    from marketstrategyboard.engine.signals import strength_gap
     pairs, strength = _strength()
     for side in (1, -1):
         d = chart_data(pairs["GBPUSD"], "GBPUSD", "15m", bars=100, side=side, strength=strength)
@@ -110,7 +110,7 @@ def test_filter_rows_strength_matches_the_gap_sign():
 
 
 def test_filter_rows_include_the_strategys_filters_mirrored_for_sells():
-    from forexstrategyboard.engine.strategy import Strategy
+    from marketstrategyboard.engine.strategy import Strategy
     strat = Strategy.from_dict({"id": "t", "triggers": [{"name": "a", "mirror_name": "b", "style": "reversal",
                                                           "when": "RSI(14) crosses_below 30"}],
                                 "filters": [{"when": "close above EMA(50)"}, {"when": "RSI(14) below 70",
@@ -170,7 +170,7 @@ def test_api_pairs_and_refs(state):  # noqa: F811
 
 
 def test_api_indicators_lists_the_registry(state):  # noqa: F811
-    from forexstrategyboard.engine.registry import INDICATORS
+    from marketstrategyboard.engine.registry import INDICATORS
     with TestClient(create_app(state, auto_refresh=False, static_dir=None)) as c:
         items = {i["name"]: i for i in c.get("/api/indicators").json()["indicators"]}
     assert set(items) == {spec.name for spec in INDICATORS.values()}
@@ -180,7 +180,7 @@ def test_api_indicators_lists_the_registry(state):  # noqa: F811
 
 
 def test_zones_shade_where_a_condition_holds():
-    from forexstrategyboard.engine.indicators import ema
+    from marketstrategyboard.engine.indicators import ema
     d = chart_data(BASE, "EURUSD", "1h", bars=80, zones=["close above EMA(20)", "RSI(14) below 50 @ D"])
     same, daily = d["zones"]
     assert (same["label"], same["timeframe"]) == ("close above EMA(20)", "1h")
@@ -211,8 +211,8 @@ def test_divergences_are_drawn_as_lines_with_their_oscillator_panel():
 
 
 def test_a_signals_chart_keeps_its_held_divergence():
-    from forexstrategyboard.engine.registry import Evaluator
-    from forexstrategyboard.engine.conditions import Condition
+    from marketstrategyboard.engine.registry import Evaluator
+    from marketstrategyboard.engine.conditions import Condition
     bars = resample(BASE, "1h")
     held = Condition.parse("RSIDiv(14,5,60,6).bull above 0").evaluate(Evaluator(bars))
     later = [t for t, on, prev in zip(held.index[1:], held.iloc[1:], held.iloc[:-1]) if on and prev]

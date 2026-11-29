@@ -9,7 +9,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode; label?: stri
   }
 
   componentDidCatch(error: Error) {
-    console.error(`[ForexStrategyBoard] ${this.props.label ?? "part of the page"} crashed:`, error);
+    console.error(`[MarketStrategyBoard] ${this.props.label ?? "part of the page"} crashed:`, error);
   }
 
   render() {

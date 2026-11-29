@@ -3,12 +3,12 @@ what happens over the next 10 candles (ATR, signed with the trade), for margins 
 Overlapping windows and no costs: for picking a sensible default, not for proving an edge."""
 import numpy as np
 
-from forexstrategyboard.board import load_all
-from forexstrategyboard.config import load_settings
-from forexstrategyboard.data import make_cache
-from forexstrategyboard.engine.indicators import atr
-from forexstrategyboard.engine.registry import INDICATORS
-from forexstrategyboard.engine.resample import resample
+from marketstrategyboard.board import load_all
+from marketstrategyboard.config import load_settings
+from marketstrategyboard.data import make_cache
+from marketstrategyboard.engine.indicators import atr
+from marketstrategyboard.engine.registry import INDICATORS
+from marketstrategyboard.engine.resample import resample
 
 AHEAD = 10
 MARGINS = (0.1, 0.25, 0.5, 0.75, 1.0)

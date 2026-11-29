@@ -4,9 +4,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from forexstrategyboard.engine import candles as cd
-from forexstrategyboard.engine.conditions import Condition
-from forexstrategyboard.engine.registry import Evaluator
+from marketstrategyboard.engine import candles as cd
+from marketstrategyboard.engine.conditions import Condition
+from marketstrategyboard.engine.registry import Evaluator
 
 LEAD = 30                     # quiet candles first, so the ATR (14) exists and is ~0.01
 

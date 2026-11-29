@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from forexstrategyboard.feeds import summary
+from marketstrategyboard.feeds import summary
 
 
 def test_summary_flags_empty_and_patchy():

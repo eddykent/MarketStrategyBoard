@@ -2,12 +2,12 @@
 import numpy as np
 import pandas as pd
 
-from forexstrategyboard.board import load_all
-from forexstrategyboard.config import load_settings
-from forexstrategyboard.data import make_cache
-from forexstrategyboard.engine.indicators import atr
-from forexstrategyboard.engine.levels import support_resistance
-from forexstrategyboard.engine.resample import resample
+from marketstrategyboard.board import load_all
+from marketstrategyboard.config import load_settings
+from marketstrategyboard.data import make_cache
+from marketstrategyboard.engine.indicators import atr
+from marketstrategyboard.engine.levels import support_resistance
+from marketstrategyboard.engine.resample import resample
 
 rng = np.random.default_rng(7)
 HOLD_UP, BREAK, AHEAD, NEAR = 1.0, 0.5, 10, 0.1

@@ -1,4 +1,4 @@
-"""Tests for aroon() in forexstrategyboard/engine/indicators.py.
+"""Tests for aroon() in marketstrategyboard/engine/indicators.py.
 
 Written before the implementation (test-driven): Edward writes aroon() until these pass.
 Run with:  python -m pytest tests/test_aroon.py -v
@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from forexstrategyboard.engine.indicators import aroon
+from marketstrategyboard.engine.indicators import aroon
 from tests.test_engine import candles_15m
 
 # A small worked example with n = 4, so each window is 5 candles.

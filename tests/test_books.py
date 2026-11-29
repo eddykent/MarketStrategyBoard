@@ -3,10 +3,10 @@
 import numpy as np
 import pandas as pd
 
-from forexstrategyboard.books import BookStore, long_share
-from forexstrategyboard.engine.conditions import Condition
-from forexstrategyboard.engine.registry import Evaluator
-from forexstrategyboard.engine.strategy import uses_news
+from marketstrategyboard.books import BookStore, long_share
+from marketstrategyboard.engine.conditions import Condition
+from marketstrategyboard.engine.registry import Evaluator
+from marketstrategyboard.engine.strategy import uses_news
 
 STEP = pd.Timedelta("15min")
 

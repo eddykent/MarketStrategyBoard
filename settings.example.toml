@@ -1,4 +1,4 @@
-# ForexStrategyBoard settings template.
+# MarketStrategyBoard settings template.
 #
 # Copy this file to `settings.toml` (same folder) and fill in your own values.
 # `settings.toml` is git-ignored, so your API token never ends up in the repo.
@@ -9,10 +9,12 @@
 provider = "csv"
 # Smallest timeframe stored and scanned. Higher timeframes are built from it.
 base_timeframe = "15m"
-# How much history to download the first time.
+# How much history to keep (days). Raising it fetches the older candles on the next refresh.
+# board_days: how much of it the live board loads (the backtest add-on uses all of it).
 history_days = 365
+board_days = 365
 # Optional: where the Parquet cache lives. Leave empty for the default
-# per-user app folder (%APPDATA%\ForexStrategyBoard on Windows).
+# per-user app folder (%APPDATA%\MarketStrategyBoard on Windows).
 cache_folder = ""
 
 [csv]

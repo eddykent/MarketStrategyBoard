@@ -4,10 +4,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from forexstrategyboard.engine import levelplay as lp
-from forexstrategyboard.engine.conditions import Condition
-from forexstrategyboard.engine.divergence import divergence
-from forexstrategyboard.engine.registry import INDICATORS, Evaluator
+from marketstrategyboard.engine import levelplay as lp
+from marketstrategyboard.engine.conditions import Condition
+from marketstrategyboard.engine.divergence import divergence
+from marketstrategyboard.engine.registry import INDICATORS, Evaluator
 from tests.test_conditions import candles
 
 NEW = ["RSIDIV", "MACDDIV", "MACDHISTDIV", "STOCHDIV", "CCIDIV", "SRPLAY", "PIVOTPLAY", "PIVOTPLAYW"]
@@ -137,7 +137,7 @@ def test_works_on_panels_and_as_conditions():
 
 
 def test_keep_holds_a_divergence_on_for_use_as_a_filter():
-    from forexstrategyboard.engine.divergence import divergence as div
+    from marketstrategyboard.engine.divergence import divergence as div
     low = zigzag([(0, 1.10), (10, 1.00), (20, 1.08), (30, 0.98), (45, 1.06)], 46)
     osc = zigzag([(0, 50), (10, 20), (20, 55), (30, 30), (45, 50)], 46)
     idx = pd.date_range("2026-01-05", periods=46, freq="h", tz="UTC")

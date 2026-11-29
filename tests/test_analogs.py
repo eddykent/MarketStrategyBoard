@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from forexstrategyboard.engine.analogs import denoise, match
+from marketstrategyboard.engine.analogs import denoise, match
 
 
 def series(values):

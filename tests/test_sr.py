@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from forexstrategyboard.engine.levels import camarilla, fib_pivots, pivots_weekly, support_resistance
+from marketstrategyboard.engine.levels import camarilla, fib_pivots, pivots_weekly, support_resistance
 
 
 def frame(close, spread=0.0005):

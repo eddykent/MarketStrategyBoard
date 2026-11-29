@@ -3,10 +3,10 @@
 import numpy as np
 import pandas as pd
 
-from forexstrategyboard.commodities import CommodityStore
-from forexstrategyboard.engine.conditions import Condition
-from forexstrategyboard.engine.registry import Evaluator
-from forexstrategyboard.engine.strategy import uses_news
+from marketstrategyboard.commodities import CommodityStore
+from marketstrategyboard.engine.conditions import Condition
+from marketstrategyboard.engine.registry import Evaluator
+from marketstrategyboard.engine.strategy import uses_news
 
 T0 = pd.Timestamp("2026-03-02 00:00", tz="UTC")
 

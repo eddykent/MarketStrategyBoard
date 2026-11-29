@@ -9,4 +9,4 @@ def no_real_news(monkeypatch):
     unless a test passes its own getter to NewsClient."""
     def offline(self, path, params):
         raise urllib.error.URLError("tests are offline")
-    monkeypatch.setattr("forexstrategyboard.news.NewsClient._http_get", offline)
+    monkeypatch.setattr("marketstrategyboard.news.NewsClient._http_get", offline)

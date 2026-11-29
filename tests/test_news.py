@@ -3,10 +3,10 @@
 import numpy as np
 import pandas as pd
 
-from forexstrategyboard.engine.conditions import Condition
-from forexstrategyboard.engine.registry import Evaluator
-from forexstrategyboard.engine.resample import resample
-from forexstrategyboard.news import NewsClient, stories_between
+from marketstrategyboard.engine.conditions import Condition
+from marketstrategyboard.engine.registry import Evaluator
+from marketstrategyboard.engine.resample import resample
+from marketstrategyboard.news import NewsClient, stories_between
 
 T0 = pd.Timestamp("2026-03-02 00:00", tz="UTC")
 STEP = pd.Timedelta("15min")
@@ -86,7 +86,7 @@ def test_stories_carry_their_effect_and_time():
 
 
 def test_news_filters_are_ignored_without_news_and_say_so():
-    from forexstrategyboard.engine.strategy import Strategy, uses_news
+    from marketstrategyboard.engine.strategy import Strategy, uses_news
     idx = pd.date_range(T0, periods=200, freq="15min", tz="UTC")
     c = 1.1 + np.cumsum(np.random.default_rng(1).normal(0, 3e-4, 200))
     df = pd.DataFrame({"open": c, "high": c + 2e-4, "low": c - 2e-4, "close": c, "volume": 1}, index=idx)
@@ -105,7 +105,7 @@ def test_news_filters_are_ignored_without_news_and_say_so():
 
 
 def test_minutes_to_and_since_releases_whatever_the_time_units():
-    from forexstrategyboard.news import event_minutes
+    from marketstrategyboard.news import event_minutes
     idx = pd.date_range("2026-03-03 13:00", periods=4, freq="15min", tz="UTC")
     ev = pd.DatetimeIndex([pd.Timestamp("2026-03-03 13:30", tz="UTC")]).as_unit("s")   # seconds, not ns
     m = event_minutes(idx, ev)
@@ -116,7 +116,7 @@ def test_minutes_to_and_since_releases_whatever_the_time_units():
 
 
 def test_event_filter_is_ignored_without_a_calendar():
-    from forexstrategyboard.engine.strategy import uses_news
+    from marketstrategyboard.engine.strategy import uses_news
     assert uses_news(Condition.parse("Event.to above 60"))
     assert not Condition.parse("Event.to above 60").evaluate(Evaluator(candles())).any()   # NaN: the strategy ignores it
 
@@ -150,7 +150,7 @@ def test_cot_unknown_when_unreachable_or_one_side_missing():
     assert NewsClient().attach({"EURUSD": df}, STEP)["EURUSD"]["news_cot"].isna().all()
     g = cot_getter({"EUR": [("2026-02-27T20:30:00Z", 90.0)]})
     assert NewsClient(getter=g).attach({"EURUSD": df}, STEP)["EURUSD"]["news_cot"].isna().all()
-    from forexstrategyboard.engine.strategy import uses_news
+    from marketstrategyboard.engine.strategy import uses_news
     assert uses_news(Condition.parse("COT below -50"))
 
 
@@ -173,7 +173,7 @@ def test_rate_diff_is_base_minus_quote_from_the_day_after():
 
 
 def test_news_clusters_consensus_for_a_pair_and_one_marker_per_story():
-    from forexstrategyboard.news import one_per_story
+    from marketstrategyboard.news import one_per_story
     def g(path, params):
         if path == "/api/history":
             # EUR: good news (up 2, down 0); USD: bad news (up 0, down 1) -> EURUSD all one way

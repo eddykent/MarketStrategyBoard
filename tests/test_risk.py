@@ -2,9 +2,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from forexstrategyboard.config import Settings, load_settings
-from forexstrategyboard.engine.strategy import DEFAULT_EXITS, Strategy, exit_levels
-from forexstrategyboard.risk import convert, pip_value_per_lot, plan
+from marketstrategyboard.config import Settings, load_settings
+from marketstrategyboard.engine.strategy import DEFAULT_EXITS, Strategy, exit_levels
+from marketstrategyboard.risk import convert, pip_value_per_lot, plan
 from tests.test_api import state  # noqa: F401  (fixture)
 from tests.test_engine import candles_15m
 
@@ -73,7 +73,7 @@ def test_pips_and_reward_multiple():
 
 
 def test_indicator_stop_is_mirrored_for_sells():
-    from forexstrategyboard.engine.indicators import bollinger
+    from marketstrategyboard.engine.indicators import bollinger
     df, _, out = levels({"stop": {"indicator": "Bollinger(20,2).lower"}, "target": {"rr": 1.5}})
     lo, _, hi = bollinger(df["close"])
     buys, sells = out[out.direction > 0], out[out.direction < 0]
@@ -81,7 +81,7 @@ def test_indicator_stop_is_mirrored_for_sells():
     np.testing.assert_allclose(buys["stop"], lo.reindex(buys.index))      # buy stop at the lower band
     np.testing.assert_allclose(sells["stop"], hi.reindex(sells.index))    # sell stop at the upper band
     # Where the band is on the wrong side of the entry, the plan flags it instead of moving the stop.
-    from forexstrategyboard.risk import plan
+    from marketstrategyboard.risk import plan
     wrong = buys[buys["stop"] > buys["close"]]
     assert len(wrong)
     r = wrong.iloc[0]
@@ -115,8 +115,8 @@ def test_risk_settings_load_and_validate(tmp_path):
 def test_api_signals_carry_a_trade_plan(state):  # noqa: F811
     from fastapi.testclient import TestClient
 
-    from forexstrategyboard.api import create_app
-    from forexstrategyboard.plugins import LoadedPlugins
+    from marketstrategyboard.api import create_app
+    from marketstrategyboard.plugins import LoadedPlugins
     with TestClient(create_app(state, auto_refresh=False, static_dir=None, plugins=LoadedPlugins())) as c:
         body = c.get("/api/signals", params={"bars": 20}).json()
     p = body["signals"][0]["plan"]

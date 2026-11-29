@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from forexstrategyboard.config import Settings, load_settings
+from marketstrategyboard.config import Settings, load_settings
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -22,8 +22,8 @@ def test_example_settings_file_loads():
 
 def test_defaults_when_no_file(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("FOREXSTRATEGYBOARD_SETTINGS", str(tmp_path / "missing.toml"))
-    monkeypatch.setattr("forexstrategyboard.config.user_config_dir", lambda *a, **k: str(tmp_path / "nope"))
+    monkeypatch.setenv("MARKETSTRATEGYBOARD_SETTINGS", str(tmp_path / "missing.toml"))
+    monkeypatch.setattr("marketstrategyboard.config.user_config_dir", lambda *a, **k: str(tmp_path / "nope"))
     s = load_settings()
     assert s == Settings()
 

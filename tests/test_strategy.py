@@ -2,12 +2,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from forexstrategyboard.engine.conditions import Condition
-from forexstrategyboard.engine.indicators import ema, rsi
-from forexstrategyboard.engine.resample import bar_close, complete_bars, resample
-from forexstrategyboard.engine.signals import detect
-from forexstrategyboard.engine.strategy import Filter, Strategy, Trigger, builtin
-from forexstrategyboard.markets import timeframes_from
+from marketstrategyboard.engine.conditions import Condition
+from marketstrategyboard.engine.indicators import ema, rsi
+from marketstrategyboard.engine.resample import bar_close, complete_bars, resample
+from marketstrategyboard.engine.signals import detect
+from marketstrategyboard.engine.strategy import Filter, Strategy, Trigger, builtin
+from marketstrategyboard.markets import timeframes_from
 from tests.test_engine import candles_15m
 
 TFS = timeframes_from("15m")

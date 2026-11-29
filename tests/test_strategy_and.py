@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from forexstrategyboard.engine.strategy import Strategy, _recent
+from marketstrategyboard.engine.strategy import Strategy, _recent
 
 
 def _bars(n=400, seed=1):

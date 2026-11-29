@@ -4,9 +4,9 @@ import random
 import pytest
 from fastapi.testclient import TestClient
 
-from forexstrategyboard.api import create_app
-from forexstrategyboard.plugins import LoadedPlugins
-from forexstrategyboard.strategy_store import StrategyError, StrategyStore, slug
+from marketstrategyboard.api import create_app
+from marketstrategyboard.plugins import LoadedPlugins
+from marketstrategyboard.strategy_store import StrategyError, StrategyStore, slug
 from tests.test_api import state  # noqa: F401  (fixture)
 
 MINE = {"id": "rsi-dip", "name": "RSI dip in an uptrend", "enabled": True,

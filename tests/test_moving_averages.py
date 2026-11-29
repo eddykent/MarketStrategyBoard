@@ -1,4 +1,4 @@
-"""Tests for sma() and ema() in forexstrategyboard/engine/indicators.py.
+"""Tests for sma() and ema() in marketstrategyboard/engine/indicators.py.
 
 Written before the implementation (test-driven): Edward writes sma() and ema() until these pass.
 Run with:  .\\.venv\\Scripts\\python.exe -m pytest tests/test_moving_averages.py -v
@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from forexstrategyboard.engine.indicators import ema, sma
+from marketstrategyboard.engine.indicators import ema, sma
 from tests.test_engine import candles_15m
 
 NAN = np.nan
@@ -85,7 +85,7 @@ def test_ema_matches_reference_loop():
 
 def test_ema_agrees_with_macd():
     """macd()'s line is EMA(12) - EMA(26); yours should give exactly the same numbers."""
-    from forexstrategyboard.engine.indicators import macd
+    from marketstrategyboard.engine.indicators import macd
     c = closes()
     line, _, _ = macd(c)
     pd.testing.assert_series_equal(ema(c, 12) - ema(c, 26), line, check_names=False)

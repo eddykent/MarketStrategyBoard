@@ -5,7 +5,7 @@ computes, stays in bounds, never looks ahead.)"""
 import numpy as np
 import pandas as pd
 
-from forexstrategyboard.engine import indicators as ind
+from marketstrategyboard.engine import indicators as ind
 from tests.test_engine import candles_15m
 
 

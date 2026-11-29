@@ -90,7 +90,7 @@ export function SignalHistory({ version, withResults, embedded = false }: { vers
       <div className="history embedded">
         <p className="muted small">Every logged signal{withResults ? ", with how it went under its strategy's exits" : ""}.</p>
         {body}
-        {!withResults && <p className="muted small">Results per signal come with the ForexStrategyBoard Backtest add-on.</p>}
+        {!withResults && <p className="muted small">Results per signal come with the MarketStrategyBoard Backtest add-on.</p>}
       </div>
     );
   }
@@ -112,7 +112,7 @@ export function SignalHistory({ version, withResults, embedded = false }: { vers
           </>}
           empty="No signals match." />
       ))}
-      {open && !withResults && <p className="muted small">Results per signal come with the ForexStrategyBoard Backtest add-on.</p>}
+      {open && !withResults && <p className="muted small">Results per signal come with the MarketStrategyBoard Backtest add-on.</p>}
     </section>
   );
 }

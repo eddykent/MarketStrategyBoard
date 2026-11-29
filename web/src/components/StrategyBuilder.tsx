@@ -275,7 +275,7 @@ export function StrategyBuilder({ onChanged, features = [] }: { onChanged: () =>
                 {!hasBacktest && !isNew && (
                   <div className="locked-panel" aria-disabled="true">
                     <p><span aria-hidden="true">🔒</span> <strong>Backtest</strong> and the <strong>stop modes check</strong> come with the
-                      ForexStrategyBoard Backtest add-on.</p>
+                      MarketStrategyBoard Backtest add-on.</p>
                     <div className="locked-ghost"><span>Trades</span><span>Won</span><span>Per trade</span><span>Max drawdown</span></div>
                   </div>
                 )}

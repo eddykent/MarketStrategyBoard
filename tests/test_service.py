@@ -2,7 +2,7 @@
 
 import ast
 
-from forexstrategyboard import service
+from marketstrategyboard import service
 
 
 def test_launcher_contents(tmp_path, monkeypatch):

@@ -3,10 +3,10 @@
 import numpy as np
 import pandas as pd
 
-from forexstrategyboard.data import CandleCache
-from forexstrategyboard.data.base import QUOTE_COLUMNS, has_quotes, normalise, spread_series
-from forexstrategyboard.data.oanda import OandaSource
-from forexstrategyboard.engine.resample import resample
+from marketstrategyboard.data import CandleCache
+from marketstrategyboard.data.base import QUOTE_COLUMNS, has_quotes, normalise, spread_series
+from marketstrategyboard.data.oanda import OandaSource
+from marketstrategyboard.engine.resample import resample
 
 T0 = pd.Timestamp("2026-03-02 10:00", tz="UTC")       # a Monday
 
@@ -101,8 +101,8 @@ def test_backfill_reports_a_source_without_quotes(tmp_path):
 
 
 def test_spread_atr_and_rollover_as_filters():
-    from forexstrategyboard.engine.conditions import Condition
-    from forexstrategyboard.engine.registry import Evaluator
+    from marketstrategyboard.engine.conditions import Condition
+    from marketstrategyboard.engine.registry import Evaluator
     idx = pd.date_range("2026-03-02 20:00", periods=40, freq="15min", tz="UTC")     # 15:00 New York (winter)
     df = quoted(40, start=idx[0], spread=0.0002)
     df.loc[idx[20], ["ask_open", "ask_close"]] += 0.0030                            # one wide-spread candle
@@ -119,8 +119,8 @@ def test_spread_atr_and_rollover_as_filters():
 
 
 def test_spread_filter_blocks_without_bid_ask_instead_of_crashing():
-    from forexstrategyboard.engine.conditions import Condition
-    from forexstrategyboard.engine.registry import Evaluator
+    from marketstrategyboard.engine.conditions import Condition
+    from marketstrategyboard.engine.registry import Evaluator
     plain = quoted(30).drop(columns=QUOTE_COLUMNS)
     ok = Condition.parse("SpreadATR below 0.5").evaluate(Evaluator(plain))
     assert not ok.any()

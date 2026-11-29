@@ -16,11 +16,11 @@ interface Props {
 
 /** A chart for any pair and timeframe, with any indicators from the registry. */
 export function PairChart({ pairs, timeframes, version }: Props) {
-  const [pair, setPair] = useStored("forexstrategyboard.chart.pair", "EURUSD");
-  const [tf, setTf] = useStored("forexstrategyboard.chart.tf", "1h");
-  const [indicators, setIndicators] = useStored<string[]>("forexstrategyboard.chart.indicators.v4", DEFAULT_INDICATORS);
-  const [patterns, setPatterns] = useStored<string[]>("forexstrategyboard.chart.patterns", DEFAULT_PATTERNS);
-  const [zones, setZones] = useStored<string[]>("forexstrategyboard.chart.zones", []);
+  const [pair, setPair] = useStored("marketstrategyboard.chart.pair", "EURUSD");
+  const [tf, setTf] = useStored("marketstrategyboard.chart.tf", "1h");
+  const [indicators, setIndicators] = useStored<string[]>("marketstrategyboard.chart.indicators.v4", DEFAULT_INDICATORS);
+  const [patterns, setPatterns] = useStored<string[]>("marketstrategyboard.chart.patterns", DEFAULT_PATTERNS);
+  const [zones, setZones] = useStored<string[]>("marketstrategyboard.chart.zones", []);
   const [chart, setChart] = useState<Chart | null>(null);
   const [error, setError] = useState<string | null>(null);
   const el = useRef<HTMLDivElement>(null);

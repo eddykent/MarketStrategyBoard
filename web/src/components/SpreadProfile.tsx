@@ -30,7 +30,7 @@ export function SpreadProfile({ version }: { version: string | null }) {
       </div>
       {!open ? null : error ? <p className="small warn-text">{error}</p> : !data ? <p className="empty">Loading…</p>
         : data.rows.length === 0 ? (
-          <p className="empty">No bid/ask prices stored yet. Run <code>python -m forexstrategyboard spreads backfill</code>.</p>
+          <p className="empty">No bid/ask prices stored yet. Run <code>python -m marketstrategyboard spreads backfill</code>.</p>
         ) : (
           <div className="table-scroll">
             <table className="heatmap spreads">

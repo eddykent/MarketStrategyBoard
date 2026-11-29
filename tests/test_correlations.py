@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from forexstrategyboard.correlations import corrected_threshold, lead_lag, matrix
+from marketstrategyboard.correlations import corrected_threshold, lead_lag, matrix
 
 
 def test_planted_lead_is_found_and_noise_is_not_notable():
