@@ -15,11 +15,12 @@ const PATTERN_SIZES: [number, string][] = [[0, "as set"], [5, "small (5)"], [10,
 interface Props {
   pairs: string[];
   timeframes: string[];
+  instruments?: Record<string, { name: string; kind: string; timeframes: string[] }>;   // shares: D and W only
   version: string | null;   // changes after every refresh, so the chart reloads with new candles
 }
 
 /** A chart for any pair and timeframe, with any indicators from the registry. */
-export function PairChart({ pairs, timeframes, version }: Props) {
+export function PairChart({ pairs, timeframes, version, instruments }: Props) {
   const [pair, setPair] = useStored("marketstrategyboard.chart.pair", "EURUSD");
   const [tf, setTf] = useStored("marketstrategyboard.chart.tf", "1h");
   const [indicators, setIndicators] = useStored<string[]>("marketstrategyboard.chart.indicators.v4", DEFAULT_INDICATORS);
@@ -29,6 +30,9 @@ export function PairChart({ pairs, timeframes, version }: Props) {
   const [chart, setChart] = useState<Chart | null>(null);
   const [error, setError] = useState<string | null>(null);
   const el = useRef<HTMLDivElement>(null);
+  const tfs = instruments?.[pair]?.timeframes ?? timeframes;
+  useEffect(() => { if (tfs.length && !tfs.includes(tf)) setTf(tfs[0]); }, [pair, tfs.join(",")]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const name = (p: string) => (instruments?.[p]?.kind === "stock" ? instruments[p].name : label(p));
 
   useEffect(() => {
     if (!version) return;
@@ -51,7 +55,7 @@ export function PairChart({ pairs, timeframes, version }: Props) {
             Pair
             <select value={pair} onChange={(e) => setPair(e.target.value)}>
               {(pairs.length ? pairs : [pair]).map((p) => (
-                <option key={p} value={p}>{label(p)}</option>
+                <option key={p} value={p}>{name(p)}</option>
               ))}
             </select>
           </label>
@@ -62,7 +66,7 @@ export function PairChart({ pairs, timeframes, version }: Props) {
             </select>
           </label>
           <div className="chart-tfs" role="group" aria-label="Chart timeframe">
-            {timeframes.map((t) => (
+            {tfs.map((t) => (
               <button key={t} className={t === tf ? "active" : undefined} onClick={() => setTf(t)}>{t}</button>
             ))}
           </div>

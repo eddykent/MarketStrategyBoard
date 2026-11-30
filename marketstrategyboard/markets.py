@@ -46,6 +46,8 @@ class Instrument:
     pip: float           # one "pip" (FX) or "point" (others)
     name: str
     spread: float = 0.0  # typical spread as a price difference (non-FX: OANDA's median, 2026-11-30); 0 = use FX rules
+    scale: float = 1.0   # money (in `currency`) per 1.0 of price: 0.01 for shares priced in pence or cents
+    base: str | None = None   # its own base timeframe ("D" for shares: daily candles only); None = the board's
 
     @property
     def is_fx(self) -> bool:
@@ -57,7 +59,7 @@ class Instrument:
 
     @property
     def lot(self) -> float:
-        """Units in one lot: 100,000 for FX; 1 for a CFD (one index point or ounce per unit)."""
+        """Units in one lot: 100,000 for FX; 1 for a CFD (one index point or ounce per unit) or one share."""
         return 100_000.0 if self.is_fx else 1.0
 
 
@@ -83,6 +85,23 @@ OTHERS: tuple[Instrument, ...] = (
 )
 EXTRAS: tuple[str, ...] = tuple(i.symbol for i in OTHERS)
 INSTRUMENTS: dict[str, Instrument] = {**{p: _fx(p) for p in PAIRS}, **{i.symbol: i for i in OTHERS}}
+
+
+# Shares (Kept #153): registered at run time from Market Mood Board's followed stocks (see stocks.py). Daily only;
+# prices in pence (London) or cents (US), so a point is 1p / 1c.
+STOCKS: dict[str, Instrument] = {}
+
+
+def register_stock(ticker: str, name: str, currency: str, spread: float = 0.0) -> Instrument:
+    i = Instrument(ticker.upper(), "stock", "", currency, currency, 1.0, name, spread, scale=0.01, base="D")
+    INSTRUMENTS[i.symbol] = STOCKS[i.symbol] = i
+    return i
+
+
+def base_of(symbol: str, default: str) -> str:
+    """An instrument's base timeframe: its own ("D" for shares) or the board's."""
+    i = INSTRUMENTS.get(symbol)
+    return i.base if i is not None and i.base else default
 
 
 def instrument(symbol: str) -> Instrument:

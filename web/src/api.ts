@@ -10,6 +10,7 @@ export interface Status {
   pairs_loaded: number;
   pairs_total: number;
   pairs: string[];
+  instruments?: Record<string, { name: string; kind: string; unit: string; timeframes: string[] }>;
   data_until: string | null;
   last_refresh: string | null;
   next_refresh: string | null;

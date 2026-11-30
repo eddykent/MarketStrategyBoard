@@ -119,7 +119,8 @@ export default function App() {
           )}
         </SignalModal>
         <ErrorBoundary label="the chart">
-          <PairChart pairs={status?.pairs ?? []} timeframes={status?.timeframes ?? []} version={version} />
+          <PairChart pairs={status?.pairs ?? []} timeframes={status?.timeframes ?? []} version={version}
+                     instruments={status?.instruments} />
         </ErrorBoundary>
         {/* Spreads by hour dropped (Edward, 2026-11-25): not needed on the dashboard; the data stays for filters and
             stop modes. Data feeds moved into a pop-up from the top bar. */}

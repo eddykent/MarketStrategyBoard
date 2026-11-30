@@ -13,7 +13,7 @@ from marketstrategyboard.engine.resample import bar_close, complete_bars, resamp
 from marketstrategyboard.engine.signals import gap_asof, pip_size, strength_gap
 from marketstrategyboard.engine.strategy import Strategy, exit_levels, live_strategies
 from marketstrategyboard.engine.strength import Method, currency_strength, pair_scores
-from marketstrategyboard.markets import PAIRS, TIMEFRAMES, instruments, timeframes_from
+from marketstrategyboard.markets import PAIRS, TIMEFRAMES, base_of, instruments, timeframes_from
 
 
 def load_all(cache: CandleCache, pairs=None) -> dict[str, pd.DataFrame]:
@@ -55,6 +55,24 @@ LIVE_HISTORY = 2500
 
 def _live_window(df: pd.DataFrame, recent_bars: int | None) -> pd.DataFrame:
     return df if recent_bars is None else df.iloc[-(recent_bars + LIVE_HISTORY):]
+
+
+def by_base(candles: dict[str, pd.DataFrame], base: str) -> dict[str, dict[str, pd.DataFrame]]:
+    """Instruments grouped by base timeframe: the board's (15m) and the shares' daily one (Kept #153)."""
+    out: dict[str, dict[str, pd.DataFrame]] = {}
+    for p, df in candles.items():
+        out.setdefault(base_of(p, base), {})[p] = df
+    return out
+
+
+def scan_all(base_candles: dict[str, pd.DataFrame], base: str = "15m", method: Method = "rsi",
+             recent_bars: int | None = 1, strategies: list[Strategy] | None = None) -> pd.DataFrame:
+    """scan() each group of instruments on its own base (shares: D and W only), ranked together."""
+    parts = [scan(c, b, method, recent_bars, strategies) for b, c in by_base(base_candles, base).items()]
+    parts = [x for x in parts if not x.empty]
+    if not parts:
+        return pd.DataFrame(columns=SIGNAL_COLUMNS)
+    return pd.concat(parts).sort_values("score", ascending=False)
 
 
 def scan(base_candles: dict[str, pd.DataFrame], base: str = "15m", method: Method = "rsi",
@@ -133,6 +151,8 @@ def _with_filters(ev: pd.DataFrame, method: str) -> list[list[dict]]:
         if higher is not None and not pd.isna(htf):
             checks.append((higher, htf, agree_htf, True))
         for check_tf, value, passed, counts in checks:
+            if pd.isna(value):          # no currency strength (an index, metal or share; or too early): not a check
+                continue
             c = {"kind": "filter", "name": "currency strength", "method": method, "timeframe": check_tf,
                  "value": None if pd.isna(value) else round(float(value), 2), "passed": bool(passed)}
             if not counts:
@@ -167,18 +187,17 @@ def forming_now(base_candles: dict[str, pd.DataFrame], base: str = "15m") -> lis
     """Patterns whose shape is known but not yet confirmed, on every pair and timeframe, right now.
     Uses the same live window as the live scan, so the pattern searches are already memoised."""
     from marketstrategyboard.engine.patterns import forming
-    if not base_candles:
-        return []
-    step = pd.Timedelta(minutes=TIMEFRAMES[base])
-    data_until = max(df.index[-1] for df in base_candles.values()) + step
     out = []
-    for tf in timeframes_from(base):
-        for pair, df in base_candles.items():
-            bars = _live_window(complete_bars(resample(df, tf, base), tf, data_until), 1)
-            if len(bars) < 20:
-                continue
-            for item in forming(bars["high"], bars["low"], bars["close"]):
-                out.append({**item, "pair": pair, "timeframe": tf})
+    for b, group in by_base(base_candles, base).items():         # shares on their daily base
+        step = pd.Timedelta(minutes=TIMEFRAMES[b])
+        data_until = max(df.index[-1] for df in group.values()) + step
+        for tf in timeframes_from(b):
+            for pair, df in group.items():
+                bars = _live_window(complete_bars(resample(df, tf, b), tf, data_until), 1)
+                if len(bars) < 20:
+                    continue
+                for item in forming(bars["high"], bars["low"], bars["close"]):
+                    out.append({**item, "pair": pair, "timeframe": tf})
     return out
 
 

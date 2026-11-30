@@ -26,7 +26,7 @@ from marketstrategyboard.data.base import utc
 from marketstrategyboard.engine.registry import INDICATORS
 from marketstrategyboard.engine.strategy import builtin
 from marketstrategyboard.engine.resample import bar_close, resample
-from marketstrategyboard.markets import INSTRUMENTS, PAIRS, TIMEFRAMES, is_instrument, timeframes_from
+from marketstrategyboard.markets import INSTRUMENTS, PAIRS, TIMEFRAMES, base_of, is_instrument, timeframes_from
 from marketstrategyboard.plugins import LoadedPlugins, discover, register_all
 from marketstrategyboard.risk import latest_prices, plan
 from marketstrategyboard.strategy_store import StrategyError, slug
@@ -98,8 +98,9 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
             "timeframes": list(timeframes_from(state.settings.base_timeframe)),
             "pairs_loaded": len(state.candles),
             "pairs_total": len(state.candles) or len(PAIRS),
-            "instruments": {s: {"name": i.name, "kind": i.kind, "unit": i.unit} for s, i in INSTRUMENTS.items()
-                            if s in state.candles},
+            "instruments": {s: {"name": i.name, "kind": i.kind, "unit": i.unit,
+                                "timeframes": list(timeframes_from(base_of(s, state.settings.base_timeframe)))}
+                            for s, i in INSTRUMENTS.items() if s in state.candles},
             "pairs": sorted(state.candles),
             "data_until": _iso(state.data_until),
             "last_refresh": _iso(state.last_refresh),
@@ -140,7 +141,8 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
             raise HTTPException(404, f"Unknown timeframe {tf}")
         if not state.candles:
             raise HTTPException(404, "No candles yet")
-        return summary(state.candles, tf, state.settings.base_timeframe, bars, lag, top)
+        return summary({p: d for p, d in state.candles.items() if base_of(p, "") == ""},       # not the daily shares
+                       tf, state.settings.base_timeframe, bars, lag, top)
 
     @app.get("/api/spreads")
     def spreads():
@@ -207,7 +209,7 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
         except FileNotFoundError:
             raise HTTPException(404, f"Unknown strategy {strategy!r}")
         try:
-            out = chart_data(base, pair, tf, state.settings.base_timeframe, bars, utc(end) if end else None,
+            out = chart_data(base, pair, tf, base_of(pair, state.settings.base_timeframe), bars, utc(end) if end else None,
                              conditions, [strat], side={"BUY": 1, "SELL": -1}.get(side or ""),
                              filter_strategy=strat, strength=state.strength_history(method), method=method,
                              refs=refs, zones=zones, focus=utc(focus) if focus else None,
@@ -238,7 +240,7 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
         if base is None:
             raise HTTPException(404, f"No data for {pair} yet")
         try:
-            df = resample(base, tf, state.settings.base_timeframe).tail(bars)
+            df = resample(base, tf, base_of(pair, state.settings.base_timeframe)).tail(bars)
         except ValueError as e:
             raise HTTPException(422, str(e))
         return {"pair": pair, "timeframe": tf, "candles": [

@@ -436,6 +436,8 @@ def decision_moves(times: list, changes: list, closes: pd.Series) -> pd.DataFram
     the value exists from T + 1 hour. Decisions without candles around them are left out."""
     ct = pd.DatetimeIndex(closes.index).as_unit("ns").asi8
     lc = np.log(closes.to_numpy(float))
+    if len(ct) > 2 and np.median(np.diff(ct)) >= 20 * 3_600 * 10**9:
+        return _daily_decision_moves(times, changes, ct, lc)
     hour = CB_REACT.value
     out_t, out = [], []
     for t, ch in zip(times, changes):
@@ -456,6 +458,29 @@ def decision_moves(times: list, changes: list, closes: pd.Series) -> pd.DataFram
             continue
         out_t.append(pd.Timestamp(t0 + hour, tz="UTC"))
         out.append({"move": round(float((lc[i1] - lc[i0]) / sd), 3), "change": ch, "time": pd.Timestamp(t0, tz="UTC")})
+    return pd.DataFrame(out, index=pd.DatetimeIndex(out_t)) if out else pd.DataFrame(columns=["move", "change", "time"])
+
+
+def _daily_decision_moves(times, changes, ct, lc) -> pd.DataFrame:
+    """Daily candles (shares): the move from the last close before T to the FIRST close after it (the day that
+    took the decision), over the std of daily moves in the 60 days before; known at that close."""
+    day = 86_400 * 10**9
+    out_t, out = [], []
+    for t, ch in zip(times, changes):
+        t0 = pd.Timestamp(t).as_unit("ns").value
+        i0 = ct.searchsorted(t0, side="right") - 1
+        i1 = ct.searchsorted(t0, side="left")
+        if i1 == i0:
+            i1 += 1
+        if i0 < 0 or i1 >= len(ct) or ct[i1] - t0 > 4 * day:
+            continue
+        past = lc[(ct > ct[i0] - 60 * day) & (ct <= ct[i0])]
+        steps = np.diff(past)
+        if len(steps) < 20 or not steps.std() > 0:
+            continue
+        out_t.append(pd.Timestamp(int(ct[i1]), tz="UTC"))
+        out.append({"move": round(float((lc[i1] - lc[i0]) / steps.std()), 3), "change": ch,
+                    "time": pd.Timestamp(t0, tz="UTC")})
     return pd.DataFrame(out, index=pd.DatetimeIndex(out_t)) if out else pd.DataFrame(columns=["move", "change", "time"])
 
 

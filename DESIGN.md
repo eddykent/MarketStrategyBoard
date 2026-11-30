@@ -1294,3 +1294,26 @@ assumed spread).
   index). 1082 + add-on 161 passed. Live: 39 instruments loaded, all with VIX, risk, events, decisions.
 - Next: step 2 individual shares (Kept #153), step 3 stock filters (Kept #154).
 
+## Shares on a daily base (Kept #153, step 2 of stocks, 2026-11-30)
+
+Edward: "daily will do for now. Stocks might be better for longer term anyway". Market Mood Board downloads daily
+candles from IG for the stocks it follows (13 on 2026-11-30); `stocks.py` copies the FINISHED days (as_of = now) into
+`<cache>/D/<TICKER>.parquet` each refresh and registers each as an `Instrument(kind="stock", base="D", scale=0.01)`.
+
+- Index = the candle's open = when IG's day ended minus a day (London: midnight to midnight London; US "24 Hours":
+  05:00 to 05:00 London), so `bar_close` = when it really ended. US Sunday-night candles fold into Monday.
+- Prices in pence / cents: a point is 1p / 1c, `scale` 0.01 for sizing; spread = the median closing bid/ask gap.
+- `markets.base_of(symbol, default)`; `board.by_base()` groups instruments by base and `scan_all()` scans each group
+  on its own base with its own data_until (shares: D and W only). Used by the live board, forming patterns, the
+  add-on's track records (`service`), the null test and the finder (its instrument list is now every timeframe's,
+  not the first one's; a trigger runs on the timeframes the instrument has).
+- News for shares attaches with a 1-day step; rate decisions use the decision DAY's move on daily candles
+  (`_daily_decision_moves`: last close before T to the first close after, over 60 days of daily moves).
+- Fixed on the way: signals on non-FX instruments got "currency strength" checks with no value, counted as FAILED
+  (every index / share signal would have read "filters against"); empty checks are now left out.
+- API: `/api/status` instruments carry their timeframes; the chart offers shares D and W and their names; asking for
+  1h on a share says "use one of D, W". Live quotes skip shares (not on OANDA).
+- Tests: `test_stocks.py` (Sunday fold, finished days only, registration and spreads, scan on D/W without strength
+  checks, sizing in cents/pence, decision-day move). 1087 + add-on 161 passed. Live: 52 instruments.
+- Next: step 3, stock filters (Kept #154): PEAD (#145), relative strength vs the index, IG sentiment for shares.
+

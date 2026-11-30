@@ -12,11 +12,18 @@ from datetime import datetime, timezone
 
 import pandas as pd
 
-from marketstrategyboard.board import forming_now, load_all, scan, strength_by_timeframe, strength_snapshot
+from marketstrategyboard.board import forming_now, load_all, scan_all, strength_by_timeframe, strength_snapshot
 from marketstrategyboard.config import Settings
 from marketstrategyboard.data import CandleCache, DataSource, make_cache, make_source
 from marketstrategyboard.engine.resample import bar_close
-from marketstrategyboard.markets import TIMEFRAMES
+from marketstrategyboard.markets import INSTRUMENTS, TIMEFRAMES
+from marketstrategyboard.stocks import StockData
+
+
+def _on_oanda(pair: str) -> bool:
+    """OANDA can quote it (shares come from IG through Market Mood Board: no live quote here)."""
+    i = INSTRUMENTS.get(pair)
+    return i is None or bool(i.oanda)
 from marketstrategyboard.signallog import SignalLog
 from marketstrategyboard.strategy_store import StrategyStore
 
@@ -42,6 +49,8 @@ class BoardState:
         self.books = BookStore(settings.cache_folder)
         from marketstrategyboard.commodities import CommodityStore
         self.commodities = CommodityStore(settings.cache_folder)
+        self.stocks = StockData(settings.cache_folder)        # shares, daily (Kept #153)
+        self.stock_report: dict = {}
         # A signal only counts as a LIVE sighting if its candle closed this recently. Older ones
         # (e.g. Friday's daily candle seen on Monday, or anything that closed while MarketStrategyBoard was
         # off) would pair an old signal with today's price; they're left for backfill instead.
@@ -88,12 +97,22 @@ class BoardState:
                 candles = self.commodities.attach(candles, step)
             except Exception:              # optional, like news
                 log.exception("Attaching order/position books failed")
+            # shares (Kept #153): daily candles from Market Mood Board's IG download, on their own daily base
+            if self.news is not None and download:
+                try:
+                    self.stock_report = self.stocks.update(self.news._get)
+                except Exception:
+                    log.exception("Updating shares failed")
+            stock_candles = self.stocks.load_all()
             if self.news is not None:
                 try:
                     step = pd.Timedelta(minutes=TIMEFRAMES[self.settings.base_timeframe])
                     candles = self.news.attach(candles, step)
+                    if stock_candles:
+                        stock_candles = self.news.attach(stock_candles, pd.Timedelta(days=1))
                 except Exception:          # news is optional: never let it stop a refresh
                     log.exception("Attaching news failed")
+            candles = {**candles, **stock_candles}
             full = candles
             board_days = getattr(self.settings, "board_days", None)
             if board_days and board_days < self.settings.history_days and candles:
@@ -167,7 +186,7 @@ class BoardState:
             return
         quotes = {}
         if hasattr(self.source, "quote"):
-            for pair in new["pair"].unique():
+            for pair in [p for p in new["pair"].unique() if _on_oanda(p)]:
                 try:
                     if (q := self.source.quote(pair)) is not None:
                         quotes[pair] = q
@@ -196,7 +215,7 @@ class BoardState:
             new = self.signal_log.unlogged_forming(items)
             quotes = {}
             if new and hasattr(self.source, "quote"):
-                for pair in {it["pair"] for it in new}:
+                for pair in {it["pair"] for it in new if _on_oanda(it["pair"])}:
                     try:
                         if (q := self.source.quote(pair)) is not None:
                             quotes[pair] = q
@@ -247,7 +266,7 @@ class BoardState:
 
     def signals(self, method: str = "rsi", bars: int = 1) -> pd.DataFrame:
         return self._cached(("signals", method, bars),
-                            lambda c: scan(c, self.settings.base_timeframe, method, recent_bars=bars,
+                            lambda c: scan_all(c, self.settings.base_timeframe, method, recent_bars=bars,
                                            strategies=self.strategy_store.live()))
 
     def strategies_changed(self) -> None:

@@ -45,8 +45,8 @@ def _price_currency(pair: str) -> str:
 def pip_value_per_lot(pair: str, account_currency: str, prices: dict[str, float]) -> float | None:
     """What one pip (FX) or point (indices, metals) is worth for one lot (FX: 100,000 units; a CFD: 1 unit)."""
     i = INSTRUMENTS.get(pair)
-    lot = i.lot if i else LOT
-    return convert(lot * pip_size(pair), _price_currency(pair), account_currency, prices)
+    lot, scale = (i.lot, i.scale) if i else (LOT, 1.0)
+    return convert(lot * pip_size(pair) * scale, _price_currency(pair), account_currency, prices)
 
 
 def plan(pair: str, direction: int, entry: float, stop: float, target: float, prices: dict[str, float],
