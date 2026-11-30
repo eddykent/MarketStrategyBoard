@@ -87,3 +87,45 @@ def test_a_decision_on_daily_candles_uses_that_days_move():
     px[k:] *= 1.05                                                       # +5% on the decision day
     d = decision_moves([t], [0.25], pd.Series(px, index=days))
     assert d.index[0] == days[k] and d["move"].iloc[0] > 3            # known at that day's close, a big move
+
+
+def test_relative_strength_reads_the_index_at_the_share_close_and_no_later():
+    from marketstrategyboard.engine.indicators import rel_strength
+    from marketstrategyboard.stocks import attach_index
+    register_stock("QQQQ", "Test", "USD")
+    days = pd.date_range("2026-03-02", periods=40, freq="B", tz="UTC") + pd.Timedelta(hours=5)   # opens 05:00 UTC
+    share = pd.DataFrame({"open": 100.0, "high": 101.0, "low": 99.0, "close": 100 * 1.01 ** np.arange(40), "volume": 1},
+                         index=days)
+    i15 = pd.date_range("2026-03-01", "2026-05-01", freq="15min", tz="UTC")
+    spx = pd.DataFrame({"open": 1.0, "high": 1.0, "low": 1.0, "close": np.arange(len(i15)) + 5000.0, "volume": 1}, index=i15)
+    out = attach_index({"QQQQ": share}, {"SPX500": spx}, pd.Timedelta(minutes=15))["QQQQ"]
+    close0 = days[0] + pd.Timedelta(days=1)                      # the share's first daily close
+    last_known = spx.index[(spx.index + pd.Timedelta(minutes=15)) <= close0][-1]
+    assert out["ext_index"].iloc[0] == pytest.approx(np.log(spx.loc[last_known, "close"]))
+    rs = rel_strength(out["close"], out["ext_index"], 5)
+    expect = 100 * (np.log(out["close"].iloc[-1] / out["close"].iloc[-6]) - (out["ext_index"].iloc[-1] - out["ext_index"].iloc[-6]))
+    assert rs.iloc[-1] == pytest.approx(expect)
+
+
+def test_a_share_gets_ig_client_sentiment():
+    from marketstrategyboard.news import NewsClient
+    register_stock("WWW", "Test", "USD")
+    idx = pd.date_range("2026-11-02", periods=20, freq="B", tz="UTC") + pd.Timedelta(hours=5)
+    df = pd.DataFrame({"open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 1}, index=idx)
+    def get(path, params):
+        if path == "/api/positioning/history" and params.get("instrument") == "WWW":
+            return {"rows": [{"source": "ig", "at": (t + pd.Timedelta(hours=23)).isoformat(), "long_pct": 70.0,
+                              "short_pct": 30.0} for t in idx]}
+        return {}
+    out = NewsClient(getter=get).attach({"WWW": df}, pd.Timedelta(days=1))["WWW"]
+    assert out["news_crowd_ig"].iloc[-1] == 20.0                # 70% long -> +20
+
+
+def test_a_restart_knows_each_shares_currency_before_market_mood_board_answers(tmp_path):
+    sd = StockData(tmp_path)
+    register_stock("LDN1", "London one", "GBP", 1.5)
+    sd.folder.mkdir(parents=True, exist_ok=True)
+    frame(_rows(["2026-11-25", "2026-11-26"], ends_hour=0)).to_parquet(sd.path("LDN1"))
+    sd._save_meta()
+    STOCKS.pop("LDN1"); INSTRUMENTS.pop("LDN1")                     # a fresh start
+    assert "LDN1" in StockData(tmp_path).load_all() and STOCKS["LDN1"].currency == "GBP" and STOCKS["LDN1"].spread == 1.5

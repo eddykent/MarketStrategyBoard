@@ -14,6 +14,7 @@ stock as an instrument with a daily base: it only has D and W timeframes.
 
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 
@@ -60,6 +61,29 @@ def frame(rows: list[dict]) -> pd.DataFrame:
     return normalise(out)
 
 
+# a share's home index for relative strength (Kept #154): by the currency it trades in
+HOME_INDEX = {"USD": "SPX500", "GBP": "UK100"}
+
+
+def attach_index(stock_candles: dict[str, pd.DataFrame], candles: dict[str, pd.DataFrame],
+                 step: pd.Timedelta) -> dict[str, pd.DataFrame]:
+    """Add `ext_index` (log price of the share's home index) to each share's daily candles: the index's last 15m
+    close at or before the share's daily close, so nothing later is seen. NaN without the index."""
+    out = {}
+    for tk, df in stock_candles.items():
+        i = STOCKS.get(tk)
+        idx = candles.get(HOME_INDEX.get(i.currency, "")) if i else None
+        vals = np.full(len(df), np.nan)
+        if idx is not None and len(idx) and len(df):
+            ct = (idx.index + step).as_unit("ns").asi8                  # index candles' CLOSE times
+            want = (df.index + pd.Timedelta(days=1)).as_unit("ns").asi8  # the share's daily close
+            pos = ct.searchsorted(want, side="right") - 1
+            ok = pos >= 0
+            vals[ok] = np.log(idx["close"].to_numpy(float)[pos[ok]])
+        out[tk] = df.assign(ext_index=vals)
+    return out
+
+
 class StockData:
     def __init__(self, cache_folder: Path | str):
         self.folder = Path(cache_folder) / BASE
@@ -88,6 +112,7 @@ class StockData:
         report = {}
         try:
             tickers = self.register(get)
+            self._save_meta()
         except Exception as e:
             self.last_error = f"Market Mood Board's stock candles aren't reachable ({type(e).__name__})"
             return {"error": self.last_error}
@@ -111,8 +136,16 @@ class StockData:
                 report[tk] = f"{len(df)} days to {df.index[-1].date() if len(df) else '-'}"
             except Exception as e:
                 report[tk] = f"error: {type(e).__name__}: {e}"
+        self._save_meta()
         self.last_error = None
         return report
+
+    def _save_meta(self) -> None:
+        """Each share's name, currency and spread next to its candles, so a restart knows them before Market Mood
+        Board answers (found 2026-11-30: London shares were compared with the S&P 500 until the first download)."""
+        self.folder.mkdir(parents=True, exist_ok=True)
+        meta = {tk: {"name": i.name, "currency": i.currency, "spread": i.spread} for tk, i in STOCKS.items()}
+        (self.folder / "stocks.json").write_text(json.dumps(meta, indent=0), encoding="utf-8")
 
     def load(self, ticker: str) -> pd.DataFrame:
         p = self.path(ticker)
@@ -126,8 +159,15 @@ class StockData:
     def load_all(self) -> dict[str, pd.DataFrame]:
         """Every registered stock's cached candles (registering cached ones from their files if needed)."""
         if self.folder.is_dir():
+            try:
+                meta = json.loads((self.folder / "stocks.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                meta = {}
             for p in self.folder.glob("*.parquet"):
-                if p.stem not in STOCKS:
-                    register_stock(p.stem, p.stem, "USD", 0.0)   # until Market Mood Board says more
-        out = {tk: self.load(tk) for tk in STOCKS}
+                m = meta.get(p.stem)
+                if p.stem not in STOCKS and m:
+                    register_stock(p.stem, m.get("name") or p.stem, m.get("currency") or "USD", m.get("spread") or 0.0)
+                elif p.stem not in STOCKS:                # no details yet: skipped until Market Mood Board says more
+                    continue
+        out = {tk: self.load(tk) for tk in STOCKS if self.path(tk).is_file()}
         return {tk: df for tk, df in out.items() if not df.empty}

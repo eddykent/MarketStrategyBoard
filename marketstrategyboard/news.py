@@ -379,6 +379,11 @@ class NewsClient:
         cols.update(decision_columns(known, self.pair_decisions(
             pair, pd.Series(df["close"].to_numpy(float), index=known) if "close" in df else None)))
         cols.update({k: v.to_numpy() for k, v in event_minutes(df.index, self.event_times(pair)).items()})
+        from marketstrategyboard.markets import INSTRUMENTS
+        if getattr(INSTRUMENTS.get(pair), "kind", "") == "stock":       # IG client sentiment for shares (Kept #154)
+            crowd = self.crowd(pair) or {}
+            cols.update({f"news_crowd_{src}": asof_values(known, crowd.get(src), max_age=CROWD_STALE)
+                         for src in CROWD_SOURCES})
         return df.assign(**cols)
 
     def attach(self, candles: dict[str, pd.DataFrame], step: pd.Timedelta) -> dict[str, pd.DataFrame]:

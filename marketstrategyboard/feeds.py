@@ -12,7 +12,7 @@ import time
 import numpy as np
 import pandas as pd
 
-from marketstrategyboard.markets import PAIRS
+from marketstrategyboard.markets import INSTRUMENTS, PAIRS
 
 # column on the candles -> (filter that reads it, where it comes from)
 # fields every pair should have; the others only exist for some pairs (OANDA books: 14 pairs; commodity links: AUD
@@ -36,6 +36,7 @@ FIELDS = {
     "news_crowd_ig": ("Crowd.ig", "Market Mood Board /api/positioning (IG)"),
     "news_crowd_myfxbook": ("Crowd.myfxbook", "Market Mood Board /api/positioning (Myfxbook)"),
     "ext_commodity": ("Commodity", "OANDA commodity candles"),
+    "ext_index": ("RelStrength", "the share's home index (OANDA S&P 500 / FTSE 100)"),
     "news_attention": ("Attention.trends", "Market Mood Board /api/trends (Google Trends)"),
     "news_wiki": ("Attention.wiki", "Market Mood Board /api/research (Wikipedia views)"),
     "news_vix": ("MacroRisk.vix", "Market Mood Board /api/research (FRED VIX)"),
@@ -60,7 +61,9 @@ def summary(candles: dict[str, pd.DataFrame], days: float = 7) -> dict:
     for col, (flt, source) in FIELDS.items():
         per_pair, filled, total = [], 0, 0
         for pair, df in sorted(candles.items()):
-            if df is None or not len(df) or (col in FX_ONLY and pair not in PAIRS):
+            if df is None or not len(df) or (col in FX_ONLY and pair not in PAIRS
+                                             and not (col == "news_crowd_ig" and INSTRUMENTS.get(pair) is not None
+                                                      and INSTRUMENTS[pair].kind == "stock")):
                 continue
             recent = df[df.index >= df.index[-1] - pd.Timedelta(days=days)]
             s = recent[col] if col in recent else pd.Series(np.nan, index=recent.index)

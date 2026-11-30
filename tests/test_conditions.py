@@ -48,6 +48,8 @@ def test_every_indicator_computes_its_named_outputs(name):
         c = c.assign(news_risk=0.3)
     if "news_consensus" in spec.inputs:                              # ...and news clusters
         c = c.assign(news_consensus=0.7, news_stories=4.0)
+    if "ext_index" in spec.inputs:                                   # ...and a share's index (Kept #154)
+        c = c.assign(ext_index=np.log(c["close"]) * 0.9)
     if "ext_commodity" in spec.inputs:                               # ...and commodity prices
         c = c.assign(ext_commodity=np.log(c["close"]))
     if "book_retail" in spec.inputs:                                 # ...and OANDA's books

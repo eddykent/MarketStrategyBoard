@@ -98,7 +98,7 @@ class BoardState:
             except Exception:              # optional, like news
                 log.exception("Attaching order/position books failed")
             # shares (Kept #153): daily candles from Market Mood Board's IG download, on their own daily base
-            if self.news is not None and download:
+            if self.news is not None:                 # a local call to Market Mood Board: every refresh
                 try:
                     self.stock_report = self.stocks.update(self.news._get)
                 except Exception:
@@ -112,6 +112,10 @@ class BoardState:
                         stock_candles = self.news.attach(stock_candles, pd.Timedelta(days=1))
                 except Exception:          # news is optional: never let it stop a refresh
                     log.exception("Attaching news failed")
+            if stock_candles:                          # relative strength vs the home index (Kept #154)
+                from marketstrategyboard.stocks import attach_index
+                stock_candles = attach_index(stock_candles, candles,
+                                             pd.Timedelta(minutes=TIMEFRAMES[self.settings.base_timeframe]))
             candles = {**candles, **stock_candles}
             full = candles
             board_days = getattr(self.settings, "board_days", None)

@@ -42,6 +42,7 @@ for _col in ("news_attention", "news_wiki", "news_vix", "news_credit", "news_str
              "news_cb_move", "news_cb_change", "news_cb_days"):   # Kept #146
     AGG[_col] = "last"
 AGG["book_orders"] = "last"
+AGG["ext_index"] = "last"                        # a share's home index (Kept #154), known at the bar's close
 AGG["news_event_to"] = "first"                   # measured from the bar's open
 AGG["news_event_since"] = "first"
 for _side in ("bid", "ask"):

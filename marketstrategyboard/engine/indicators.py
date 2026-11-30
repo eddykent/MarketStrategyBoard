@@ -405,6 +405,12 @@ def commodity_change(basket: Prices, n: int) -> Prices:
     return 100 * (b - b.shift(n))
 
 
+def rel_strength(close: Prices, index: Prices, n: int) -> Prices:
+    """A share's % move over n candles minus its home index's (Kept #154): above 0 = beating the market."""
+    c, i = np.log(close.astype(float)), index.astype(float)
+    return 100 * ((c - c.shift(n)) - (i - i.shift(n)))
+
+
 def news_volume(ratio: Prices) -> Prices:
     """The pair's news-flow ratio as attached to the candles: passed through."""
     return ratio.astype(float)

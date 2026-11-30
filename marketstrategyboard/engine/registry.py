@@ -223,6 +223,12 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "e.g. USDCAD's is minus oil's move. 'Commodity.change above 1' buys when the base currency's "
               "commodities are rising. Ignored for pairs without a link",
               centre=0),
+    Indicator("RelStrength", ind.rel_strength, ("close", "ext_index"), {"n": 20}, ("value",), "oscillator",
+              "Shares only (Kept #154): the share's % move over n candles minus its home index's (S&P 500 for US "
+              "shares, FTSE 100 for London), the index read at the share's close. Above 0 = beating the market. "
+              "'RelStrength above 0' buys leaders, 'RelStrength(60) below -5' looks for laggards (sells mirror). "
+              "Ignored for anything without an index (currency pairs, indices, metals)",
+              centre=0, bounds=(-50, 50)),
     Indicator("NewsVolume", ind.news_volume, ("news_volume",), {}, ("ratio",), "neutral",
               "News flow about the pair (Market Mood Board): stories in the last 6 hours over the usual 6-hour count "
               "(1 = normal). A spike warns of volatility whichever way the news points: 'NewsVolume below 2' stays "

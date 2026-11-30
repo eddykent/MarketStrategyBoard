@@ -1317,3 +1317,22 @@ candles from IG for the stocks it follows (13 on 2026-11-30); `stocks.py` copies
   checks, sizing in cents/pence, decision-day move). 1087 + add-on 161 passed. Live: 52 instruments.
 - Next: step 3, stock filters (Kept #154): PEAD (#145), relative strength vs the index, IG sentiment for shares.
 
+## Stock filters (Kept #154, started 2026-11-30)
+
+- **RelStrength(n)** (oscillator, default n 20): a share's % move over n candles minus its home index's (S&P 500 for
+  US shares, FTSE 100 for London). `stocks.attach_index` puts `ext_index` (log index price) on each share's daily
+  candles: the index's last 15m close at or before the share's daily close, never later. Ignored for anything without
+  an index. Finder catalogue: above 0, above 5, RelStrength(60) above 0, below -5. Live 30 Nov: RR +6.1 vs the FTSE,
+  AAPL +7.2 vs the S&P over 20 days.
+- **Crowd.ig for shares**: Market Mood Board now reads IG client sentiment for the followed shares too (IG market ids
+  like "AAPL-US"); `news._attach_other` attaches it for shares. Readings only from 30 Nov (IG keeps no history), so
+  it fills as new daily candles close after them. IG's clients are 84-97% long almost every share (Apple 56%): the
+  level says little, its changes may say more.
+- Share details (name, currency, spread) are saved in `<cache>/D/stocks.json`: a restart had compared London shares
+  with the S&P 500 until Market Mood Board answered. Shares are copied from Market Mood Board on every refresh.
+- Fragile test fixed: `test_tuning` compared filter text where parsing spells out default settings.
+- Still to do in #154: PEAD (#145) needs Market Mood Board's earnings history (empty until #97 is confirmed fixed);
+  post-forecast-revision drift is #155 (Alpha Vantage EARNINGS_ESTIMATES works on the free key).
+- Tests: `test_stocks.py` (index read at the close and no later, RelStrength value, sentiment on a share, restart
+  knows the currency). 1094 + add-on 161 + Market Mood Board 248 passed.
+
