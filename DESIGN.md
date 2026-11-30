@@ -1249,3 +1249,23 @@ years of history, unlike news mood):
 - First values (30 Nov): VIX 88th, credit 98th, stress 100th, geopolitical 16th, US uncertainty (7-day) 1st,
   curve +0.25%. Google attention fills once its cool-down ends (18:32 UTC 30 Nov).
 - Not yet tested in a search: run the finder with filter set "all" (walk-forward + null test) before trusting any.
+
+## Post-rate-decision drift filters (Kept #146, built 2026-11-30)
+
+Edward: PEAD-like filters for currencies. The surprise in a central bank decision comes from the market itself, since
+free consensus forecasts don't exist: the pair's move in the first hour after the decision.
+
+- `news.py`: `NewsClient.decisions(currency)` (Market Mood Board `/api/decisions`, holds included) and
+  `pair_decisions(pair, closes)`; `decision_moves()` measures each decision: log move from the last close at or before
+  T to the last close at or before T + 1 h, over the std of hourly log moves in the 20 days before T (closed-market
+  hours dropped). `decision_columns()` attaches, from T + 1 h (when the move is known) for 90 days:
+  `news_cb_move` (z, + = pair rose), `news_cb_change` (base change minus quote change, points), `news_cb_days`.
+- Filters: `RateDecision` (oscillator, outputs move / change; sells mirror) and `SinceDecision` (neutral, days).
+  e.g. drift: `RateDecision.move above 2` and `SinceDecision below 5`; fade: `RateDecision.move below -2` on buys.
+- `resample.AGG`: last (known at the bar's close). `feeds.FIELDS` / `EVERY_PAIR` list them.
+- Tests: `test_news.py` (the move is only known after the hour; later candles can't change it; stale after 90 days;
+  the quote bank's change is signed for the pair), `test_conditions.py` (both filters compute). 1076 passed.
+- Live on 2026-11-30: all 28 pairs filled; latest decisions 25-34 days old; biggest first-hour move -12.3 (RBNZ 28 Oct).
+- BoJ's time isn't fixed: its decision time is the biggest 15m bar 02:00-05:45 UTC that day (from the date check), so
+  its move starts at the reaction. Fine for drift; don't read BoJ's move size as comparable to the others'.
+

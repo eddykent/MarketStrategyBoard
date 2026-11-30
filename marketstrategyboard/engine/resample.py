@@ -38,7 +38,8 @@ AGG["news_crowd_ig"] = "last"
 AGG["news_crowd_myfxbook"] = "last"
 AGG["ext_commodity"] = "last"
 for _col in ("news_attention", "news_wiki", "news_vix", "news_credit", "news_stress", "news_gpr", "news_epu",
-             "news_curve", "news_yield_diff"):          # Kept #126 / #127: known at the bar's close
+             "news_curve", "news_yield_diff",           # Kept #126 / #127: known at the bar's close
+             "news_cb_move", "news_cb_change", "news_cb_days"):   # Kept #146
     AGG[_col] = "last"
 AGG["book_orders"] = "last"
 AGG["news_event_to"] = "first"                   # measured from the bar's open

@@ -250,6 +250,19 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "The US yield curve: 10-year minus 2-year Treasury yield, % (FRED via Market Mood Board). Below 0 = "
               "inverted, often read as a recession warning. 'YieldCurve above 0' keeps to normal curves. The same "
               "for every pair, buys and sells. Ignored when there's no data"),
+    Indicator("RateDecision", ind.rate_decision, ("news_cb_move", "news_cb_change"), {}, ("move", "change"),
+              "oscillator",
+              "The latest central bank decision by either of the pair's currencies (holds count), for post-decision "
+              "drift (Market Mood Board's decision list since Dec 2021, checked against the candles). move = how far "
+              "the pair went in the hour after it, in normal hours' standard deviations (+ = the pair rose); change "
+              "= its rate change for the pair (+ = base bank hiked or quote bank cut, % points; 0 = hold). Counts "
+              "from an hour after the decision, for 90 days. 'RateDecision.move above 2' with 'SinceDecision below 5' "
+              "buys a strong reaction that may keep drifting (sells mirror). Ignored when there's no data",
+              centre=0, bounds=(-20, 20)),
+    Indicator("SinceDecision", ind.passthrough, ("news_cb_days",), {}, ("value",), "neutral",
+              "Days since the latest central bank decision by either of the pair's currencies (from an hour after "
+              "it; empty after 90 days). Pair it with RateDecision: 'SinceDecision below 5' keeps to the days "
+              "after a decision. Same for buys and sells. Ignored when there's no data"),
     Indicator("YieldDiff", ind.passthrough, ("news_yield_diff",), {}, ("value",), "oscillator",
               "Base currency's 10-year government yield minus the quote's, % (OECD monthly via Market Mood Board; "
               "EUR = German Bund), counted about six weeks after the month: a slow carry view next to RateDiff. "

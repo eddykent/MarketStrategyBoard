@@ -60,6 +60,10 @@ def test_every_indicator_computes_its_named_outputs(name):
         c = c.assign(news_curve=0.25)
     if "news_yield_diff" in spec.inputs:
         c = c.assign(news_yield_diff=-0.4)
+    if "news_cb_move" in spec.inputs:                                # ...and central bank decisions (Kept #146)
+        c = c.assign(news_cb_move=2.5, news_cb_change=0.25)
+    if "news_cb_days" in spec.inputs:
+        c = c.assign(news_cb_days=3.0)
     if "news_crowd_ig" in spec.inputs:                               # ...and retail crowd (IG, Myfxbook)
         c = c.assign(news_crowd_ig=22.0, news_crowd_myfxbook=-4.0)
     out = spec.compute(c, tuple(spec.params.values()))

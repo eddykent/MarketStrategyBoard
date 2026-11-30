@@ -425,6 +425,11 @@ def macro_risk(vix: Prices, credit: Prices, stress: Prices, gpr: Prices, epu: Pr
     return tuple(x.astype(float) for x in (vix, credit, stress, gpr, epu))
 
 
+def rate_decision(move: Prices, change: Prices) -> tuple[Prices, Prices]:
+    """The latest central bank decision's first-hour move (z) and rate change for the pair (Kept #146): passed through."""
+    return move.astype(float), change.astype(float)
+
+
 def passthrough(x: Prices) -> Prices:
     """A value attached to the candles by a data feed, unchanged (yield curve, yield differential)."""
     return x.astype(float)

@@ -17,7 +17,7 @@ import pandas as pd
 # and CAD pairs), so there a pair that never had a value isn't a fault, only one that had values and lost them is
 EVERY_PAIR = {"news_mood", "news_consensus", "news_stories", "news_volume", "news_risk", "news_event_to", "news_cot",
               "news_rate_diff", "news_attention", "news_wiki", "news_vix", "news_credit", "news_stress", "news_gpr",
-              "news_epu", "news_curve", "news_yield_diff"}
+              "news_epu", "news_curve", "news_yield_diff", "news_cb_move", "news_cb_change", "news_cb_days"}
 FIELDS = {
     "news_mood": ("NewsMood", "Market Mood Board /api/history"),
     "news_consensus": ("NewsClusters.consensus", "Market Mood Board /api/history"),
@@ -40,6 +40,9 @@ FIELDS = {
     "news_epu": ("MacroRisk.uncertainty", "Market Mood Board /api/research (US policy uncertainty)"),
     "news_curve": ("YieldCurve", "Market Mood Board /api/research (FRED 10y-2y)"),
     "news_yield_diff": ("YieldDiff", "Market Mood Board /api/research (OECD 10y yields)"),
+    "news_cb_move": ("RateDecision.move", "Market Mood Board /api/decisions + the pair's candles"),
+    "news_cb_change": ("RateDecision.change", "Market Mood Board /api/decisions (BIS rates)"),
+    "news_cb_days": ("SinceDecision", "Market Mood Board /api/decisions"),
 }
 
 

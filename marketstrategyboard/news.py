@@ -32,6 +32,11 @@ Two things come in:
                        (trailing percentile, 0 = the year's low, 100 = its high), the same for every pair;
       `news_curve`     the US 10y - 2y yield curve (%), the same for every pair;
       `news_yield_diff` base currency's 10-year government yield minus the quote's (%, monthly): slow carry.
+  * Central bank decisions (Kept #146, Market Mood Board's /api/decisions, holds included), for post-decision drift:
+      `news_cb_move`   how far the pair moved in the hour after the latest decision by either currency's bank, in
+                       standard deviations of a normal hour (+ = the pair rose); counted from decision + 1 hour;
+      `news_cb_change` that decision's rate change for the pair (+ = base bank hiked or quote bank cut, points);
+      `news_cb_days`   days since that decision (from decision + 1 hour, like the others).
 
 The engine stays pure: the board attaches `news_mood` as a price field after loading candles, like bid/ask.
 """
@@ -58,7 +63,8 @@ CACHE_SECONDS = 600
 FAILED_CACHE_SECONDS = 60      # a failed fetch is retried after a minute, not remembered for ten
 NEWS_COLUMNS = ["news_mood", "news_volume", "news_risk", "news_consensus", "news_stories", "news_event_to", "news_event_since", "news_cot", "news_rate_diff",
                 "news_crowd_ig", "news_crowd_myfxbook", "news_attention", "news_wiki", "news_vix", "news_credit",
-                "news_stress", "news_gpr", "news_epu", "news_curve", "news_yield_diff"]
+                "news_stress", "news_gpr", "news_epu", "news_curve", "news_yield_diff", "news_cb_move",
+                "news_cb_change", "news_cb_days"]
 # market-wide research series shown as a trailing 1-year percentile: column -> Market Mood Board series key
 PERCENTILE_SERIES = {"news_vix": "VIX", "news_credit": "HY_SPREAD", "news_stress": "STRESS", "news_gpr": "GPR",
                      "news_epu": "EPU_US"}
@@ -68,6 +74,9 @@ PCT_SMOOTH = {"EPU_US": 7, "GPR": 7}
 ATTN_RECENT, ATTN_USUAL = 3, 60                  # Wikipedia attention: as Market Mood Board's card
 CROWD_SOURCES = ("ig", "myfxbook")
 CROWD_STALE = pd.Timedelta(hours=2)        # 4 missed 30-minute readings
+CB_REACT = pd.Timedelta(hours=1)           # a decision's move is measured over its first hour, and known after it
+CB_VOL_DAYS = 20                           # "a normal hour": the spread of hourly moves over the 20 days before
+CB_STALE = pd.Timedelta(days=90)           # a decision older than this says nothing any more
 
 
 class NewsClient:
@@ -279,6 +288,31 @@ class NewsClient:
 
     # --- on the candles ---------------------------------------------------------------------
 
+    # --- central bank decisions (Kept #146) -------------------------------------------------------------
+
+    def decisions(self, currency: str) -> list[dict]:
+        """One currency's past central bank decisions (holds included), oldest first; None when unreachable."""
+        def fetch():
+            return self._get("/api/decisions", {"currency": currency}).get("decisions", [])
+        return self._cached(f"decisions:{currency}", fetch)
+
+    def pair_decisions(self, pair: str, closes: pd.Series) -> pd.DataFrame | None:
+        """Every decision by either currency's bank, indexed by when its first-hour move is known (decision + 1 h):
+        move (z, + = the pair rose), change (for the pair), time (the decision). `closes` = the pair's closes
+        indexed by each candle's CLOSE time."""
+        base, quote = split_pair(pair)
+        rows = []
+        for cur, sign in ((base, 1.0), (quote, -1.0)):
+            got = self.decisions(cur)
+            if got is None:
+                return None
+            rows += [(pd.Timestamp(d["time"]), sign * d["change"] if d.get("change") is not None else np.nan)
+                     for d in got]
+        if not rows or closes is None or len(closes) < 10:
+            return None
+        rows.sort(key=lambda r: r[0])
+        return decision_moves([r[0] for r in rows], [r[1] for r in rows], closes)
+
     def pair_mood(self, pair: str) -> pd.Series | None:
         base, quote = split_pair(pair)
         mb, mq = self.mood(base), self.mood(quote)
@@ -348,6 +382,8 @@ class NewsClient:
                            news_volume=self._known(self.pair_volume(pair), df.index, step),
                            news_consensus=self._known(None if cl is None else cl["consensus"], df.index, step),
                            news_stories=self._known(None if cl is None else cl["stories"], df.index, step))
+            df = df.assign(**decision_columns(df.index + step, self.pair_decisions(
+                pair, pd.Series(df["close"].to_numpy(float), index=df.index + step) if "close" in df else None)))
             out[pair] = df.assign(news_mood=col, news_cot=asof_values(df.index + step, self.pair_cot(pair)),
                                   news_rate_diff=asof_values(df.index + step, self.pair_rate_diff(pair)),
                                   **{f"news_crowd_{src}": asof_values(df.index + step, (self.crowd(pair) or {}).get(src),
@@ -369,6 +405,56 @@ def asof_values(known_at: pd.DatetimeIndex, s: pd.Series | None, max_age: pd.Tim
             ok &= age <= max_age.total_seconds()
         vals[ok] = s.to_numpy()[pos[ok]]
     return vals
+
+
+def decision_moves(times: list, changes: list, closes: pd.Series) -> pd.DataFrame:
+    """For each decision at time T: the pair's log move from the last close at or before T to the last close at or
+    before T + 1 hour, over the spread (std) of hourly log moves in the 20 days before T. Only closed candles, so
+    the value exists from T + 1 hour. Decisions without candles around them are left out."""
+    ct = pd.DatetimeIndex(closes.index).as_unit("ns").asi8
+    lc = np.log(closes.to_numpy(float))
+    hour = CB_REACT.value
+    out_t, out = [], []
+    for t, ch in zip(times, changes):
+        t0 = pd.Timestamp(t).as_unit("ns").value
+        i0 = ct.searchsorted(t0, side="right") - 1
+        i1 = ct.searchsorted(t0 + hour, side="right") - 1
+        if i0 < 0 or i1 <= i0 or t0 - ct[i0] > 2 * hour or (t0 + hour) - ct[i1] > hour:
+            continue                                   # no candles right before / after (weekend, gap)
+        grid = np.arange(t0 - CB_VOL_DAYS * 86_400 * 10**9, t0 + 1, hour)
+        gi = ct.searchsorted(grid, side="right") - 1
+        g = lc[gi[gi >= 0]]
+        steps = np.diff(g)
+        steps = steps[steps != 0]                      # closed-market hours repeat the last close
+        if len(steps) < 50:
+            continue
+        sd = steps.std()
+        if not sd > 0:
+            continue
+        out_t.append(pd.Timestamp(t0 + hour, tz="UTC"))
+        out.append({"move": round(float((lc[i1] - lc[i0]) / sd), 3), "change": ch, "time": pd.Timestamp(t0, tz="UTC")})
+    return pd.DataFrame(out, index=pd.DatetimeIndex(out_t)) if out else pd.DataFrame(columns=["move", "change", "time"])
+
+
+def decision_columns(known_at: pd.DatetimeIndex, dec: pd.DataFrame | None) -> dict[str, np.ndarray]:
+    """news_cb_move / news_cb_change / news_cb_days at each candle: the latest decision whose first hour had passed
+    by the candle's close; NaN without data or when that decision is older than CB_STALE."""
+    n = len(known_at)
+    nan = {k: np.full(n, np.nan) for k in ("news_cb_move", "news_cb_change", "news_cb_days")}
+    if dec is None or not len(dec):
+        return nan
+    k = pd.DatetimeIndex(known_at).as_unit("ns").asi8
+    idx = pd.DatetimeIndex(dec.index).as_unit("ns").asi8
+    pos = idx.searchsorted(k, side="right") - 1
+    ok = pos >= 0
+    dtime = pd.DatetimeIndex(dec["time"]).as_unit("ns").asi8
+    days = np.full(n, np.nan)
+    days[ok] = (k[ok] - dtime[pos[ok]]) / 86_400e9
+    ok &= days <= CB_STALE / pd.Timedelta(days=1)
+    for col, src in (("news_cb_move", "move"), ("news_cb_change", "change")):
+        nan[col][ok] = dec[src].to_numpy(float)[pos[ok]]
+    nan["news_cb_days"][ok] = np.round(days[ok], 3)
+    return nan
 
 
 def event_minutes(index: pd.DatetimeIndex, events: pd.DatetimeIndex | None) -> dict[str, pd.Series]:

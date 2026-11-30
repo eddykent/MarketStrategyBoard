@@ -326,3 +326,46 @@ def test_wiki_attention_is_last_3_days_over_the_usual():
     nc = NewsClient(getter=research_getter(series))
     assert nc.wiki_attention("EUR").iloc[-1] == 3.0
     assert nc.wiki_attention("USD") is None
+
+
+# --- central bank decisions (Kept #146) ---------------------------------------------------------------------------
+
+def test_decision_move_is_measured_after_the_hour_and_never_before():
+    import numpy as np
+    import pandas as pd
+    from marketstrategyboard.news import decision_columns, decision_moves
+    rng = np.random.default_rng(0)
+    idx = pd.date_range("2024-01-01", periods=96 * 40, freq="15min", tz="UTC")
+    price = 1.10 * np.exp(np.cumsum(rng.normal(0, 0.0004, len(idx))))
+    t = pd.Timestamp("2024-02-01 14:00", tz="UTC")
+    k = idx.get_loc(t)
+    price[k:] *= 1.004                                       # a 0.4% jump in the first 15 minutes after the decision
+    closes = pd.Series(price, index=idx + pd.Timedelta(minutes=15))          # indexed by CLOSE time
+    dec = decision_moves([t], [0.25], closes)
+    assert list(dec.index) == [t + pd.Timedelta(hours=1)] and dec["move"].iloc[0] > 3
+    # a later decision's numbers can't change this one (only candles up to T + 1 h are used)
+    later = closes.copy()
+    later[later.index > t + pd.Timedelta(hours=1)] *= 1.05
+    assert decision_moves([t], [0.25], later)["move"].iloc[0] == dec["move"].iloc[0]
+    cols = decision_columns(closes.index, dec)
+    known = closes.index
+    before = known < t + pd.Timedelta(hours=1)
+    assert np.isnan(cols["news_cb_move"][before]).all()                      # nothing before the hour has passed
+    at = known.get_loc(t + pd.Timedelta(hours=1))
+    assert cols["news_cb_move"][at] == dec["move"].iloc[0] and cols["news_cb_change"][at] == 0.25
+    assert abs(cols["news_cb_days"][at] - 1 / 24) < 1e-3                   # rounded to 3 places
+    stale = known > t + pd.Timedelta(days=90, hours=1)
+    assert np.isnan(cols["news_cb_move"][stale]).all()
+
+
+def test_pair_decisions_sign_the_quote_side():
+    import numpy as np
+    import pandas as pd
+    from marketstrategyboard.news import NewsClient
+    decs = {"EUR": [{"time": "2024-02-01T13:15:00Z", "change": 0.25}],
+            "USD": [{"time": "2024-02-07T19:00:00Z", "change": 0.25}]}
+    c = NewsClient(getter=lambda path, p: {"decisions": decs.get(p["currency"], [])})
+    idx = pd.date_range("2024-01-01", periods=96 * 40, freq="15min", tz="UTC")
+    closes = pd.Series(1.1 + 0.0001 * np.sin(np.arange(len(idx))), index=idx + pd.Timedelta(minutes=15))
+    d = c.pair_decisions("EURUSD", closes)
+    assert list(d["change"]) == [0.25, -0.25]                # a Fed hike is a cut for EURUSD's direction
