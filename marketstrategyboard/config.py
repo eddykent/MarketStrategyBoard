@@ -38,6 +38,7 @@ class Settings:
     news_enabled: bool = True             # [news]: read Market Mood Board's API when it's running
     news_url: str = "http://127.0.0.1:8766"
     news_lag_minutes: float = 15.0
+    instruments: tuple[str, ...] | None = None   # [data] instruments: extras beyond the 28 pairs (None = default)
     source: Path | None = None  # which file these settings were loaded from
 
     def __post_init__(self) -> None:
@@ -105,5 +106,6 @@ def load_settings(path: Path | str | None = None) -> Settings:
         news_enabled=bool(news.get("enabled", defaults.news_enabled)),
         news_url=str(news.get("url", defaults.news_url)),
         news_lag_minutes=float(news.get("lag_minutes", defaults.news_lag_minutes)),
+        instruments=tuple(str(x).upper() for x in data["instruments"]) if "instruments" in data else None,
         source=path,
     )

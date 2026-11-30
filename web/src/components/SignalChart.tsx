@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Chart, type Signal } from "../api";
 import { CONTEXT_AFTER, TF_MINUTES, usePlot } from "../chartFigure";
 import { when } from "../format";
+import { label } from "../instruments";
 
 interface Props {
   signal: Signal;
@@ -42,7 +43,7 @@ export function SignalChart({ signal, timeframes, method }: Props) {
   return (
     <div className="chart-box" onClick={(e) => e.stopPropagation()}>
       <div className="chart-head">
-        <h3>{signal.pair.slice(0, 3)}/{signal.pair.slice(3)} · {tf}</h3>
+        <h3>{label(signal.pair)} · {tf}</h3>
         <div className="chart-tfs" role="group" aria-label="Chart timeframe">
           {timeframes.map((t) => (
             <button key={t} className={t === tf ? "active" : undefined} onClick={() => setTf(t)}>{t}</button>

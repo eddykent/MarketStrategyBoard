@@ -15,7 +15,7 @@ from typing import Callable, Iterable
 import pandas as pd
 
 from marketstrategyboard.data.base import QUOTE_COLUMNS, DataSource, has_quotes, normalise, utc
-from marketstrategyboard.markets import PAIRS, TIMEFRAMES, split_pair
+from marketstrategyboard.markets import PAIRS, TIMEFRAMES, instrument
 
 log = logging.getLogger(__name__)
 
@@ -43,7 +43,7 @@ class CandleCache:
         self._older_done: set[tuple[str, pd.Timestamp]] = set()   # (pair, wanted start) already fetched this run
 
     def path(self, pair: str) -> Path:
-        split_pair(pair)  # validates the pair
+        instrument(pair)  # validates the symbol
         return self.folder / f"{pair}.parquet"
 
     def load(self, pair: str) -> pd.DataFrame:

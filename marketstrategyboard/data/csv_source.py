@@ -12,7 +12,7 @@ from pathlib import Path
 import pandas as pd
 
 from marketstrategyboard.data.base import normalise, utc
-from marketstrategyboard.markets import split_pair
+from marketstrategyboard.markets import instrument
 
 
 class CsvSource:
@@ -22,7 +22,7 @@ class CsvSource:
         self.folder = Path(folder)
 
     def path(self, pair: str, timeframe: str) -> Path:
-        split_pair(pair)  # validates the pair
+        instrument(pair)  # validates the symbol
         return self.folder / f"{pair}_{timeframe}.csv"
 
     def fetch(self, pair: str, timeframe: str, start, end=None) -> pd.DataFrame:

@@ -3,6 +3,7 @@ import type { Signal, Verdict } from "../api";
 import { when } from "../format";
 import { Dialog } from "./Dialog";
 import { VERDICT_TONE, passedCount, signalKey } from "../signalInfo";
+import { label } from "../instruments";
 
 // --- sorting ---------------------------------------------------------------------
 
@@ -237,7 +238,7 @@ export function SignalList({ forming, showForming, onShowForming, sort, onSort, 
                     title={`Not a signal yet: confirms if price closes through ${f.level == null ? "one of its lines"
                       : +f.level.toPrecision(6)} (now ${f.distance_atr.toFixed(2)} ATR away)`}>
                   <td>{f.first_seen ? when(f.first_seen) : "now"}</td>
-                  <td className="pair">{f.pair.slice(0, 3)}/{f.pair.slice(3)}</td>
+                  <td className="pair">{label(f.pair)}</td>
                   <td>{f.timeframe}</td>
                   <td>{f.side > 0 ? <span className="side buy">BUY?</span> : f.side < 0 ? <span className="side sell">SELL?</span>
                        : <span className="muted">either</span>}</td>
@@ -253,7 +254,7 @@ export function SignalList({ forming, showForming, onShowForming, sort, onSort, 
                   <tr key={k} className={`row ${isOpen ? "open" : ""}`} onClick={() => onSelect(isOpen ? null : s)}
                       aria-selected={isOpen}>
                     <td>{when(s.close_time)}</td>
-                    <td className="pair">{s.pair.slice(0, 3)}/{s.pair.slice(3)}</td>
+                    <td className="pair">{label(s.pair)}</td>
                     <td>{s.timeframe}</td>
                     <td><span className={`side ${s.side.toLowerCase()}`}>{s.side}</span></td>
                     <td>{s.signal}</td>

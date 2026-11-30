@@ -17,7 +17,7 @@ import pandas as pd
 from math import nan
 
 from marketstrategyboard.data.base import QUOTE_COLUMNS, normalise, utc
-from marketstrategyboard.markets import split_pair
+from marketstrategyboard.markets import instrument as _instrument
 
 HOSTS = {
     "practice": "https://api-fxpractice.oanda.com",
@@ -79,8 +79,7 @@ class OandaSource:
 
     def quote(self, pair: str) -> tuple[float, float] | None:
         """Latest (bid, ask), from the newest 5-second candle (no account ID needed). None if unavailable."""
-        base, quote = split_pair(pair)
-        candles = self._get(f"/v3/instruments/{base}_{quote}/candles",
+        candles = self._get(f"/v3/instruments/{_instrument(pair).oanda}/candles",
                             {"granularity": "S5", "price": "BA", "count": 1}).get("candles", [])
         if not candles or "bid" not in candles[-1] or "ask" not in candles[-1]:
             return None
@@ -92,8 +91,7 @@ class OandaSource:
         if timeframe not in GRANULARITY:
             raise ValueError(f"OANDA does not support timeframe {timeframe!r}")
         if instrument is None:
-            base, quote = split_pair(pair)
-            instrument = f"{base}_{quote}"
+            instrument = _instrument(pair).oanda
         path = f"/v3/instruments/{instrument}/candles"
         start = utc(start)
         end = utc(end) if end is not None else None

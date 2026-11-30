@@ -13,12 +13,19 @@ from marketstrategyboard.engine.resample import bar_close, complete_bars, resamp
 from marketstrategyboard.engine.signals import gap_asof, pip_size, strength_gap
 from marketstrategyboard.engine.strategy import Strategy, exit_levels, live_strategies
 from marketstrategyboard.engine.strength import Method, currency_strength, pair_scores
-from marketstrategyboard.markets import PAIRS, TIMEFRAMES, timeframes_from
+from marketstrategyboard.markets import PAIRS, TIMEFRAMES, instruments, timeframes_from
 
 
-def load_all(cache: CandleCache, pairs=PAIRS) -> dict[str, pd.DataFrame]:
-    out = {p: cache.load(p) for p in pairs}
+def load_all(cache: CandleCache, pairs=None) -> dict[str, pd.DataFrame]:
+    """Every instrument's cached candles (the 28 pairs plus any extras that have a cache file)."""
+    out = {p: cache.load(p) for p in (pairs if pairs is not None else instruments(None) + _cached_extras(cache))}
     return {p: df for p, df in out.items() if not df.empty}
+
+
+def _cached_extras(cache: CandleCache) -> tuple[str, ...]:
+    """Extras (indices, metals) whose cache file exists: settings decide what's downloaded, this loads what's there."""
+    from marketstrategyboard.markets import EXTRAS
+    return tuple(s for s in EXTRAS if (cache.folder / f"{s}.parquet").exists())
 
 
 def strength_by_timeframe(base_candles: dict[str, pd.DataFrame], base: str = "15m",
@@ -26,7 +33,7 @@ def strength_by_timeframe(base_candles: dict[str, pd.DataFrame], base: str = "15
     """Currency strength history for every dashboard timeframe."""
     result = {}
     for tf in timeframes_from(base):
-        candles = {p: resample(df, tf, base) for p, df in base_candles.items()}
+        candles = {p: resample(df, tf, base) for p, df in base_candles.items() if p in PAIRS}   # currencies only
         result[tf] = currency_strength(pair_scores(candles, method, n))
     return result
 

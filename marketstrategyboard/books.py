@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from marketstrategyboard.markets import split_pair
+from marketstrategyboard.markets import PAIRS, split_pair
 
 log = logging.getLogger(__name__)
 
@@ -106,7 +106,7 @@ class BookStore:
         """Add book_retail / book_orders (each minus 50; NaN where unknown) to each pair's candles."""
         out = {}
         for pair, df in candles.items():
-            b = self.load(pair)
+            b = self.load(pair) if pair in PAIRS else pd.DataFrame()      # OANDA's books are FX only
             known_at = df.index + step
             cols = {}
             for col, name in (("retail_long", "book_retail"), ("orders_long", "book_orders")):

@@ -26,7 +26,7 @@ from marketstrategyboard.data.base import utc
 from marketstrategyboard.engine.registry import INDICATORS
 from marketstrategyboard.engine.strategy import builtin
 from marketstrategyboard.engine.resample import bar_close, resample
-from marketstrategyboard.markets import PAIRS, TIMEFRAMES, timeframes_from
+from marketstrategyboard.markets import INSTRUMENTS, PAIRS, TIMEFRAMES, is_instrument, timeframes_from
 from marketstrategyboard.plugins import LoadedPlugins, discover, register_all
 from marketstrategyboard.risk import latest_prices, plan
 from marketstrategyboard.strategy_store import StrategyError, slug
@@ -97,7 +97,9 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
             "base_timeframe": state.settings.base_timeframe,
             "timeframes": list(timeframes_from(state.settings.base_timeframe)),
             "pairs_loaded": len(state.candles),
-            "pairs_total": len(PAIRS),
+            "pairs_total": len(state.candles) or len(PAIRS),
+            "instruments": {s: {"name": i.name, "kind": i.kind, "unit": i.unit} for s, i in INSTRUMENTS.items()
+                            if s in state.candles},
             "pairs": sorted(state.candles),
             "data_until": _iso(state.data_until),
             "last_refresh": _iso(state.last_refresh),
@@ -195,7 +197,7 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
               news_neutral_max: float = Query(0.7, ge=0, le=1), pattern_order: int | None = Query(None, ge=2, le=40)):
         """Candles + the series a signal's conditions use + signal markers. See marketstrategyboard/chart.py."""
         pair = pair.upper()
-        if pair not in PAIRS:
+        if not is_instrument(pair):
             raise HTTPException(404, f"Unknown pair {pair}")
         base = state.candles.get(pair)
         if base is None:
@@ -228,7 +230,7 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
     @app.get("/api/candles/{pair}")
     def candles(pair: str, tf: str = "1h", bars: int = Query(200, ge=1, le=5000)):
         pair = pair.upper()
-        if pair not in PAIRS:
+        if not is_instrument(pair):
             raise HTTPException(404, f"Unknown pair {pair}")
         if tf not in TIMEFRAMES:
             raise HTTPException(422, f"Unknown timeframe {tf}")

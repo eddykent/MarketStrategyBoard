@@ -4,6 +4,7 @@ import { signed, when } from "../format";
 import { VERDICT_WHY, filterLabel, filterValue, filtersOf } from "../signalInfo";
 import { SignalChart } from "./SignalChart";
 import { TrackRecord } from "./TrackRecord";
+import { label, unit } from "../instruments";
 
 interface Props {
   signal: Signal;
@@ -118,16 +119,16 @@ function PatternMetrics({ signal }: { signal: Signal }) {
 }
 
 /** Levels, pips, reward:risk and position size for one signal. */
-function Plan({ plan: p, side }: { plan: TradePlan; side: "BUY" | "SELL" }) {
+function Plan({ plan: p, side, pair }: { plan: TradePlan; side: "BUY" | "SELL"; pair: string }) {
   return (
     <>
       <table className="plan">
         <tbody>
           <tr><th scope="row">{side === "BUY" ? "Buy" : "Sell"} at</th><td className="mono">{price(p.entry)}</td><td /></tr>
           <tr><th scope="row">Stop</th><td className="mono">{price(p.stop)}</td>
-              <td className="muted">{p.stop_pips} pips</td></tr>
+              <td className="muted">{p.stop_pips} {unit(pair)}</td></tr>
           <tr><th scope="row">Target</th><td className="mono">{price(p.target)}</td>
-              <td className="muted">{p.target_pips} pips</td></tr>
+              <td className="muted">{p.target_pips} {unit(pair)}</td></tr>
           <tr><th scope="row">Reward : risk</th><td>{p.reward_risk == null ? "–" : `${p.reward_risk} : 1`}</td><td /></tr>
           <tr><th scope="row">Size</th><td><strong>{p.lots == null ? "–" : `${p.lots} lots`}</strong></td>
               <td className="muted">{p.lots == null ? "" : `${Math.round(p.lots * 100000).toLocaleString()} units`}</td></tr>
@@ -151,7 +152,7 @@ export function SignalDetail({ signal: s, timeframes, method, onClose }: Props) 
     <section className="card wide signal-detail" aria-label="Selected signal">
       <div className="card-head">
         <h2>
-          <span className={`side ${s.side.toLowerCase()}`}>{s.side}</span> {s.pair.slice(0, 3)}/{s.pair.slice(3)}{" "}
+          <span className={`side ${s.side.toLowerCase()}`}>{s.side}</span> {label(s.pair)}{" "}
           {s.timeframe} · {s.signal}
         </h2>
         <button className="link" onClick={onClose} aria-label="Close the selected signal">Close ✕</button>
@@ -163,7 +164,7 @@ export function SignalDetail({ signal: s, timeframes, method, onClose }: Props) 
           <p>{s.detail} on the {s.timeframe} candle that closed {when(s.close_time)}.</p>
           <p className="muted small">
             {s.style === "momentum" ? "Momentum: expects the move to continue." : "Reversal: expects price to turn."}{" "}
-            Strategy <strong>{s.strategy}</strong> · score {signed(s.score, 0)} · 1 ATR ≈ {s.atr_pips?.toFixed(1) ?? "–"} pips
+            Strategy <strong>{s.strategy}</strong> · score {signed(s.score, 0)} · 1 ATR ≈ {s.atr_pips?.toFixed(1) ?? "–"} {unit(s.pair)}
           </p>
         </div>
         <div>
@@ -186,7 +187,7 @@ export function SignalDetail({ signal: s, timeframes, method, onClose }: Props) 
         </div>
         <div>
           <h3>Plan</h3>
-          {s.plan ? <Plan plan={s.plan} side={s.side} /> : <p className="muted">No plan for this signal.</p>}
+          {s.plan ? <Plan plan={s.plan} side={s.side} pair={s.pair} /> : <p className="muted">No plan for this signal.</p>}
         </div>
       </div>
       <div className="tabs" role="tablist" aria-label="More about this signal">

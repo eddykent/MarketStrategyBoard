@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 from marketstrategyboard.data.base import normalise
-from marketstrategyboard.markets import split_pair
+from marketstrategyboard.markets import PAIRS, split_pair
 
 log = logging.getLogger(__name__)
 
@@ -83,6 +83,8 @@ class CommodityStore:
         return pd.concat(parts, axis=1).ffill().dropna().mean(axis=1)
 
     def pair_basket(self, pair: str) -> pd.Series | None:
+        if pair not in PAIRS:                     # indices and metals have no commodity link (FX only)
+            return None
         base, quote = split_pair(pair)
         b, q = self.basket(base), self.basket(quote)
         if b is None and q is None:

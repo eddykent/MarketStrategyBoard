@@ -4,6 +4,7 @@ import { usePlot } from "../chartFigure";
 import { useStored } from "../useStored";
 import { IndicatorPicker } from "./IndicatorPicker";
 import { ZonePicker } from "./ZonePicker";
+import { label } from "../instruments";
 
 const DEFAULT_INDICATORS = ["EMA(50)", "Bollinger(20,2).upper", "Bollinger(20,2).lower", "RSI(14)"];
 const DEFAULT_PATTERNS = ["DoubleExtreme(5,0.5,1.5).top", "HeadShoulders(5,0.5,1.5).bull"];
@@ -50,7 +51,7 @@ export function PairChart({ pairs, timeframes, version }: Props) {
             Pair
             <select value={pair} onChange={(e) => setPair(e.target.value)}>
               {(pairs.length ? pairs : [pair]).map((p) => (
-                <option key={p} value={p}>{p.slice(0, 3)}/{p.slice(3)}</option>
+                <option key={p} value={p}>{label(p)}</option>
               ))}
             </select>
           </label>

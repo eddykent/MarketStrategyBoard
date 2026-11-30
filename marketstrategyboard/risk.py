@@ -15,7 +15,7 @@ from __future__ import annotations
 import math
 
 from marketstrategyboard.engine.signals import pip_size
-from marketstrategyboard.markets import PAIRS
+from marketstrategyboard.markets import INSTRUMENTS, PAIRS
 
 LOT = 100_000
 
@@ -37,8 +37,16 @@ def convert(amount: float, frm: str, to: str, prices: dict[str, float]) -> float
     return None
 
 
+def _price_currency(pair: str) -> str:
+    i = INSTRUMENTS.get(pair)
+    return i.currency if i else pair[3:]
+
+
 def pip_value_per_lot(pair: str, account_currency: str, prices: dict[str, float]) -> float | None:
-    return convert(LOT * pip_size(pair), pair[3:], account_currency, prices)
+    """What one pip (FX) or point (indices, metals) is worth for one lot (FX: 100,000 units; a CFD: 1 unit)."""
+    i = INSTRUMENTS.get(pair)
+    lot = i.lot if i else LOT
+    return convert(lot * pip_size(pair), _price_currency(pair), account_currency, prices)
 
 
 def plan(pair: str, direction: int, entry: float, stop: float, target: float, prices: dict[str, float],
@@ -65,7 +73,7 @@ def plan(pair: str, direction: int, entry: float, stop: float, target: float, pr
     if wrong_side:
         out["warning"] = "The stop or target is on the wrong side of the entry (check the strategy's exits)."
     elif lots is None:
-        out["warning"] = f"Can't convert {pair[3:]} to {account_currency} for sizing."
+        out["warning"] = f"Can't convert {_price_currency(pair)} to {account_currency} for sizing."
     elif lots < 0.01:
         out["warning"] = "Below the usual minimum size (0.01 lots): the stop is wide for this risk."
     return out

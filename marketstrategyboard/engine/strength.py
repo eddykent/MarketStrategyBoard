@@ -54,6 +54,7 @@ def membership() -> pd.DataFrame:
 
 def currency_strength(scores: pd.DataFrame) -> pd.DataFrame:
     """Turn per-pair scores into per-currency strength (one column per currency)."""
+    scores = scores[[c for c in scores.columns if c in PAIRS]]   # indices and metals have no currencies to score
     m = membership()[scores.columns]           # only the pairs we have
     s = scores.to_numpy()
     have = ~np.isnan(s)

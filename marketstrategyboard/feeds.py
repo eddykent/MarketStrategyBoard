@@ -12,9 +12,14 @@ import time
 import numpy as np
 import pandas as pd
 
+from marketstrategyboard.markets import PAIRS
+
 # column on the candles -> (filter that reads it, where it comes from)
 # fields every pair should have; the others only exist for some pairs (OANDA books: 14 pairs; commodity links: AUD
 # and CAD pairs), so there a pair that never had a value isn't a fault, only one that had values and lost them is
+# filled only for currency pairs: indices and metals have no base/quote currencies (2026-11-30)
+FX_ONLY = {"news_mood", "news_consensus", "news_stories", "news_volume", "news_cot", "news_rate_diff", "news_attention",
+           "news_wiki", "news_yield_diff", "book_retail", "news_crowd_ig", "news_crowd_myfxbook", "ext_commodity"}
 EVERY_PAIR = {"news_mood", "news_consensus", "news_stories", "news_volume", "news_risk", "news_event_to", "news_cot",
               "news_rate_diff", "news_attention", "news_wiki", "news_vix", "news_credit", "news_stress", "news_gpr",
               "news_epu", "news_curve", "news_yield_diff", "news_cb_move", "news_cb_change", "news_cb_days"}
@@ -55,7 +60,7 @@ def summary(candles: dict[str, pd.DataFrame], days: float = 7) -> dict:
     for col, (flt, source) in FIELDS.items():
         per_pair, filled, total = [], 0, 0
         for pair, df in sorted(candles.items()):
-            if df is None or not len(df):
+            if df is None or not len(df) or (col in FX_ONLY and pair not in PAIRS):
                 continue
             recent = df[df.index >= df.index[-1] - pd.Timedelta(days=days)]
             s = recent[col] if col in recent else pd.Series(np.nan, index=recent.index)

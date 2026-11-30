@@ -69,7 +69,9 @@ class BoardState:
         self.refreshing = True
         try:
             if download:
-                results = self.cache.update_all(self.source, self.settings.history_days)
+                from marketstrategyboard.markets import instruments
+                results = self.cache.update_all(self.source, self.settings.history_days,
+                                                instruments(self.settings))
                 self.failed_pairs = [r.pair for r in results if r.error]
                 errors = {r.error for r in results if r.error}
                 self.last_error = "; ".join(sorted(errors)) if errors else None

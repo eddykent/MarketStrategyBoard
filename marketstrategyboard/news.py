@@ -54,7 +54,7 @@ import urllib.request
 import numpy as np
 import pandas as pd
 
-from marketstrategyboard.markets import split_pair
+from marketstrategyboard.markets import PAIRS, exposures, split_pair
 
 log = logging.getLogger(__name__)
 
@@ -91,7 +91,8 @@ class NewsClient:
         self.last_error: str | None = None
 
     def _http_get(self, path: str, params: dict) -> dict:
-        q = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
+        # doseq: a list (e.g. currency=["USD"]) goes as repeated keys, not its Python repr (found 2026-11-30)
+        q = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None}, doseq=True)
         with urllib.request.urlopen(f"{self.url}{path}?{q}", timeout=self.timeout) as r:
             return json.load(r)
 
@@ -151,8 +152,11 @@ class NewsClient:
     def events(self, pair: str, impact: str | None = "high") -> list[dict]:
         """Scheduled releases for either currency of the pair (Market Mood Board's official calendar), sorted by
         time: [{time, currency, title, impact, time_known, source, url}]. Empty when unreachable."""
+        # an index or metal: its home currency's events (Market Mood Board's calendar takes currency=)
+        where = {"pair": pair} if pair in PAIRS else {"currency": [c for c, _ in exposures(pair)]}
+
         def fetch():
-            d = self._get("/api/calendar", {"pair": pair, "impact": impact})
+            d = self._get("/api/calendar", {**where, "impact": impact})
             return sorted(d.get("events", []), key=lambda e: e["time"])
         return self._cached(f"events:{pair}:{impact}", fetch) or []
 
@@ -300,9 +304,8 @@ class NewsClient:
         """Every decision by either currency's bank, indexed by when its first-hour move is known (decision + 1 h):
         move (z, + = the pair rose), change (for the pair), time (the decision). `closes` = the pair's closes
         indexed by each candle's CLOSE time."""
-        base, quote = split_pair(pair)
         rows = []
-        for cur, sign in ((base, 1.0), (quote, -1.0)):
+        for cur, sign in exposures(pair):              # a pair: base +, quote -; an index: its home currency +
             got = self.decisions(cur)
             if got is None:
                 return None
@@ -365,6 +368,19 @@ class NewsClient:
         vals[known_at < s.index[0]] = float("nan")           # no stale values from before the window
         return pd.Series(vals, index=index)
 
+    def _attach_other(self, pair: str, df: pd.DataFrame, step: pd.Timedelta, market_wide: dict) -> pd.DataFrame:
+        """An index or metal (2026-11-30, step 1 of stocks): the per-currency pair features (mood, COT, carry, crowd,
+        attention, yield spread) stay empty; market-wide data, the risk gauge, its home currency's calendar and
+        central bank decisions (the move measured on the instrument itself) are filled in."""
+        known = df.index + step
+        cols = _empty_news(df)
+        cols.update({col: asof_values(known, s) for col, s in market_wide.items()})
+        cols["news_risk"] = self._known(self.risk(), df.index, step).to_numpy()
+        cols.update(decision_columns(known, self.pair_decisions(
+            pair, pd.Series(df["close"].to_numpy(float), index=known) if "close" in df else None)))
+        cols.update({k: v.to_numpy() for k, v in event_minutes(df.index, self.event_times(pair)).items()})
+        return df.assign(**cols)
+
     def attach(self, candles: dict[str, pd.DataFrame], step: pd.Timedelta) -> dict[str, pd.DataFrame]:
         """Add the news columns to each pair's base candles (NaN where unknown). Returns new frames."""
         out = {}
@@ -372,6 +388,9 @@ class NewsClient:
         market_wide["news_curve"] = self.curve()
         for pair, df in candles.items():
             known = df.index + step
+            if pair not in PAIRS:                       # indices and metals: market-wide data, events, decisions
+                out[pair] = self._attach_other(pair, df, step, market_wide)
+                continue
             df = df.assign(news_attention=asof_values(known, self.pair_attention(pair, "trends")),
                            news_wiki=asof_values(known, self.pair_attention(pair, "wiki")),
                            news_yield_diff=asof_values(known, self.pair_yield_diff(pair)),
@@ -390,6 +409,10 @@ class NewsClient:
                                                                       max_age=CROWD_STALE) for src in CROWD_SOURCES},
                                   **event_minutes(df.index, self.event_times(pair)))
         return out
+
+
+def _empty_news(df: pd.DataFrame) -> dict[str, np.ndarray]:
+    return {c: np.full(len(df), np.nan) for c in NEWS_COLUMNS}
 
 
 def asof_values(known_at: pd.DatetimeIndex, s: pd.Series | None, max_age: pd.Timedelta | None = None) -> pd.Series:

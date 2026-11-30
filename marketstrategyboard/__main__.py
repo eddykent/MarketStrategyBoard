@@ -20,7 +20,7 @@ import time
 
 from marketstrategyboard.config import load_settings
 from marketstrategyboard.data import make_cache, make_source
-from marketstrategyboard.markets import PAIRS
+from marketstrategyboard.markets import PAIRS, instruments
 
 
 def _fmt(ts) -> str:
@@ -29,7 +29,7 @@ def _fmt(ts) -> str:
 
 def cmd_update(args, settings) -> int:
     source, cache = make_source(settings), make_cache(settings)
-    pairs = [p.upper() for p in args.pairs] or list(PAIRS)
+    pairs = [p.upper() for p in args.pairs] or list(instruments(settings))
     print(f"Updating {len(pairs)} pair(s) from {source.name} ({settings.base_timeframe}) into {cache.folder}")
     t0 = time.perf_counter()
 
@@ -147,7 +147,7 @@ def cmd_log(args, settings) -> int:
 def cmd_spreads(args, settings) -> int:
     cache = make_cache(settings)
     backfill = bool(args.pairs) and args.pairs[0].lower() == "backfill"
-    pairs = [p.upper() for p in args.pairs[1 if backfill else 0:]] or list(PAIRS)
+    pairs = [p.upper() for p in args.pairs[1 if backfill else 0:]] or list(instruments(settings))
     if backfill:
         source = make_source(settings)
         t0 = time.perf_counter()
@@ -204,7 +204,7 @@ def cmd_books(args, settings) -> int:
     from marketstrategyboard.books import BookStore
     store = BookStore(settings.cache_folder)
     backfill = bool(args.pairs) and args.pairs[0].lower() == "backfill"
-    pairs = [p.upper() for p in args.pairs[1 if backfill else 0:]] or list(PAIRS)
+    pairs = [p.upper() for p in args.pairs[1 if backfill else 0:]] or list(instruments(settings))
     if backfill:
         if settings.provider != "oanda":
             print("Order/position books come from OANDA: set provider = 'oanda'.")

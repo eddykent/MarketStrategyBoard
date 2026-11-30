@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Signal, type StrategyStats, type TrackRecordResult } from "../api";
+import { label } from "../instruments";
 
 const pct = (v: number | null | undefined) => (v == null ? "–" : `${Math.round(v * 100)}%`);
 
@@ -28,7 +29,7 @@ export function TrackRecord({ signal }: { signal: Signal }) {
     return () => { alive = false; };
   }, [signal]);
 
-  const where = `${signal.pair.slice(0, 3)}/${signal.pair.slice(3)} ${signal.timeframe}`;
+  const where = `${label(signal.pair)} ${signal.timeframe}`;
   return (
     <div>
       <h3>Track record</h3>

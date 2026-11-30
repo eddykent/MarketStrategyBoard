@@ -29,7 +29,8 @@ HORIZONS = {"1h": pd.Timedelta(hours=1), "4h": pd.Timedelta(hours=4), "1d": pd.T
 
 def currency_indices(candles: dict[str, pd.DataFrame]) -> pd.DataFrame:
     """Log index per currency (0 at the start) from the 28 pairs' closes."""
-    closes = pd.DataFrame({p: np.log(df["close"]) for p, df in candles.items() if len(df)}).sort_index().ffill()
+    closes = pd.DataFrame({p: np.log(df["close"]) for p, df in candles.items()
+                           if len(df) and p in PAIRS}).sort_index().ffill()
     out = {}
     for c in CURRENCIES:
         parts = []

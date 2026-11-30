@@ -89,13 +89,18 @@ def detect(candles: pd.DataFrame) -> pd.DataFrame:
 
 
 def pip_size(pair: str) -> float:
-    """0.01 for JPY-quoted pairs, else 0.0001."""
-    return 0.01 if pair.endswith("JPY") else 0.0001
+    """0.01 for JPY-quoted pairs, else 0.0001; a point for indices (see markets.INSTRUMENTS)."""
+    from marketstrategyboard.markets import pip_size as size
+    return size(pair)
 
 
 def strength_gap(strength: pd.DataFrame, pair: str) -> pd.Series:
-    """Base strength minus quote strength. Positive = conditions favour buying the pair."""
-    return strength[pair[:3]] - strength[pair[3:]]
+    """Base strength minus quote strength. Positive = conditions favour buying the pair. Unknown (NaN) for
+    instruments that aren't currency pairs (an index has no 'base' and 'quote' currency)."""
+    b, q = pair[:3], pair[3:]
+    if b not in strength.columns or q not in strength.columns or len(pair) != 6:
+        return pd.Series(float("nan"), index=strength.index)
+    return strength[b] - strength[q]
 
 
 def gap_asof(gap: pd.Series, gap_close_times: pd.DatetimeIndex, at: pd.DatetimeIndex) -> np.ndarray:

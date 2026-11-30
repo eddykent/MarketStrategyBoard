@@ -1269,3 +1269,28 @@ free consensus forecasts don't exist: the pair's move in the first hour after th
 - BoJ's time isn't fixed: its decision time is the biggest 15m bar 02:00-05:45 UTC that day (from the date check), so
   its move starts at the reaction. Fine for drift; don't read BoJ's move size as comparable to the others'.
 
+## Instruments beyond FX: step 1 of stocks (Kept #152, built 2026-11-30)
+
+`markets.py` now has an `Instrument` table: the 28 pairs plus SPX500, NAS100, US30, UK100, DE30, JP225, AU200,
+XAUUSD, XAGUSD, BCOUSD, WTIUSD (all with 5 years of 15m bid/ask at OANDA on this account; DE40 is still DE30 there).
+The code keeps saying "pair" for any symbol. Per instrument: OANDA name, price currency (sizing), home currency (news,
+calendar, decisions), pip/point, lot (FX 100,000; CFDs 1) and a typical spread (OANDA's median, for the add-on's
+assumed spread).
+
+- `instruments(settings)`: the 28 pairs + the extras in `[data] instruments = [...]`; default every extra with OANDA,
+  none with CSV (sample data). `load_all` also loads any extra whose cache file exists.
+- FX-only (empty for indices/metals): currency strength (`currency_strength` drops non-pairs; `strength_gap` is NaN),
+  reactions, OANDA books, commodity link, news mood/clusters/volume, COT, carry, crowd, attention, yield spread.
+  `feeds.FX_ONLY` keeps the health panel from calling them patchy.
+- Filled for all: market-wide research (VIX...), risk mood, the home currency's calendar (`/api/calendar?currency=`)
+  and rate decisions (`exposures()`: a pair = base +, quote -; others = home +; the move is measured on the
+  instrument itself).
+- Risk: `pip_value_per_lot` uses the instrument's lot and price currency (one S&P point for one unit = $1).
+- Add-on: the finder takes any instrument (`pairs` option, presets list loaded instruments with names); track record's
+  `assumed_spread` uses the instrument's typical spread.
+- Web: `instruments.ts` `label()` ("S&P 500", "EUR/USD") and `unit()` (pips / points).
+- Bug found on the way: `NewsClient._http_get` sent list parameters as their Python repr; now `doseq=True`.
+- Tests: `test_instruments.py` (table, which load, strength NaN, sizing from GBP, news for an index, a scan with an
+  index). 1082 + add-on 161 passed. Live: 39 instruments loaded, all with VIX, risk, events, decisions.
+- Next: step 2 individual shares (Kept #153), step 3 stock filters (Kept #154).
+
