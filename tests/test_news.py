@@ -272,3 +272,57 @@ def test_crowd_filter_uses_both_sources_and_mirrors_for_sells():
     h = resample(c, "1h")
     assert h["news_crowd_myfxbook"].iloc[0] == -10.0        # the value known at the bar's close
     assert not Condition.parse("Crowd.both below -15").evaluate(Evaluator(candles())).any()   # no data: blocks
+
+
+# --- Kept #126 / #127: attention and research data -------------------------------------------------------------
+
+def research_getter(series: dict, trends: dict | None = None):
+    """series: key -> [(date, value, available_at)]; trends: code -> [(available_at, attention)]."""
+    def g(path, params):
+        if path == "/api/research":
+            pts = series.get(params["series"], [])
+            return {"points": [{"date": d, "value": v, "available_at": a} for d, v, a in pts]}
+        if path == "/api/trends":
+            return {"points": [{"available_at": a, "attention": x} for a, x in (trends or {}).get(params["instrument"], [])]}
+        if path == "/api/history":
+            return {"times": [], "mood": []}
+        return {"findings": [], "events": [], "weeks": [], "changes": [], "rows": []}
+    return g
+
+
+def test_research_columns_count_from_available_at():
+    day = lambda i: (T0 - pd.Timedelta(days=400) + pd.Timedelta(days=i))         # noqa: E731
+    vix = [(day(i).isoformat(), 10.0 + ((i + 1) % 7), (day(i) + pd.Timedelta(days=2)).isoformat()) for i in range(399)]
+    vix.append((day(399).isoformat(), 99.0, "2026-03-02T01:00:00Z"))             # a spike, known at 01:00
+    series = {"VIX": vix,
+              "CURVE": [("2026-02-27", -0.1, "2026-03-01T00:00:00Z"), ("2026-03-01", 0.2, "2026-03-02T00:30:00Z")],
+              "LT_EUR": [("2026-01-01", 3.4, "2026-02-15T00:00:00Z")], "LT_USD": [("2026-01-01", 4.2, "2026-02-15T00:00:00Z")]}
+    df = NewsClient(getter=research_getter(series)).attach({"EURUSD": candles()}, STEP)["EURUSD"]
+    assert df["news_vix"][pd.Timestamp("2026-03-02 00:30", tz="UTC")] < 100        # closes 00:45: spike not known yet
+    assert df["news_vix"][pd.Timestamp("2026-03-02 00:45", tz="UTC")] == 100.0      # closes 01:00: top of its year
+    assert df["news_curve"][pd.Timestamp("2026-03-02 00:00", tz="UTC")] == -0.1
+    assert df["news_curve"][pd.Timestamp("2026-03-02 00:15", tz="UTC")] == 0.2      # closes 00:30
+    assert (df["news_yield_diff"] == -0.8).all()                                    # EUR 3.4 - USD 4.2
+    assert df["news_stress"].isna().all()                                           # no data: unknown, not 0
+
+
+def test_attention_takes_the_busier_currency_and_drives_the_filter():
+    trends = {"EUR": [("2026-03-01T00:00:00Z", 0.9)], "USD": [("2026-03-01T00:00:00Z", 1.2),
+                                                             ("2026-03-02T02:00:00Z", 2.4)]}
+    df = candles(n=4 * 4)
+    out = NewsClient(getter=research_getter({}, trends)).attach({"EURUSD": df}, STEP)["EURUSD"]
+    assert out["news_attention"][pd.Timestamp("2026-03-02 00:00", tz="UTC")] == 1.2
+    assert out["news_attention"][pd.Timestamp("2026-03-02 01:45", tz="UTC")] == 2.4     # closes 02:00
+    calm = Condition.parse("Attention.trends below 1.5").evaluate(Evaluator(out))
+    assert calm[pd.Timestamp("2026-03-02 00:00", tz="UTC")] and not calm[pd.Timestamp("2026-03-02 02:00", tz="UTC")]
+    assert str(Condition.parse("Attention.trends below 1.5").mirrored()) == "Attention().trends below 1.5"   # neutral
+
+
+def test_wiki_attention_is_last_3_days_over_the_usual():
+    days = pd.date_range("2025-12-01", periods=90, freq="D", tz="UTC")
+    views = [100.0] * 87 + [300.0, 300.0, 300.0]
+    series = {f"WIKI_{c}": [(d.isoformat(), v, (d + pd.Timedelta(days=2)).isoformat()) for d, v in zip(days, views)]
+              for c in ("EUR",)}
+    nc = NewsClient(getter=research_getter(series))
+    assert nc.wiki_attention("EUR").iloc[-1] == 3.0
+    assert nc.wiki_attention("USD") is None

@@ -1225,3 +1225,27 @@ every pattern had 176,736 "signals" and huge t-values; fixed with dropna (the bo
   `/api/sentiment` (0.1-0.5 s); the board now fetches every pair's news in the background after each refresh
   (`AppState._warm_news`). After a restart: track record 0.02 s, signal chart 0.09 s. Not touched: the signal
   history card's results (~5 s first time).
+
+
+## Attention and research-data filters (Kept #126 / #127, built 2026-11-30)
+
+Market Mood Board's new data on the candles (`news.py`, each value counted from Market Mood Board's `available_at`),
+and four filters (`registry.py`), searched by the finder (add-on `catalogue.py` FILTER_OVERRIDES: these feeds have
+years of history, unlike news mood):
+
+| Filter | Columns | What |
+|---|---|---|
+| `Attention.trends` / `.wiki` | `news_attention`, `news_wiki` | searches / page views now over usual (1 = normal), the busier of the pair's two currencies |
+| `MacroRisk.vix / credit / stress / geopolitical / uncertainty` | `news_vix` ... `news_epu` | trailing 1-year percentile (0-100), market-wide; GPR and US EPU as a 7-day average first (single days jump: EPU 69 then 541 on 28-29 Nov) |
+| `YieldCurve` | `news_curve` | US 10y - 2y, % |
+| `YieldDiff` | `news_yield_diff` | base 10-year yield - quote's, % (monthly, ~6 weeks late): slow carry, mirrored for sells |
+
+- Finder filter set "all" now tries: Attention trends/wiki below/above 1.5; MacroRisk.vix below/above 80, credit,
+  stress, geopolitical, uncertainty below 80; YieldCurve above/below 0; YieldDiff above 0 / above 1 (each on the
+  same timeframe and the next one up: 28 entries).
+- Missing data passes (as for every feed): before a series' history starts, the filter doesn't block.
+- Found while wiring it: Market Mood Board's card showed values before their `available_at` (no as_of = all
+  points); fixed there (no as_of = now), so the card and the filters always agree.
+- First values (30 Nov): VIX 88th, credit 98th, stress 100th, geopolitical 16th, US uncertainty (7-day) 1st,
+  curve +0.25%. Google attention fills once its cool-down ends (18:32 UTC 30 Nov).
+- Not yet tested in a search: run the finder with filter set "all" (walk-forward + null test) before trusting any.

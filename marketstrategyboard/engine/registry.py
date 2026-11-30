@@ -233,6 +233,28 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "matters for risk pairs: 'RiskMood above 0.1' buys AUDJPY in a risk-on market (sells mirror). "
               "Ignored when there's no news",
               centre=0, bounds=(-3, 3)),
+    Indicator("Attention", ind.attention, ("news_attention", "news_wiki"), {}, ("trends", "wiki"), "neutral",
+              "How much people are looking at the pair's currencies now versus usual (Market Mood Board), the busier "
+              "of the two: trends = Google searches, wiki = Wikipedia page views (last 3 days over the 60 before). "
+              "1 = normal, 2 = twice the usual. Not a direction: a warning of bigger moves and news. 'Attention."
+              "trends below 1.5' stays out of the crowd, 'Attention.wiki above 1.5' looks for it. Same for buys and "
+              "sells. Ignored when there's no data"),
+    Indicator("MacroRisk", ind.macro_risk, ("news_vix", "news_credit", "news_stress", "news_gpr", "news_epu"), {},
+              ("vix", "credit", "stress", "geopolitical", "uncertainty"), "neutral",
+              "Where market-wide risk sits in its last year (Market Mood Board research data), as a percentile: 0 = "
+              "the year's calmest, 100 = its most stressed. vix = VIX, credit = high-yield spread, stress = St. Louis "
+              "financial stress, geopolitical = geopolitical risk index, uncertainty = US policy uncertainty (these two "
+              "daily indices as a 7-day average: single days jump around). Each value counts from when it was published. 'MacroRisk.vix below 80' avoids stressed markets. The same "
+              "for every pair, buys and sells. Ignored when there's no data"),
+    Indicator("YieldCurve", ind.passthrough, ("news_curve",), {}, ("value",), "neutral",
+              "The US yield curve: 10-year minus 2-year Treasury yield, % (FRED via Market Mood Board). Below 0 = "
+              "inverted, often read as a recession warning. 'YieldCurve above 0' keeps to normal curves. The same "
+              "for every pair, buys and sells. Ignored when there's no data"),
+    Indicator("YieldDiff", ind.passthrough, ("news_yield_diff",), {}, ("value",), "oscillator",
+              "Base currency's 10-year government yield minus the quote's, % (OECD monthly via Market Mood Board; "
+              "EUR = German Bund), counted about six weeks after the month: a slow carry view next to RateDiff. "
+              "'YieldDiff above 0.5' buys pairs whose base pays more (sells mirror). Ignored when there's no data",
+              centre=0, bounds=(-10, 10)),
     Indicator("NewsClusters", ind.news_clusters, ("news_consensus", "news_stories"), {}, ("consensus", "stories"),
               "neutral",
               "How one-sided the pair's recent news is (Market Mood Board v0.5: same story across sources counted once, last few hours weigh most): "

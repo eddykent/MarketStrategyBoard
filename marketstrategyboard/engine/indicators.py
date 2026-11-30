@@ -415,6 +415,21 @@ def risk_mood(risk: Prices) -> Prices:
     return risk.astype(float)
 
 
+def attention(trends: Prices, wiki: Prices) -> tuple[Prices, Prices]:
+    """Google Trends and Wikipedia attention as attached to the candles (Kept #126): passed through."""
+    return trends.astype(float), wiki.astype(float)
+
+
+def macro_risk(vix: Prices, credit: Prices, stress: Prices, gpr: Prices, epu: Prices) -> tuple[Prices, ...]:
+    """Market-wide risk percentiles as attached to the candles (Kept #127): passed through."""
+    return tuple(x.astype(float) for x in (vix, credit, stress, gpr, epu))
+
+
+def passthrough(x: Prices) -> Prices:
+    """A value attached to the candles by a data feed, unchanged (yield curve, yield differential)."""
+    return x.astype(float)
+
+
 def news_clusters(consensus: Prices, stories: Prices) -> tuple[Prices, Prices]:
     """The pair's news consensus and story count as attached to the candles: passed through."""
     return consensus.astype(float), stories.astype(float)

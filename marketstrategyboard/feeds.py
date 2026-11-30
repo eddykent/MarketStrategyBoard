@@ -16,7 +16,8 @@ import pandas as pd
 # fields every pair should have; the others only exist for some pairs (OANDA books: 14 pairs; commodity links: AUD
 # and CAD pairs), so there a pair that never had a value isn't a fault, only one that had values and lost them is
 EVERY_PAIR = {"news_mood", "news_consensus", "news_stories", "news_volume", "news_risk", "news_event_to", "news_cot",
-              "news_rate_diff"}
+              "news_rate_diff", "news_attention", "news_wiki", "news_vix", "news_credit", "news_stress", "news_gpr",
+              "news_epu", "news_curve", "news_yield_diff"}
 FIELDS = {
     "news_mood": ("NewsMood", "Market Mood Board /api/history"),
     "news_consensus": ("NewsClusters.consensus", "Market Mood Board /api/history"),
@@ -30,6 +31,15 @@ FIELDS = {
     "news_crowd_ig": ("Crowd.ig", "Market Mood Board /api/positioning (IG)"),
     "news_crowd_myfxbook": ("Crowd.myfxbook", "Market Mood Board /api/positioning (Myfxbook)"),
     "ext_commodity": ("Commodity", "OANDA commodity candles"),
+    "news_attention": ("Attention.trends", "Market Mood Board /api/trends (Google Trends)"),
+    "news_wiki": ("Attention.wiki", "Market Mood Board /api/research (Wikipedia views)"),
+    "news_vix": ("MacroRisk.vix", "Market Mood Board /api/research (FRED VIX)"),
+    "news_credit": ("MacroRisk.credit", "Market Mood Board /api/research (FRED high-yield spread)"),
+    "news_stress": ("MacroRisk.stress", "Market Mood Board /api/research (FRED St. Louis stress)"),
+    "news_gpr": ("MacroRisk.geopolitical", "Market Mood Board /api/research (geopolitical risk)"),
+    "news_epu": ("MacroRisk.uncertainty", "Market Mood Board /api/research (US policy uncertainty)"),
+    "news_curve": ("YieldCurve", "Market Mood Board /api/research (FRED 10y-2y)"),
+    "news_yield_diff": ("YieldDiff", "Market Mood Board /api/research (OECD 10y yields)"),
 }
 
 

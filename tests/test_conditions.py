@@ -52,6 +52,14 @@ def test_every_indicator_computes_its_named_outputs(name):
         c = c.assign(ext_commodity=np.log(c["close"]))
     if "book_retail" in spec.inputs:                                 # ...and OANDA's books
         c = c.assign(book_retail=20.0, book_orders=-5.0)
+    if "news_attention" in spec.inputs:                              # ...and attention (Kept #126)
+        c = c.assign(news_attention=1.3, news_wiki=0.9)
+    if "news_vix" in spec.inputs:                                    # ...and research data (Kept #127)
+        c = c.assign(news_vix=85.0, news_credit=60.0, news_stress=40.0, news_gpr=10.0, news_epu=95.0)
+    if "news_curve" in spec.inputs:
+        c = c.assign(news_curve=0.25)
+    if "news_yield_diff" in spec.inputs:
+        c = c.assign(news_yield_diff=-0.4)
     if "news_crowd_ig" in spec.inputs:                               # ...and retail crowd (IG, Myfxbook)
         c = c.assign(news_crowd_ig=22.0, news_crowd_myfxbook=-4.0)
     out = spec.compute(c, tuple(spec.params.values()))

@@ -23,6 +23,15 @@ Two things come in:
     not frozen at its last value). A pair only listed the other way round is flipped.
   * `news_rate_diff` on the candles: the base currency's central bank policy rate minus the quote's (% a year,
     from the BIS via Market Mood Board): the carry. Each change counts from the end of the day it took effect.
+  * Attention and research data (Kept #126 / #127, Market Mood Board's /api/trends and /api/research), each value
+    counted from its `available_at` (Market Mood Board works out when it could first be known):
+      `news_attention` Google Trends attention (searches now / usual, 1 = normal), the busier of the two currencies;
+      `news_wiki`      the same from Wikipedia page views (last 3 days / median of the 60 before);
+      `news_vix`, `news_credit`, `news_stress`, `news_gpr`, `news_epu`: where VIX, the high-yield spread, the St.
+                       Louis stress index, geopolitical risk and US policy uncertainty sit in their last year
+                       (trailing percentile, 0 = the year's low, 100 = its high), the same for every pair;
+      `news_curve`     the US 10y - 2y yield curve (%), the same for every pair;
+      `news_yield_diff` base currency's 10-year government yield minus the quote's (%, monthly): slow carry.
 
 The engine stays pure: the board attaches `news_mood` as a price field after loading candles, like bid/ask.
 """
@@ -48,7 +57,15 @@ DEFAULT_URL = "http://127.0.0.1:8766"
 CACHE_SECONDS = 600
 FAILED_CACHE_SECONDS = 60      # a failed fetch is retried after a minute, not remembered for ten
 NEWS_COLUMNS = ["news_mood", "news_volume", "news_risk", "news_consensus", "news_stories", "news_event_to", "news_event_since", "news_cot", "news_rate_diff",
-                "news_crowd_ig", "news_crowd_myfxbook"]
+                "news_crowd_ig", "news_crowd_myfxbook", "news_attention", "news_wiki", "news_vix", "news_credit",
+                "news_stress", "news_gpr", "news_epu", "news_curve", "news_yield_diff"]
+# market-wide research series shown as a trailing 1-year percentile: column -> Market Mood Board series key
+PERCENTILE_SERIES = {"news_vix": "VIX", "news_credit": "HY_SPREAD", "news_stress": "STRESS", "news_gpr": "GPR",
+                     "news_epu": "EPU_US"}
+PCT_WINDOW, PCT_MIN_POINTS = "365D", 40          # weekly stress has ~52 points a year
+# daily news-based indices jump day to day (US uncertainty 69 then 541 on 28-29 Nov 2026): a 7-point average first
+PCT_SMOOTH = {"EPU_US": 7, "GPR": 7}
+ATTN_RECENT, ATTN_USUAL = 3, 60                  # Wikipedia attention: as Market Mood Board's card
 CROWD_SOURCES = ("ig", "myfxbook")
 CROWD_STALE = pd.Timedelta(hours=2)        # 4 missed 30-minute readings
 
@@ -190,6 +207,76 @@ class NewsClient:
             return out
         return self._cached(f"crowd:{pair}", fetch)
 
+    # --- attention and research data (Kept #126 / #127) ---------------------------------------
+
+    def research(self, key: str) -> pd.DataFrame | None:
+        """One research series' points: columns date (the period) and value, indexed by available_at."""
+        def fetch():
+            pts = self._get("/api/research", {"series": key}).get("points", [])
+            return pd.DataFrame({"date": pd.to_datetime([p["date"] for p in pts], utc=True),
+                                 "value": [float(p["value"]) for p in pts]},
+                                index=pd.to_datetime([p["available_at"] for p in pts], utc=True)).sort_index()
+        return self._cached(f"research:{key}", fetch)
+
+    def percentile(self, key: str) -> pd.Series | None:
+        """Where each value sat in the year before it (trailing, by period date): 0 = the year's low, 100 = its high,
+        indexed by when it became known."""
+        df = self.research(key)
+        if df is None or df.empty:
+            return None
+        s = pd.Series(df["value"].to_numpy(), index=pd.DatetimeIndex(df["date"]))
+        if key in PCT_SMOOTH:
+            s = s.rolling(PCT_SMOOTH[key], min_periods=PCT_SMOOTH[key]).mean()
+        pct = s.rolling(PCT_WINDOW, min_periods=PCT_MIN_POINTS).apply(lambda w: 100.0 * (w <= w[-1]).mean(), raw=True)
+        return pd.Series(pct.to_numpy(), index=df.index).dropna().round(1)
+
+    def wiki_attention(self, code: str) -> pd.Series | None:
+        """Wikipedia attention for one instrument: mean of the last 3 days over the median of the 60 before."""
+        df = self.research(f"WIKI_{code}")
+        if df is None or df.empty:
+            return None
+        v = pd.Series(df["value"].to_numpy(), index=df.index)
+        usual = v.shift(ATTN_RECENT).rolling(ATTN_USUAL, min_periods=ATTN_USUAL).median()
+        return (v.rolling(ATTN_RECENT).mean() / usual.where(usual > 0)).dropna().round(3)
+
+    def trends_attention(self, code: str) -> pd.Series | None:
+        """Google Trends attention for one instrument over time (Market Mood Board's history: weekly, then daily)."""
+        def fetch():
+            pts = self._get("/api/trends", {"instrument": code, "history": "true"}).get("points", [])
+            return pd.Series([float(p["attention"]) for p in pts], dtype="float64",
+                             index=pd.to_datetime([p["available_at"] for p in pts], utc=True)).sort_index()
+        return self._cached(f"trends:{code}", fetch)
+
+    @staticmethod
+    def _busier(a: pd.Series | None, b: pd.Series | None) -> pd.Series | None:
+        """The higher of two attention series at each time (either alone if the other is missing)."""
+        if (a is None or a.empty) and (b is None or b.empty):
+            return None
+        if a is None or a.empty:
+            return b
+        if b is None or b.empty:
+            return a
+        idx = a.index.union(b.index)
+        return pd.concat([a.reindex(idx).ffill(), b.reindex(idx).ffill()], axis=1).max(axis=1).dropna()
+
+    def pair_attention(self, pair: str, source: str) -> pd.Series | None:
+        base, quote = split_pair(pair)
+        fn = self.trends_attention if source == "trends" else self.wiki_attention
+        return self._busier(fn(base), fn(quote))
+
+    def pair_yield_diff(self, pair: str) -> pd.Series | None:
+        """Base 10-year government yield minus the quote's (%), at each time either became known."""
+        base, quote = split_pair(pair)
+        a, b = self.research(f"LT_{base}"), self.research(f"LT_{quote}")
+        if a is None or b is None or a.empty or b.empty:
+            return None
+        idx = a.index.union(b.index)
+        return (a["value"].reindex(idx).ffill() - b["value"].reindex(idx).ffill()).dropna().round(4)
+
+    def curve(self) -> pd.Series | None:
+        df = self.research("CURVE")
+        return None if df is None or df.empty else df["value"]
+
     # --- on the candles ---------------------------------------------------------------------
 
     def pair_mood(self, pair: str) -> pd.Series | None:
@@ -247,7 +334,14 @@ class NewsClient:
     def attach(self, candles: dict[str, pd.DataFrame], step: pd.Timedelta) -> dict[str, pd.DataFrame]:
         """Add the news columns to each pair's base candles (NaN where unknown). Returns new frames."""
         out = {}
+        market_wide = {col: self.percentile(key) for col, key in PERCENTILE_SERIES.items()}
+        market_wide["news_curve"] = self.curve()
         for pair, df in candles.items():
+            known = df.index + step
+            df = df.assign(news_attention=asof_values(known, self.pair_attention(pair, "trends")),
+                           news_wiki=asof_values(known, self.pair_attention(pair, "wiki")),
+                           news_yield_diff=asof_values(known, self.pair_yield_diff(pair)),
+                           **{col: asof_values(known, s) for col, s in market_wide.items()})
             col = self._known(self.pair_mood(pair), df.index, step)
             cl = self.pair_clusters(pair)
             df = df.assign(news_risk=self._known(self.risk(), df.index, step),
