@@ -560,6 +560,7 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
   const [wfDesign, setWfDesign] = useState(730);
   const [wfTest, setWfTest] = useState(182);
   const [costCheck, setCostCheck] = useState(false);            // Kept #114
+  const [min15, setMin15] = useState(2);                          // Kept #143: tightest stop tried on 15m (0 = any)
   const [open, setOpen] = useState<string | null>(null);
   const [show, setShow] = useState(30);                           // Kept #79: how many finds to list
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "rank", desc: true });
@@ -606,6 +607,7 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
                            max_combinations: maxComb.trim() === "" ? null : Math.max(1, Number(maxComb)),
                            workers, reuse_history: reuseHistory, similarity: similarity / 100,
                            walk_forward: walkForward, wf_design_days: wfDesign, wf_test_days: wfTest, cost_check: costCheck,
+                           min_stop_atr: min15 > 0 ? { "15m": min15 } : {},
                            algorithm, rank_by: rankBy, population, patience,
                            pairs: pairs ?? [], tune: 0 });
   const start = () => fetch("/api/plugins/backtest/finder/start", {
@@ -665,7 +667,13 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
             <tr><th scope="row" title="How far away the stop-loss goes, in ATR (the instrument's typical candle size)">Stop losses</th><td>
               {STOP_CHOICES.map((v) => (
                 <label key={v} className="chip-check"><input type="checkbox" checked={stops.includes(v)}
-                  onChange={() => setStops(toggle(stops, v))} />{v} ATR</label>))}</td></tr>
+                  onChange={() => setStops(toggle(stops, v))} />{v} ATR</label>))}
+              <div className="sub-row small" title="On 15m the spread and noise are big next to a small ATR, so tight stops get blown quickly. Tighter stops than this aren't tried on 15m; higher timeframes keep every stop. 0 = no minimum.">
+                on 15m, only stops of at least <input type="number" min={0} max={10} step={0.5} value={min15}
+                  onChange={(e) => setMin15(Math.max(0, Number(e.target.value)))} className="num-input" /> ATR
+                {min15 > 0 && stops.some((v) => v < min15) && (!tfs.length || tfs.includes("15m")) &&
+                  <span className="muted"> ({stops.filter((v) => v < min15).join(", ")} ATR: other timeframes only)</span>}
+              </div></td></tr>
             <tr><th scope="row" title="Target as a multiple of the stop distance (reward:risk)">Targets</th><td>
               {TARGET_CHOICES.map((v) => (
                 <label key={v} className="chip-check"><input type="checkbox" checked={targets.includes(v)}
