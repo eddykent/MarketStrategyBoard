@@ -1336,3 +1336,13 @@ candles from IG for the stocks it follows (13 on 2026-11-30); `stocks.py` copies
 - Tests: `test_stocks.py` (index read at the close and no later, RelStrength value, sentiment on a share, restart
   knows the currency). 1094 + add-on 161 + Market Mood Board 248 passed.
 
+## Still to do (updated 2026-11-30, evening)
+
+- Kept #154 stock filters, the rest: PEAD (#145) once Market Mood Board's earnings history fills (check #97 on 1 Dec);
+  post-forecast-revision drift (#155: Alpha Vantage EARNINGS_ESTIMATES, check when each quarter's snapshot was taken).
+- Kept #150: do OANDA's order and position books give past snapshots? If so, back-fill `book_retail`.
+- Kept #123 / the long finder run: it was waiting on IG, which now works (30 Nov). First 5-year search, small.
+- Kept #120: candlestick follow-ups (daily Engulfing as a filter, 4h InsideBreak).
+- Shares, later: more stocks as Edward adds them in Market Mood Board (history fills within IG's weekly allowance);
+  intraday shares would need a paid feed (no free bid/ask history).
+
