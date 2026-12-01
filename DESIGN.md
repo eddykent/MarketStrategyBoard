@@ -1485,3 +1485,23 @@ Every card checked in Chrome; one Kept item per issue, fixed and committed (7114
 - Kept #156: Edward goes through the boards and writes a changes document; Claude works through it.
 - Shares, later: more stocks as Edward adds them in Market Mood Board; intraday shares would need a paid feed.
 - ~~#145, #155, #149, #101, #59, #161, #159, #172-#182, #194, #201-#203~~ built 1 Dec.
+
+## Shares: BAE Systems for Boeing; hourly shares possible (2026-12-01, late)
+
+- Boeing's daily candles moved to `<cache>\D\archive\BA_BOEING.parquet` and its entry removed from `D\stocks.json`
+  (backup beside it): "BA" now means BAE Systems (LSE) once Market Mood Board has its IG candles.
+- Market Mood Board now follows 95 stocks; the shares here grow as their IG daily candles arrive (weeks: IG's history
+  allowance resets weekly).
+- Hourly US shares are possible with Alpha Vantage premium (bars to 2008, 15-minute delayed live): shares would need
+  an hourly base (1h, 4h, D, W) like the FX pairs; spreads assumed from IG share spreads (no bid/ask in the bars).
+
+## Still to do (updated 2026-12-01)
+
+- Kept #214: hourly US shares (backfill asked, Q8): hourly base for shares, then the finder on 1h/4h with walk-forward
+  and the cost check; live signals from IG prices only if something survives.
+- Kept #212 (add-on): the big finder search (3 triggers, 4 filters), paused; resume asked (Q6).
+- Kept #154: stock filters on 95 stocks (PEAD #145, PFRD #155 with full history from Alpha Vantage premium).
+- Kept #66 results (Market Mood Board options data) as daily share filters, once they survive event studies.
+- Kept #211: course ideas (Friday-earnings filter, vol / Sharpe weighting, purified alpha, signal transforms).
+- Kept #204 / #205: Deflated Sharpe + PBO beside every backtest (the finder already reports a deflated Sharpe bar);
+  time-series momentum baseline (AIR).
