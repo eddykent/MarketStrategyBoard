@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Chart } from "../api";
-import { usePlot } from "../chartFigure";
+import { type PriceView, usePlot, withPrice } from "../chartFigure";
+import { PriceSwitch } from "./PriceSwitch";
 import { useStored } from "../useStored";
 import { IndicatorPicker } from "./IndicatorPicker";
 import { ZonePicker } from "./ZonePicker";
@@ -46,7 +47,9 @@ export function PairChart({ pairs, timeframes, version, instruments }: Props) {
     return () => { alive = false; };
   }, [pair, tf, indicators, patterns, zones, version, patternOrder]);
 
-  usePlot(el, chart);
+  const [price, setPrice] = useStored<PriceView>("marketstrategyboard.chart.price", "mid");   // Kept #203
+  const shown = useMemo(() => withPrice(chart, price), [chart, price]);
+  usePlot(el, shown);
 
   return (
     <section className="card wide">
@@ -67,6 +70,7 @@ export function PairChart({ pairs, timeframes, version, instruments }: Props) {
               {PATTERN_SIZES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
             </select>
           </label>
+          <PriceSwitch chart={chart} price={price} onPrice={setPrice} />
           <div className="chart-tfs" role="group" aria-label="Chart timeframe">
             {tfs.map((t) => (
               <button key={t} className={t === tf ? "active" : undefined} onClick={() => setTf(t)}>{t}</button>

@@ -372,6 +372,18 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
 }
 
 
+export type PriceView = "mid" | "bid" | "ask";
+
+/** The chart with its candles drawn from the bid or ask prices instead of the mid (Kept #203). Indicators, signals
+ *  and patterns stay as they are (worked out on the mid). Without bid / ask data the mid is kept. */
+export function withPrice(chart: Chart | null, price: PriceView): Chart | null {
+  if (!chart || price === "mid") return chart;
+  const q = chart.candles[price];
+  if (!q) return chart;
+  // the legend says which prices these are ("EURUSD · ask"); `pair` is only the candles' name in the figure
+  return { ...chart, pair: `${chart.pair} · ${price}`, candles: { ...chart.candles, ...q } };
+}
+
 /** Draw (or redraw) `chart` into the element. Plotly is loaded the first time a chart is drawn. */
 export function usePlot(el: RefObject<HTMLDivElement>, chart: Chart | null, signal: Signal | null = null) {
   useEffect(() => {

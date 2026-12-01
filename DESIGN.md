@@ -1435,6 +1435,16 @@ candles from IG for the stocks it follows (13 on 2026-11-30); `stocks.py` copies
 - Unchanged on purpose: Ichimoku isn't shifted 26 candles forward (no future values on this board).
 - Shared by the pair chart and the signal charts (chartFigure.buildFigure).
 
+## Charts: calmer, labels on patterns, Mid / Bid / Ask (Kept #202, #203, 2026-12-01)
+
+- #202: pattern labels sit on their pattern (centred over a bearish shape's top or under a bullish one's bottom, no
+  arrow; hovering the label shows the quality); default chart EMA(50) + RSI(14) (Bollinger removed); the pair chart's
+  signal triangles size 8 (a signal's own chart keeps 11 / 6); medium-impact news lines at 0.2 opacity.
+- #203: `chart._columns` also returns `bid` / `ask` OHLC where the candles carry them; `PriceSwitch` (Mid / Bid / Ask,
+  hidden without bid / ask, e.g. shares) on the pair chart and the signal charts, one stored choice for both;
+  `withPrice` swaps the candles only (indicators, signals and patterns stay on the mid) and names them
+  "EURUSD · ask" in the legend. Test: test_chart (bid / ask returned with quotes, mid only without).
+
 ## Still to do (updated 2026-11-30, evening)
 
 - ~~PEAD (#145)~~ and ~~PFRD (#155)~~ built 2026-12-01. Next: an event study of both once more stocks' data is in.

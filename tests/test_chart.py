@@ -239,3 +239,14 @@ def test_pattern_size_widens_the_patterns_drawn():
         assert min(span(wide)) >= pd.Timedelta(minutes=15 * 12)
         assert sum(span(wide), pd.Timedelta(0)) / len(span(wide)) > sum(span(small), pd.Timedelta(0)) / len(span(small))
     assert len(wide["patterns"]) <= len(small["patterns"])
+
+
+def test_bid_and_ask_candles_come_with_the_chart_when_the_source_has_them():
+    """Kept #203: the chart's Mid / Bid / Ask switch. Resampled bid/ask keep their own highs and lows."""
+    with_quotes = BASE.assign(**{f"{s}_{c}": BASE[c] + d for s, d in (("bid", -1e-4), ("ask", 1e-4))
+                                 for c in ("open", "high", "low", "close")})
+    d = chart_data(with_quotes, "EURUSD", "1h", bars=20)
+    c = d["candles"]
+    assert set(c["bid"]) == {"open", "high", "low", "close"} and len(c["ask"]["close"]) == 20
+    assert c["ask"]["close"][-1] == pytest.approx(c["close"][-1] + 1e-4)
+    assert "bid" not in chart_data(BASE, "EURUSD", "1h", bars=20)["candles"]     # no quotes: mid only

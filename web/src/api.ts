@@ -175,7 +175,10 @@ export interface Chart {
   pair: string;
   timeframe: string;
   step_minutes: number;
-  candles: { time: string[]; open: number[]; high: number[]; low: number[]; close: number[] };
+  candles: { time: string[]; open: number[]; high: number[]; low: number[]; close: number[];
+             // the bid and ask candles, where the source has them (Kept #203: the Mid / Bid / Ask switch)
+             bid?: { open: number[]; high: number[]; low: number[]; close: number[] };
+             ask?: { open: number[]; high: number[]; low: number[]; close: number[] } };
   panels: ChartPanel[];
   series: ChartSeries[];
   signals: ChartMarker[];

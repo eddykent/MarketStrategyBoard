@@ -210,8 +210,14 @@ def filter_rows(all_bars: dict[str, pd.DataFrame], tf: str, tfs: list[str], inde
 
 def _columns(df: pd.DataFrame) -> dict:
     """Column-wise candles: much smaller JSON than one object per candle."""
-    return {"time": [t.isoformat() for t in df.index],
-            **{c: [_num(v) for v in df[c]] for c in ("open", "high", "low", "close")}}
+    out = {"time": [t.isoformat() for t in df.index],
+           **{c: [_num(v) for v in df[c]] for c in ("open", "high", "low", "close")}}
+    # BID and ASK candles too, where the source has them, for the chart's Mid / Bid / Ask switch (Kept #203)
+    for side in ("bid", "ask"):
+        cols = [f"{side}_{c}" for c in ("open", "high", "low", "close")]
+        if all(c in df for c in cols) and df[cols].notna().any().all():
+            out[side] = {c: [_num(v) for v in df[f"{side}_{c}"]] for c in ("open", "high", "low", "close")}
+    return out
 
 
 def _num(x) -> float | None:

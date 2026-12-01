@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Chart, type Signal } from "../api";
-import { CONTEXT_AFTER, TF_MINUTES, usePlot } from "../chartFigure";
+import { CONTEXT_AFTER, TF_MINUTES, type PriceView, usePlot, withPrice } from "../chartFigure";
+import { useStored } from "../useStored";
+import { PriceSwitch } from "./PriceSwitch";
 import { when } from "../format";
 import { label } from "../instruments";
 
@@ -37,13 +39,16 @@ export function SignalChart({ signal, timeframes, method }: Props) {
     return () => { alive = false; };
   }, [signal, tf, conditions, method]);
 
-  usePlot(el, chart, signal);
+  const [price, setPrice] = useStored<PriceView>("marketstrategyboard.chart.price", "mid");   // Kept #203
+  const shown = useMemo(() => withPrice(chart, price), [chart, price]);
+  usePlot(el, shown, signal);
 
   const side = signal.side === "BUY" ? "buy" : "sell";
   return (
     <div className="chart-box" onClick={(e) => e.stopPropagation()}>
       <div className="chart-head">
         <h3>{label(signal.pair)} · {tf}</h3>
+        <PriceSwitch chart={chart} price={price} onPrice={setPrice} />
         <div className="chart-tfs" role="group" aria-label="Chart timeframe">
           {timeframes.map((t) => (
             <button key={t} className={t === tf ? "active" : undefined} onClick={() => setTf(t)}>{t}</button>
