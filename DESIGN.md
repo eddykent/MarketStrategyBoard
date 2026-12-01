@@ -1356,9 +1356,22 @@ candles from IG for the stocks it follows (13 on 2026-11-30); `stocks.py` copies
 - Tests: `test_stocks.py` (counts from the report day's close and not before, clipped, stale after 100 days, the
   filters read it; empty offline), `test_conditions.py` fixture. 1106 + add-on 161 + Market Mood Board 249 passed.
 
+## Post-forecast-revision drift (Kept #155, 2026-12-01)
+
+- **Revisions** (oscillator, shares only): the analysts' consensus EPS for the next quarter to report, % change over
+  ~30 days (clipped to +-50), from Market Mood Board's new `/api/revisions`. `news_eps_rev` on the share's daily
+  candles, as of each point's `available_at`, empty 40 days after the last point (REV_STALE).
+- Points come from Alpha Vantage's frozen per-quarter snapshots: 90/60/30/7 days before each report (see Market Mood
+  Board's DESIGN), so a share has about three revision readings per quarter, back to ~2017.
+- Finder catalogue: above 0, above 2, below -2.
+- Data fills from 2 Dec: Market Mood Board reads 2 stocks' estimates a day (AAPL and AMD first), each weekly after.
+- Tests: `test_stocks.py` (counts from available_at, expires after 40 days, the filter reads it), `test_conditions.py`
+  fixture. 1111 + add-on 161 + Market Mood Board 252 passed.
+
 ## Still to do (updated 2026-11-30, evening)
 
-- ~~PEAD (#145)~~ built 2026-12-01. Post-forecast-revision drift (#155): checked 1 Dec, each past quarter in
+- ~~PEAD (#145)~~ and ~~PFRD (#155)~~ built 2026-12-01. Next: an event study of both once more stocks' data is in.
+  The #155 check, 1 Dec: each past quarter in
   EARNINGS_ESTIMATES is frozen at its report (AAPL's 2026-06-30 average 1.8924 = the earnings table's estimate) and
   keeps the average 7/30/60/90 days before, so pre-report revisions are back-testable to 2017 from ONE call per
   stock. Watch splits: AAPL's 2020-09-30 quarter shows 2.80 sixty days before and 0.70 after the 4:1 split.

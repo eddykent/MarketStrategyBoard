@@ -167,3 +167,24 @@ def test_earnings_columns_stay_empty_for_pairs_and_offline():
         raise OSError("not running")
     out = NewsClient(getter=down).attach({"OFF": df}, pd.Timedelta(days=1))["OFF"]
     assert out["news_eps_surprise"].isna().all()
+
+
+def test_revisions_count_from_when_known_and_expire():
+    """Kept #155 (PFRD): the analysts' ~30-day change for the next quarter, from available_at, stale after 40 days."""
+    from marketstrategyboard.engine.registry import Evaluator
+    from marketstrategyboard.news import NewsClient
+    register_stock("RVS", "Test", "USD")
+    idx = pd.bdate_range("2026-03-02", periods=120, tz="UTC") + pd.Timedelta(hours=5)
+    df = pd.DataFrame({"open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 1}, index=idx)
+    rows = [{"available_at": "2026-04-01T00:00:00Z", "change_pct": 3.5},
+            {"available_at": "2026-05-01T00:00:00Z", "change_pct": -1.0}]
+
+    def get(path, params):
+        return {"revisions": rows} if path == "/api/revisions" and params.get("ticker") == "RVS" else {}
+    out = NewsClient(getter=get).attach({"RVS": df}, pd.Timedelta(days=1))["RVS"]
+    close = idx + pd.Timedelta(days=1)
+    r = out["news_eps_rev"]
+    assert r[close < pd.Timestamp("2026-04-01", tz="UTC")].isna().all()
+    assert r[(close >= pd.Timestamp("2026-04-01", tz="UTC")) & (close < pd.Timestamp("2026-05-01", tz="UTC"))].eq(3.5).all()
+    assert r[close > pd.Timestamp("2026-06-11", tz="UTC")].isna().all()          # 40 days after the last point
+    assert Evaluator(out)("Revisions").dropna().iloc[-1] == -1.0

@@ -44,6 +44,9 @@ Two things come in:
       `news_eps_move`  the share's move on the report day (last close before to first close after), in standard
                        deviations of its daily moves over the 60 days before: the market's own verdict;
       `news_eps_days`  days since the report; all three empty after EPS_STALE (the next quarter replaces them).
+  * `news_eps_rev` (Kept #155, shares only, Market Mood Board's /api/revisions): how much the analysts' consensus EPS
+    for the next quarter to report moved over the last ~30 days, % (+ = raised), for post-forecast-revision drift.
+    Each point counts from its `available_at`; empty after REV_STALE (points are at most ~30 days apart).
 
 The engine stays pure: the board attaches `news_mood` as a price field after loading candles, like bid/ask.
 """
@@ -71,7 +74,8 @@ FAILED_CACHE_SECONDS = 60      # a failed fetch is retried after a minute, not r
 NEWS_COLUMNS = ["news_mood", "news_volume", "news_risk", "news_consensus", "news_stories", "news_event_to", "news_event_since", "news_cot", "news_rate_diff",
                 "news_crowd_ig", "news_crowd_myfxbook", "news_attention", "news_wiki", "news_vix", "news_credit",
                 "news_stress", "news_gpr", "news_epu", "news_curve", "news_yield_diff", "news_cb_move",
-                "news_cb_change", "news_cb_days", "news_eps_surprise", "news_eps_move", "news_eps_days"]
+                "news_cb_change", "news_cb_days", "news_eps_surprise", "news_eps_move", "news_eps_days",
+                "news_eps_rev"]
 # market-wide research series shown as a trailing 1-year percentile: column -> Market Mood Board series key
 PERCENTILE_SERIES = {"news_vix": "VIX", "news_credit": "HY_SPREAD", "news_stress": "STRESS", "news_gpr": "GPR",
                      "news_epu": "EPU_US"}
@@ -86,6 +90,7 @@ CB_VOL_DAYS = 20                           # "a normal hour": the spread of hour
 CB_STALE = pd.Timedelta(days=90)           # a decision older than this says nothing any more
 EPS_STALE = pd.Timedelta(days=100)         # a quarter's report is replaced by the next one (~91 days, some slack)
 EPS_CLIP = 100.0                           # surprise %: an estimate of $0.01 turns a cent into 100%
+REV_STALE = pd.Timedelta(days=40)          # analysts' revisions: the next point is due within ~30 days
 
 
 class NewsClient:
@@ -345,6 +350,14 @@ class NewsClient:
         out = _daily_decision_moves([t for t, _ in rows], sur, ct, np.log(closes.to_numpy(float)))
         return out.rename(columns={"change": "surprise"})
 
+    def revisions(self, ticker: str) -> pd.Series | None:
+        """A share's ~30-day consensus EPS change (%), indexed by when each point was known (Kept #155)."""
+        def fetch():
+            rows = self._get("/api/revisions", {"ticker": ticker}).get("revisions", [])
+            return pd.Series([float(r["change_pct"]) for r in rows], dtype="float64",
+                             index=pd.to_datetime([r["available_at"] for r in rows], utc=True)).sort_index()
+        return self._cached(f"revisions:{ticker}", fetch)
+
     def pair_mood(self, pair: str) -> pd.Series | None:
         base, quote = split_pair(pair)
         mb, mq = self.mood(base), self.mood(quote)
@@ -415,6 +428,7 @@ class NewsClient:
                          for src in CROWD_SOURCES})
             cols.update(earnings_columns(known, self.stock_earnings(        # post-earnings drift (Kept #145)
                 pair, pd.Series(df["close"].to_numpy(float), index=known) if "close" in df else None)))
+            cols["news_eps_rev"] = asof_values(known, self.revisions(pair), max_age=REV_STALE)   # Kept #155
         return df.assign(**cols)
 
     def attach(self, candles: dict[str, pd.DataFrame], step: pd.Timedelta) -> dict[str, pd.DataFrame]:

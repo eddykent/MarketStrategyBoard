@@ -40,7 +40,8 @@ AGG["ext_commodity"] = "last"
 for _col in ("news_attention", "news_wiki", "news_vix", "news_credit", "news_stress", "news_gpr", "news_epu",
              "news_curve", "news_yield_diff",           # Kept #126 / #127: known at the bar's close
              "news_cb_move", "news_cb_change", "news_cb_days",    # Kept #146
-             "news_eps_surprise", "news_eps_move", "news_eps_days"):  # Kept #145
+             "news_eps_surprise", "news_eps_move", "news_eps_days",   # Kept #145
+             "news_eps_rev"):                                         # Kept #155
     AGG[_col] = "last"
 AGG["book_orders"] = "last"
 AGG["ext_index"] = "last"                        # a share's home index (Kept #154), known at the bar's close

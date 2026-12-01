@@ -282,6 +282,13 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "Shares only: days since the latest earnings report (from the end of its report day; empty after 100 "
               "days). Pair it with Earnings: 'SinceEarnings below 10' keeps to the fortnight after a report, "
               "'SinceEarnings above 5' skips the first jumpy days. Same for buys and sells. Ignored without data"),
+    Indicator("Revisions", ind.passthrough, ("news_eps_rev",), {}, ("value",), "oscillator",
+              "Shares only (Kept #155): how much the analysts' consensus EPS for the next quarter to report moved "
+              "over the last ~30 days, % (+ = raised; clipped to +-50), for post-forecast-revision drift: prices tend "
+              "to follow upgrades slowly. 'Revisions above 2' buys shares being upgraded (sells mirror: below -2). "
+              "Points come every few weeks (90/60/30/7 days before a report) and expire after 40 days. Ignored "
+              "for anything without estimates",
+              centre=0, bounds=(-50, 50)),
     Indicator("YieldDiff", ind.passthrough, ("news_yield_diff",), {}, ("value",), "oscillator",
               "Base currency's 10-year government yield minus the quote's, % (OECD monthly via Market Mood Board; "
               "EUR = German Bund), counted about six weeks after the month: a slow carry view next to RateDiff. "

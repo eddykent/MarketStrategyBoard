@@ -70,6 +70,8 @@ def test_every_indicator_computes_its_named_outputs(name):
         c = c.assign(news_eps_surprise=8.0, news_eps_move=2.2)
     if "news_eps_days" in spec.inputs:
         c = c.assign(news_eps_days=4.0)
+    if "news_eps_rev" in spec.inputs:                                # ...and analysts' revisions (Kept #155)
+        c = c.assign(news_eps_rev=3.0)
     if "news_crowd_ig" in spec.inputs:                               # ...and retail crowd (IG, Myfxbook)
         c = c.assign(news_crowd_ig=22.0, news_crowd_myfxbook=-4.0)
     out = spec.compute(c, tuple(spec.params.values()))

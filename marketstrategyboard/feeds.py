@@ -52,6 +52,7 @@ FIELDS = {
     "news_eps_surprise": ("Earnings.surprise", "Market Mood Board /api/earnings (Alpha Vantage), shares only"),
     "news_eps_move": ("Earnings.move", "Market Mood Board /api/earnings + the share's candles"),
     "news_eps_days": ("SinceEarnings", "Market Mood Board /api/earnings"),
+    "news_eps_rev": ("Revisions", "Market Mood Board /api/revisions (Alpha Vantage analysts' estimates)"),
 }
 
 
