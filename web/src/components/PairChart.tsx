@@ -6,7 +6,9 @@ import { IndicatorPicker } from "./IndicatorPicker";
 import { ZonePicker } from "./ZonePicker";
 import { label } from "../instruments";
 
-const DEFAULT_INDICATORS = ["EMA(50)", "Bollinger(20,2).upper", "Bollinger(20,2).lower", "RSI(14)"];
+// a calmer default chart (Kept #202, Edward: "the default chart is very busy"): one trend line and RSI; add more
+// with "+ Add indicator"
+const DEFAULT_INDICATORS = ["EMA(50)", "RSI(14)"];
 const DEFAULT_PATTERNS = ["DoubleExtreme(5,0.5,1.5).top", "HeadShoulders(5,0.5,1.5).bull"];
 // Pattern size (Kept #90): candles each side a swing needs. Bigger = patterns spanning more candles.
 const PATTERN_SIZES: [number, string][] = [[0, "as set"], [5, "small (5)"], [10, "medium (10)"], [15, "large (15)"],

@@ -183,7 +183,8 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
           : mine ? `${signal.signal} (${side.toLowerCase()})` : `Other ${signal.strategy} ${side.toLowerCase()}s`,
         x: m.map((s) => s.time),
         y: m.map((s) => (s.price === null ? null : s.price + (side === "BUY" ? -nudge : nudge))),
-        marker: { symbol: side === "BUY" ? "triangle-up" : "triangle-down", size: mine ? 11 : 6,
+        // a calmer pair chart (Kept #202): its many signals a little smaller; a chosen signal still stands out
+        marker: { symbol: side === "BUY" ? "triangle-up" : "triangle-down", size: !signal ? 8 : mine ? 11 : 6,
                   color: mine ? colour : alpha(colour, 0.4), line: { width: mine ? 1 : 0, color: surface } },
         text: m.map((s) => `${s.signal}<br>${s.detail}`), hovertemplate: "%{text}<extra></extra>",
       });
@@ -221,10 +222,15 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
                   line: { color: alpha(colour, 0.8), width: 2, dash: "dot" },
                   text: ["target", "target"], hovertemplate: `${p.name}: target %{y:.5~g}<extra></extra>` });
     }
-    const last = pts[pts.length - 1];
-    annotations.push({ x: p.fired, y: last[1], xref: "x", yref: "y", text: p.name, showarrow: true, arrowhead: 0,
-                       arrowcolor: colour, ax: 0, ay: p.side === 1 ? 34 : -34, font: { size: 10, color: colour },
-                       bgcolor: alpha(surface, 0.85), bordercolor: colour, borderpad: 2 });
+    // The label sits ON the pattern (Kept #202, Edward: "labels ... are far from where the chart pattern is"): centred
+    // under a bullish shape's lowest point or over a bearish one's highest, small, no arrow.
+    const ys = pts.map((q) => q[1]);
+    const times = pts.map((q) => Date.parse(q[0]));
+    const mid = new Date((Math.min(...times) + Math.max(...times)) / 2).toISOString();
+    annotations.push({ x: mid, y: p.side === 1 ? Math.min(...ys) : Math.max(...ys), xref: "x", yref: "y",
+                       text: p.name, showarrow: false, yanchor: p.side === 1 ? "top" : "bottom", yshift: p.side === 1 ? -4 : 4,
+                       font: { size: 9, color: colour }, bgcolor: alpha(surface, 0.75), borderpad: 1,
+                       hovertext: hover, captureevents: true });
   }
 
   const shapes: object[] = [];
@@ -273,7 +279,7 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
   for (const e of chart.events ?? []) {
     const high = e.impact === "high";
     shapes.push({ type: "line", xref: "x", yref: "y domain", x0: e.time, x1: e.time, y0: 0, y1: 1, layer: "below",
-                  line: { color: alpha(css("--warn-fg") || "#c98a00", high ? 0.7 : 0.4), width: high ? 1.5 : 1,
+                  line: { color: alpha(css("--warn-fg") || "#c98a00", high ? 0.7 : 0.2), width: high ? 1.5 : 1,
                           dash: high ? "solid" : "dash" } });
     if (high) {
       annotations.push({ x: e.time, y: 1, xref: "x", yref: "y domain", yanchor: "bottom", showarrow: false,
