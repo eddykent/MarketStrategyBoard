@@ -822,8 +822,8 @@ Each comes in as a column on the candles, is ignored (with a note on the signal)
   green Save, Stop-while-caching ranks the cached triggers, exit set default back to the 11; backtest: bad
   numbers coloured, taller drawdown / R-per-month panels, smoothed win rate vs 50% and overall, instrument /
   timeframe filters, Exit column (take profit / stop loss / exit signal / time limit), "Held" tooltip, Instrument
-- PARKED with the chart overhaul (Edward): busy default chart, load speed, clearer panels, TradingView-style
-  indicators (MACD histogram, PSAR dots...), pattern labels near their pattern, BID / ASK as a switchable view;
+- PARKED with the chart overhaul (Edward): busy default chart, pattern labels near their pattern, BID / ASK as a
+  switchable view (TradingView-style indicators done 1 Dec, Kept #201; clearer panels #90; speed #84);
   "Entry price" column (parked by Edward)
 - Finder exits: trailing stops and time exits (close after N candles) as more exit choices
 - Finder: news, Event, COT/Retail/RateDiff/Commodity filters (exit signals done); track record split by news
@@ -1178,8 +1178,8 @@ every pattern had 176,736 "signals" and huge t-values; fixed with dropna (the bo
 - Kept #87: noise test for robustness (parked)
 - Suggested (not built): the signal log keys on the strategy id; editing a live strategy's rules mixes two
   versions in one track record
-- PARKED with the chart overhaul (Edward): busy default chart, load speed, clearer panels, TradingView-style
-  indicators (MACD histogram, PSAR dots...), pattern labels near their pattern, BID / ASK as a switchable view;
+- PARKED with the chart overhaul (Edward): busy default chart, pattern labels near their pattern, BID / ASK as a
+  switchable view (TradingView-style indicators done 1 Dec, Kept #201; clearer panels #90; speed #84);
   "Entry price" column (parked by Edward)
 - Finder exits: trailing stops and time exits (close after N candles) as more exit choices
 - Finder: news, Event, COT/Retail/RateDiff/Commodity filters (exit signals done); track record split by news
@@ -1420,6 +1420,20 @@ candles from IG for the stocks it follows (13 on 2026-11-30); `stocks.py` copies
 - Tests: `test_seasonal.py` (a planted hour found for the candle before it, nothing from the future, day of the
   week on daily candles, turn of the month), `test_patterns.py` (each family = OR of its members; the catalogue has
   families, not singles), `test_conditions.py` (years of candles for seasonal filters).
+
+## Charts: indicators in TradingView's style (Kept #201, 2026-12-01)
+
+- `web/src/indicatorStyle.ts`: TradingView's default colours per indicator output (MACD blue / orange, RSI purple,
+  Bollinger blue bands + orange basis, Ichimoku blue / dark red / green / red, DMI red / blue / orange, Aroon amber /
+  sky...); anything not listed keeps the board's palette.
+- Drawn as TradingView does: any `hist` output as BARS (MACD: growing above zero dark teal, shrinking pale teal,
+  falling below zero red, recovering pale red); PSAR as dots, green under the candle, red over it; Supertrend green
+  while under price, red while over; Bollinger / Keltner / Donchian shaded between upper and lower (mid, upper, lower
+  drawn in that order so the lower fills to the upper); the Ichimoku cloud green where span A is above span B, red
+  where below (hidden pairs that close to zero height, not gaps: gaps made the fill bridge across the chart); the
+  usual zone shaded on oscillator panels (RSI 30-70; MFI, Stochastic, StochRSI 20-80; Williams %R -80..-20; CCI +-100).
+- Unchanged on purpose: Ichimoku isn't shifted 26 candles forward (no future values on this board).
+- Shared by the pair chart and the signal charts (chartFigure.buildFigure).
 
 ## Still to do (updated 2026-11-30, evening)
 

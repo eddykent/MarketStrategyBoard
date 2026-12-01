@@ -1,6 +1,8 @@
 // Building and drawing Plotly charts, shared by the signal chart and the pair chart.
 import { useEffect, type RefObject } from "react";
 import type { Chart, Signal } from "./api";
+import { BANDS, TV, drawingOrder, histogramColours, isDots, isHistogram, isTrendLine, lineColour, oscillatorBand,
+         parseRef } from "./indicatorStyle";
 
 // Lines drawn over the candles or in panels, in order. Picked to stand apart from the
 // blue/red candles in both light and dark mode.
@@ -100,16 +102,69 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
   // Each panel has its own key (Kept #90), so colours start again in every panel.
   const legendOf = (p: number) => (p === 0 ? "legend" : `legend${p + 1}`);
   const usedInPanel = new Map<number, number>();
-  series.forEach((s) => {
+  // TradingView-style indicators (Kept #201): bars for histograms, dots for PSAR, two-colour Supertrend,
+  // shaded bands and the Ichimoku cloud, TradingView's colours; anything else keeps the plain line.
+  const closes = candles.close;
+  let prevBase: string | null = null;
+  drawingOrder(series).forEach((s) => {
     const p = panels.findIndex((q) => q.id === s.panel);
-    const n = usedInPanel.get(p) ?? 0;
-    usedInPanel.set(p, n + 1);
-    data.push({
-      type: "scatter", mode: "lines", name: s.ref, x, y: s.values, xaxis: "x", yaxis: axis(p), legend: legendOf(p),
-      line: { color: LINE_COLOURS[n % LINE_COLOURS.length], width: s.emphasis === false ? 1 : 2.2 },
-      opacity: s.emphasis === false ? 0.5 : 1,
-      hovertemplate: `${s.ref}: %{y:.5~g}<extra></extra>`,
-    });
+    const pr = parseRef(s.ref);
+    const name = pr.name.toUpperCase();
+    const faint = s.emphasis === false;
+    const common = { name: s.ref, x, xaxis: "x", yaxis: axis(p), legend: legendOf(p), opacity: faint ? 0.5 : 1,
+                     hovertemplate: `${s.ref}: %{y:.5~g}<extra></extra>` };
+    const own = lineColour(pr);
+    let colour = own;
+    if (!colour) {
+      const n = usedInPanel.get(p) ?? 0;
+      usedInPanel.set(p, n + 1);
+      colour = LINE_COLOURS[n % LINE_COLOURS.length];
+    }
+    const width = faint ? 1 : 1.6;
+    if (isHistogram(pr)) {
+      data.push({ ...common, type: "bar", y: s.values, marker: { color: histogramColours(s.values), line: { width: 0 } },
+                  width: step * 0.7 });
+    } else if (isDots(pr)) {
+      // under the candle (green) in an uptrend, over it (red) in a downtrend
+      const col = s.values.map((v, i) => (v === null || closes[i] === null ? "rgba(0,0,0,0)"
+        : v < (closes[i] as number) ? TV.green : TV.red));
+      data.push({ ...common, type: "scatter", mode: "markers", y: s.values,
+                  marker: { size: faint ? 3 : 4, color: col, symbol: "circle" } });
+    } else if (isTrendLine(pr)) {
+      const up = s.values.map((v, i) => (v !== null && closes[i] !== null && v < (closes[i] as number) ? v : null));
+      const down = s.values.map((v, i) => (v !== null && closes[i] !== null && v >= (closes[i] as number) ? v : null));
+      data.push({ ...common, type: "scatter", mode: "lines", y: up, line: { color: TV.green, width } });
+      data.push({ ...common, type: "scatter", mode: "lines", y: down, line: { color: TV.red, width }, showlegend: false });
+    } else {
+      // a band's lower line fills up to its upper (drawn just before it); Ichimoku's span B fills to span A
+      const fills = BANDS.has(name) && pr.output === "lower";
+      data.push({ ...common, type: "scatter", mode: "lines", y: s.values,
+                  line: { color: colour, width: own && BANDS.has(name) ? 1 : width },
+                  ...(fills && prevBase === pr.base ? { fill: "tonexty", fillcolor: "rgba(41,98,255,0.06)" } : {}) });
+      // the Ichimoku cloud: green where span A is above span B, red where it's below, as TradingView colours it.
+      // Drawn as hidden pairs of lines filled between them, one pair per colour; where the other colour applies the
+      // pair closes to zero height (gaps instead made the fill bridge across the chart).
+      if (name === "ICHIMOKU" && pr.output === "span_b") {
+        const a = series.find((q) => parseRef(q.ref).base === pr.base && parseRef(q.ref).output === "span_a");
+        if (a) {
+          for (const [aboveIsA, fillcolor] of [[true, "rgba(67,160,71,0.16)"], [false, "rgba(255,82,82,0.16)"]] as const) {
+            const lo: (number | null)[] = [], hi: (number | null)[] = [];
+            s.values.forEach((vb, i) => {
+              const va = a.values[i];
+              if (va === null || vb === null) { lo.push(null); hi.push(null); return; }
+              const mine = (va >= vb) === aboveIsA;
+              lo.push(mine ? Math.min(va, vb) : vb);
+              hi.push(mine ? Math.max(va, vb) : vb);
+            });
+            const hidden = { x, xaxis: "x", yaxis: axis(p), showlegend: false, hoverinfo: "skip", mode: "lines",
+                             type: "scatter", line: { width: 0 }, connectgaps: false };
+            data.push({ ...hidden, y: lo });
+            data.push({ ...hidden, y: hi, fill: "tonexty", fillcolor });
+          }
+        }
+      }
+    }
+    prevBase = pr.base;
   });
 
   // Signals: with a chosen signal, its own trigger stands out and the strategy's other signals are
@@ -230,6 +285,17 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
     for (const level of p.levels) {
       shapes.push({ type: "line", xref: "paper", x0: 0, x1: 1, yref: axis(i), y0: level, y1: level,
                     line: { color: muted, width: 1, dash: "dot" } });
+    }
+    // the oscillator's usual zone shaded, as TradingView does (RSI 30-70, Stochastic 20-80, CCI +-100...)
+    const first = series.find((s) => s.panel === p.id);
+    const band = p.id !== "price" && first ? oscillatorBand(parseRef(first.ref).name) : null;
+    if (band) {
+      shapes.push({ type: "rect", xref: "paper", x0: 0, x1: 1, yref: axis(i), y0: band[0], y1: band[1], layer: "below",
+                    line: { width: 0 }, fillcolor: alpha(TV.purple, 0.08) });
+      for (const y of band) {
+        shapes.push({ type: "line", xref: "paper", x0: 0, x1: 1, yref: axis(i), y0: y, y1: y, layer: "below",
+                      line: { color: alpha(muted, 0.6), width: 1, dash: "dash" } });
+      }
     }
   });
 
