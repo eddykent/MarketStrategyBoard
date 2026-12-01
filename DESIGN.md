@@ -1377,14 +1377,23 @@ candles from IG for the stocks it follows (13 on 2026-11-30); `stocks.py` copies
   30 days. History since 2020 from Market Mood Board's ALFRED rebuild.
 - **ShortDays** (neutral) / **ShortChange** (oscillator): US shares, FINRA days to cover and % change in shares
   sold short, each report from ~2 weeks after its settlement date, stale after 35 days.
-- **LeadingDiff**: pairs, base OECD leading indicator minus the quote's (EUR = Germany; NZD, CHF none). Revised data:
-  a backtest flatters it.
+- **LeadingDiff**: pairs, base OECD leading indicator minus the quote's (EUR = Germany; NZD, CHF none). Since the
+  afternoon of 1 Dec these are first prints as published (ALFRED), so no revised data leaks into backtests (it had
+  the other sign for EURUSD in 15 of 89 months).
 - Finder catalogue: DataSurprise.z above 1 / below -1, .move above 2 / below -2; SinceData below 0.25 / below 1 /
   above 1; ShortDays above 3 / above 5 / below 2; ShortChange below -10 / above 10; LeadingDiff above 0 / above 1.
 - Tests: `test_news.py` (+2: signs for USDJPY / EURUSD / EURGBP, known after the first hour, stale; CLI base minus
   quote), `test_stocks.py` (+1 short interest), `test_conditions.py` fixtures.
 - Live 1 Dec: LeadingDiff on 15 pairs (AUDUSD -0.98 = 99.97 - 100.96); ShortDays AAPL 2.8, AMD 1.0, AMZN 2.0
   (exactly FINRA's 13 Nov report). 1136 + add-on 161 + Market Mood Board 257 passed.
+- **Event study, US data surprises (1 Dec):** 231 releases Nov 2021 - Nov 2026 (CPI, core CPI, PPI, payrolls,
+  unemployment, JOLTS; first prints from ALFRED), USD basket of 7 majors, drift from release + 1 hour, placebo = the
+  same time a week earlier. The surprise measure is real: first-hour USD moves 0.155% vs 0.073% placebo, 61% the way
+  of the surprise, corr 0.33. NO reliable drift: following the surprise 10 days +0.20% (t 2.4) but the placebo shows
+  the same (+0.15%, t 2.0; |z|>1 +0.46%, t 4.0): the dollar's own trend lining up with surprises (2022), not the
+  release; overlapping 10-day windows inflate t too. Following the first hour: a slight 4h reversal (-0.03%, t -1.7),
+  not significant; 2021-23 and 2024-26 alike. Same verdict as rate decisions: use DataSurprise / SinceData to stand
+  aside or size down around releases, not as a drift signal. Script: scratchpad us_drift_study.py (not kept).
 
 ## Still to do (updated 2026-11-30, evening)
 

@@ -315,8 +315,8 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "Currency pairs (Kept #59): the base currency's OECD composite leading indicator minus the quote's "
               "(100 = an economy on its long-term trend; monthly, counted 30 days after the month). Above 0 = the "
               "base economy looks stronger ahead. 'LeadingDiff above 1' buys pairs whose base economy leads (sells "
-              "mirror). EUR uses Germany's; none for NZD or CHF. The OECD revises these, so backtests flatter it a "
-              "little. Ignored without data",
+              "mirror). EUR uses Germany's; none for NZD or CHF. Values are first prints as published (the OECD "
+              "revises them a lot), from mid-2018. Ignored without data",
               centre=0, bounds=(-10, 10)),
     Indicator("YieldDiff", ind.passthrough, ("news_yield_diff",), {}, ("value",), "oscillator",
               "Base currency's 10-year government yield minus the quote's, % (OECD monthly via Market Mood Board; "

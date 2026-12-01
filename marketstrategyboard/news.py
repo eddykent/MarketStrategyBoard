@@ -33,7 +33,7 @@ Two things come in:
       `news_curve`     the US 10y - 2y yield curve (%), the same for every pair;
       `news_yield_diff` base currency's 10-year government yield minus the quote's (%, monthly): slow carry.
       `news_cli_diff`  base currency's OECD leading indicator minus the quote's (Kept #59; 100 = on trend, monthly,
-                       counted 30 days after the month; revised later, see Market Mood Board's research.py).
+                       first prints as published, from ALFRED; see Market Mood Board's research.py).
   * Central bank decisions (Kept #146, Market Mood Board's /api/decisions, holds included), for post-decision drift:
       `news_cb_move`   how far the pair moved in the hour after the latest decision by either currency's bank, in
                        standard deviations of a normal hour (+ = the pair rose); counted from decision + 1 hour;
