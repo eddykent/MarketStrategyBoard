@@ -319,12 +319,19 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
             return {"enabled": False, "forming": []}
         return {"enabled": True, "forming": state.signal_log.read_forming(limit, pair.upper() if pair else None)}
 
+    def public_text(text: str) -> str:
+        """Without our private Kept numbers: '(Kept #154)', 'Shares only (Kept #145): ' (UI review 2026-12-01:
+        the filter picker showed them to customers)."""
+        import re
+        text = re.sub(r"\s*\(Kept #\d+(?:\s*/\s*#?\d+)*(?:,[^)]*)?\)", "", text)
+        return re.sub(r"\s*Kept #\d+:?\s*", " ", text).strip()
+
     @app.get("/api/indicators")
     def indicators():
         """Every indicator the engine knows (the registry), for pickers in the dashboard."""
         from marketstrategyboard.engine.param_help import help_for
         return {"indicators": [{
-            "name": spec.name, "description": spec.description, "kind": spec.kind,
+            "name": spec.name, "description": public_text(spec.description), "kind": spec.kind,
             "params": spec.params, "param_help": help_for(spec.name, spec.params or {}), "outputs": list(spec.outputs),
             "bounds": list(spec.bounds) if spec.bounds else None, "pattern": spec.draw is not None,
         } for spec in INDICATORS.values()]}

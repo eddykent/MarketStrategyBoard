@@ -1047,7 +1047,7 @@ function NullTestBox({ settings, finderBusy }: { settings: () => object; finderB
   return (
     <details className="null-test" open={running || !!res}>
       <summary><strong>Null test</strong> <span className="muted small">how good does the best find look on random
-        prices? (Kept #112)</span></summary>
+        prices?</span></summary>
       <p className="muted small">Runs this exact search (the settings above) on prices with no edge:{" "}
         <strong>flip</strong> keeps every real candle in place but flips its direction at random (sizes, sessions and
         spreads stay real); <strong>shuffle</strong> puts the candles in a random order. Whatever the finder "finds"

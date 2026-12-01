@@ -177,6 +177,9 @@ def test_api_indicators_lists_the_registry(state):  # noqa: F811
     assert items["Bollinger"]["params"] == {"n": 20, "k": 2.0}
     assert items["Bollinger"]["outputs"] == ["lower", "mid", "upper"] and items["Bollinger"]["pattern"] is False
     assert items["DoubleExtreme"]["pattern"] is True and items["RSI"]["bounds"] == [0, 100]
+    # our private Kept numbers never reach the page (UI review 2026-12-01)
+    assert not [n for n, i in items.items() if "Kept" in i["description"]]
+    assert items["Earnings"]["description"].startswith("Shares only: the latest earnings report")
 
 
 def test_zones_shade_where_a_condition_holds():
