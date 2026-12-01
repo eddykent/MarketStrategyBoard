@@ -1336,10 +1336,32 @@ candles from IG for the stocks it follows (13 on 2026-11-30); `stocks.py` copies
 - Tests: `test_stocks.py` (index read at the close and no later, RelStrength value, sentiment on a share, restart
   knows the currency). 1094 + add-on 161 + Market Mood Board 248 passed.
 
+## Post-earnings drift (Kept #145, 2026-12-01)
+
+- **Earnings(surprise, move)** (oscillator) and **SinceEarnings** (neutral), shares only, from Market Mood Board's new
+  `/api/earnings` (Alpha Vantage, reported quarters). `news.earnings_columns` puts three columns on the share's daily
+  candles: `news_eps_surprise` (EPS beat, % of the estimate, clipped to +-100: an estimate near $0 makes thousands of
+  per cent), `news_eps_move` (report-day reaction: last close before to first close after, over the std of the 60
+  days before, the same maths as a decision on daily candles) and `news_eps_days`. Empty after 100 days.
+- **When a report counts:** 22:00 UTC on its report day, whatever Alpha Vantage's report_time says (it lists Apple as
+  pre-market; Apple reports after the close). That still falls inside the report day's daily candle (US 05:00-05:00
+  London, London midnight to midnight), so that candle's close is the first to see it and includes the reaction.
+- Live, the actual EPS arrives when Market Mood Board next fetches that stock's history (the day after, 2 stocks a
+  day), so the live filter is a day late; backtests use the true report time.
+- Finder catalogue: surprise above 5 / below -5, move above 2 / below -2; SinceEarnings below 5 / below 20 / above 5.
+- First look (AAPL 2024-26, AMD 2025-26 on IG's daily candles; 20 reports): 18 of 20 were beats, so the surprise sign
+  hardly varies (companies guide analysts low). The reaction splits them better: up reactions +7.1% over the next
+  20 days (n 8) against -0.8% after down reactions (n 12), with AAPL's any-day 20-day mean +1.6%. Far too few to
+  trust; more after the IG back-fill (7 Dec) and the other 11 stocks' earnings arrive.
+- Tests: `test_stocks.py` (counts from the report day's close and not before, clipped, stale after 100 days, the
+  filters read it; empty offline), `test_conditions.py` fixture. 1106 + add-on 161 + Market Mood Board 249 passed.
+
 ## Still to do (updated 2026-11-30, evening)
 
-- Kept #154 stock filters, the rest: PEAD (#145) once Market Mood Board's earnings history fills (check #97 on 1 Dec);
-  post-forecast-revision drift (#155: Alpha Vantage EARNINGS_ESTIMATES, check when each quarter's snapshot was taken).
+- ~~PEAD (#145)~~ built 2026-12-01. Post-forecast-revision drift (#155): checked 1 Dec, each past quarter in
+  EARNINGS_ESTIMATES is frozen at its report (AAPL's 2026-06-30 average 1.8924 = the earnings table's estimate) and
+  keeps the average 7/30/60/90 days before, so pre-report revisions are back-testable to 2017 from ONE call per
+  stock. Watch splits: AAPL's 2020-09-30 quarter shows 2.80 sixty days before and 0.70 after the 4:1 split.
 - Kept #150: do OANDA's order and position books give past snapshots? If so, back-fill `book_retail`.
 - Kept #123 / the long finder run: it was waiting on IG, which now works (30 Nov). First 5-year search, small.
 - Kept #120: candlestick follow-ups (daily Engulfing as a filter, 4h InsideBreak).

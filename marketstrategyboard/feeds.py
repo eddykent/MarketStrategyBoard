@@ -49,6 +49,9 @@ FIELDS = {
     "news_cb_move": ("RateDecision.move", "Market Mood Board /api/decisions + the pair's candles"),
     "news_cb_change": ("RateDecision.change", "Market Mood Board /api/decisions (BIS rates)"),
     "news_cb_days": ("SinceDecision", "Market Mood Board /api/decisions"),
+    "news_eps_surprise": ("Earnings.surprise", "Market Mood Board /api/earnings (Alpha Vantage), shares only"),
+    "news_eps_move": ("Earnings.move", "Market Mood Board /api/earnings + the share's candles"),
+    "news_eps_days": ("SinceEarnings", "Market Mood Board /api/earnings"),
 }
 
 

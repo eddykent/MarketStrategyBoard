@@ -436,6 +436,11 @@ def rate_decision(move: Prices, change: Prices) -> tuple[Prices, Prices]:
     return move.astype(float), change.astype(float)
 
 
+def earnings(surprise: Prices, move: Prices) -> tuple[Prices, Prices]:
+    """The latest earnings report's EPS surprise (%) and report-day move (z) (Kept #145): passed through."""
+    return surprise.astype(float), move.astype(float)
+
+
 def passthrough(x: Prices) -> Prices:
     """A value attached to the candles by a data feed, unchanged (yield curve, yield differential)."""
     return x.astype(float)

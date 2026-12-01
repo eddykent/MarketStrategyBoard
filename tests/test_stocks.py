@@ -129,3 +129,41 @@ def test_a_restart_knows_each_shares_currency_before_market_mood_board_answers(t
     sd._save_meta()
     STOCKS.pop("LDN1"); INSTRUMENTS.pop("LDN1")                     # a fresh start
     assert "LDN1" in StockData(tmp_path).load_all() and STOCKS["LDN1"].currency == "GBP" and STOCKS["LDN1"].spread == 1.5
+
+
+def test_earnings_count_from_the_report_days_close_and_drive_the_filters():
+    """Kept #145 (PEAD): a report on day D (public 22:00 UTC) is first seen by the candle that closes after it."""
+    from marketstrategyboard.engine.registry import Evaluator
+    from marketstrategyboard.news import NewsClient
+    register_stock("EEE", "Test", "USD")
+    idx = pd.bdate_range("2026-03-02", periods=200, tz="UTC") + pd.Timedelta(hours=5)     # opens 05:00, closes +1 day
+    rng = np.random.default_rng(7)
+    px = 100 * np.exp(np.cumsum(rng.normal(0, 0.01, len(idx))))
+    report = pd.Timestamp("2026-07-30", tz="UTC")
+    k = idx.searchsorted(report + pd.Timedelta(hours=5))                # the candle that holds the report evening
+    px[k:] *= 1.06                                                      # a +6% reaction on that candle
+    df = pd.DataFrame({"open": px, "high": px, "low": px, "close": px, "volume": 1}, index=idx)
+    reports = [{"report_date": "2026-07-30", "available_at": "2026-07-30T22:00:00Z", "surprise_pct": 450.0}]
+
+    def get(path, params):
+        return {"reports": reports} if path == "/api/earnings" and params.get("ticker") == "EEE" else {}
+    out = NewsClient(getter=get).attach({"EEE": df}, pd.Timedelta(days=1))["EEE"]
+    assert out["news_eps_surprise"].iloc[:k].isna().all()              # nothing before the report day's close
+    assert out["news_eps_surprise"].iloc[k] == 100.0                     # 450% clipped
+    assert out["news_eps_move"].iloc[k] > 3 and out["news_eps_days"].iloc[k] < 1
+    stale = (idx + pd.Timedelta(days=1)) - pd.Timestamp("2026-07-30T22:00:00Z") > pd.Timedelta(days=100)
+    assert out["news_eps_days"][stale].isna().all() and stale.any()
+    ev = Evaluator(out)
+    assert ev("Earnings.surprise").iloc[k] == 100.0 and ev("SinceEarnings").iloc[k + 5] > 5
+
+
+def test_earnings_columns_stay_empty_for_pairs_and_offline():
+    from marketstrategyboard.news import NewsClient, earnings_columns
+    assert np.isnan(earnings_columns(pd.DatetimeIndex([pd.Timestamp("2026-01-01", tz="UTC")]), None)["news_eps_move"]).all()
+    register_stock("OFF", "Test", "USD")
+    idx = pd.bdate_range("2026-03-02", periods=30, tz="UTC") + pd.Timedelta(hours=5)
+    df = pd.DataFrame({"open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 1}, index=idx)
+    def down(path, params):
+        raise OSError("not running")
+    out = NewsClient(getter=down).attach({"OFF": df}, pd.Timedelta(days=1))["OFF"]
+    assert out["news_eps_surprise"].isna().all()

@@ -269,6 +269,19 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "Days since the latest central bank decision by either of the pair's currencies (from an hour after "
               "it; empty after 90 days). Pair it with RateDecision: 'SinceDecision below 5' keeps to the days "
               "after a decision. Same for buys and sells. Ignored when there's no data"),
+    Indicator("Earnings", ind.earnings, ("news_eps_surprise", "news_eps_move"), {}, ("surprise", "move"),
+              "oscillator",
+              "Shares only (Kept #145): the latest earnings report, for post-earnings drift (PEAD). surprise = "
+              "reported EPS over the analysts' estimate, % (+ = a beat; clipped to +-100); move = how far the share "
+              "went on the report day, in its normal days' standard deviations (+ = it rose). Counts from the close "
+              "of the report day, for 100 days. 'Earnings.surprise above 5' with 'SinceEarnings below 10' buys a "
+              "beat that may keep drifting; 'Earnings.move above 2' trusts the market's verdict (sells mirror). "
+              "Ignored for anything without earnings",
+              centre=0, bounds=(-100, 100)),
+    Indicator("SinceEarnings", ind.passthrough, ("news_eps_days",), {}, ("value",), "neutral",
+              "Shares only: days since the latest earnings report (from the end of its report day; empty after 100 "
+              "days). Pair it with Earnings: 'SinceEarnings below 10' keeps to the fortnight after a report, "
+              "'SinceEarnings above 5' skips the first jumpy days. Same for buys and sells. Ignored without data"),
     Indicator("YieldDiff", ind.passthrough, ("news_yield_diff",), {}, ("value",), "oscillator",
               "Base currency's 10-year government yield minus the quote's, % (OECD monthly via Market Mood Board; "
               "EUR = German Bund), counted about six weeks after the month: a slow carry view next to RateDiff. "

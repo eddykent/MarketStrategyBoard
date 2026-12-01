@@ -37,6 +37,13 @@ Two things come in:
                        standard deviations of a normal hour (+ = the pair rose); counted from decision + 1 hour;
       `news_cb_change` that decision's rate change for the pair (+ = base bank hiked or quote bank cut, points);
       `news_cb_days`   days since that decision (from decision + 1 hour, like the others).
+  * Earnings (Kept #145, shares only, Market Mood Board's /api/earnings from Alpha Vantage), for post-earnings
+    announcement drift (PEAD); each report counts from the end of its report day (22:00 UTC):
+      `news_eps_surprise` the latest report's EPS surprise, % of the analysts' estimate (clipped to +-100: an
+                       estimate near zero makes huge percentages);
+      `news_eps_move`  the share's move on the report day (last close before to first close after), in standard
+                       deviations of its daily moves over the 60 days before: the market's own verdict;
+      `news_eps_days`  days since the report; all three empty after EPS_STALE (the next quarter replaces them).
 
 The engine stays pure: the board attaches `news_mood` as a price field after loading candles, like bid/ask.
 """
@@ -64,7 +71,7 @@ FAILED_CACHE_SECONDS = 60      # a failed fetch is retried after a minute, not r
 NEWS_COLUMNS = ["news_mood", "news_volume", "news_risk", "news_consensus", "news_stories", "news_event_to", "news_event_since", "news_cot", "news_rate_diff",
                 "news_crowd_ig", "news_crowd_myfxbook", "news_attention", "news_wiki", "news_vix", "news_credit",
                 "news_stress", "news_gpr", "news_epu", "news_curve", "news_yield_diff", "news_cb_move",
-                "news_cb_change", "news_cb_days"]
+                "news_cb_change", "news_cb_days", "news_eps_surprise", "news_eps_move", "news_eps_days"]
 # market-wide research series shown as a trailing 1-year percentile: column -> Market Mood Board series key
 PERCENTILE_SERIES = {"news_vix": "VIX", "news_credit": "HY_SPREAD", "news_stress": "STRESS", "news_gpr": "GPR",
                      "news_epu": "EPU_US"}
@@ -77,6 +84,8 @@ CROWD_STALE = pd.Timedelta(hours=2)        # 4 missed 30-minute readings
 CB_REACT = pd.Timedelta(hours=1)           # a decision's move is measured over its first hour, and known after it
 CB_VOL_DAYS = 20                           # "a normal hour": the spread of hourly moves over the 20 days before
 CB_STALE = pd.Timedelta(days=90)           # a decision older than this says nothing any more
+EPS_STALE = pd.Timedelta(days=100)         # a quarter's report is replaced by the next one (~91 days, some slack)
+EPS_CLIP = 100.0                           # surprise %: an estimate of $0.01 turns a cent into 100%
 
 
 class NewsClient:
@@ -316,6 +325,26 @@ class NewsClient:
         rows.sort(key=lambda r: r[0])
         return decision_moves([r[0] for r in rows], [r[1] for r in rows], closes)
 
+    # --- earnings (Kept #145, shares) ---------------------------------------------------------------
+
+    def earnings(self, ticker: str) -> list[dict] | None:
+        """A share's reported quarters, oldest first (None when unreachable)."""
+        def fetch():
+            return self._get("/api/earnings", {"ticker": ticker}).get("reports", [])
+        return self._cached(f"earnings:{ticker}", fetch)
+
+    def stock_earnings(self, ticker: str, closes: pd.Series | None) -> pd.DataFrame | None:
+        """Each report indexed by the close that first sees it: move (z, report-day reaction), surprise (% of the
+        estimate, clipped), time (when it became public). `closes` indexed by each daily candle's CLOSE time."""
+        got = self.earnings(ticker)
+        if not got or closes is None or len(closes) < 10:
+            return None
+        rows = sorted((pd.Timestamp(r["available_at"]), r.get("surprise_pct")) for r in got)
+        sur = [float(np.clip(v, -EPS_CLIP, EPS_CLIP)) if v is not None else np.nan for _, v in rows]
+        ct = pd.DatetimeIndex(closes.index).as_unit("ns").asi8
+        out = _daily_decision_moves([t for t, _ in rows], sur, ct, np.log(closes.to_numpy(float)))
+        return out.rename(columns={"change": "surprise"})
+
     def pair_mood(self, pair: str) -> pd.Series | None:
         base, quote = split_pair(pair)
         mb, mq = self.mood(base), self.mood(quote)
@@ -384,6 +413,8 @@ class NewsClient:
             crowd = self.crowd(pair) or {}
             cols.update({f"news_crowd_{src}": asof_values(known, crowd.get(src), max_age=CROWD_STALE)
                          for src in CROWD_SOURCES})
+            cols.update(earnings_columns(known, self.stock_earnings(        # post-earnings drift (Kept #145)
+                pair, pd.Series(df["close"].to_numpy(float), index=known) if "close" in df else None)))
         return df.assign(**cols)
 
     def attach(self, candles: dict[str, pd.DataFrame], step: pd.Timedelta) -> dict[str, pd.DataFrame]:
@@ -508,6 +539,25 @@ def decision_columns(known_at: pd.DatetimeIndex, dec: pd.DataFrame | None) -> di
         nan[col][ok] = dec[src].to_numpy(float)[pos[ok]]
     nan["news_cb_days"][ok] = np.round(days[ok], 3)
     return nan
+
+
+def earnings_columns(known_at: pd.DatetimeIndex, rep: pd.DataFrame | None) -> dict[str, np.ndarray]:
+    """news_eps_surprise / news_eps_move / news_eps_days at each candle: the latest report seen by the candle's close;
+    NaN without data or once it is older than EPS_STALE."""
+    n = len(known_at)
+    out = {k: np.full(n, np.nan) for k in ("news_eps_surprise", "news_eps_move", "news_eps_days")}
+    if rep is None or not len(rep):
+        return out
+    k = pd.DatetimeIndex(known_at).as_unit("ns").asi8
+    pos = pd.DatetimeIndex(rep.index).as_unit("ns").asi8.searchsorted(k, side="right") - 1
+    ok = pos >= 0
+    days = np.full(n, np.nan)
+    days[ok] = (k[ok] - pd.DatetimeIndex(rep["time"]).as_unit("ns").asi8[pos[ok]]) / 86_400e9
+    ok &= days <= EPS_STALE / pd.Timedelta(days=1)
+    out["news_eps_surprise"][ok] = rep["surprise"].to_numpy(float)[pos[ok]]
+    out["news_eps_move"][ok] = rep["move"].to_numpy(float)[pos[ok]]
+    out["news_eps_days"][ok] = np.round(days[ok], 3)
+    return out
 
 
 def event_minutes(index: pd.DatetimeIndex, events: pd.DatetimeIndex | None) -> dict[str, pd.Series]:
