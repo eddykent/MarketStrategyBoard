@@ -1505,3 +1505,22 @@ Every card checked in Chrome; one Kept item per issue, fixed and committed (7114
 - Kept #211: course ideas (Friday-earnings filter, vol / Sharpe weighting, purified alpha, signal transforms).
 - Kept #204 / #205: Deflated Sharpe + PBO beside every backtest (the finder already reports a deflated Sharpe bar);
   time-series momentum baseline (AIR).
+
+## 98 shares with full history (2026-12-01, night)
+
+- Shares now come from Market Mood Board's Alpha Vantage adjusted daily bars (US from 1999, London from 2005), with
+  IG candles as the fallback. `StockData.sources` (kept in `D\stocks.json`) remembers each stock's source; when it
+  changes, the stock's file is rebuilt whole instead of joining two sources (different sessions, adjusted vs not).
+  The spread charged comes from Market Mood Board (IG quotes, else a scaled high-low estimate). Test:
+  test_stocks.py::test_alpha_vantage_bars_replace_ig_candles_whole_and_bring_their_spread.
+- The board now loads 137 instruments: 28 FX pairs, 11 indices / metals / oil and 98 shares (D and W).
+- The big finder search (Kept #212) was restarted on all 137 instruments (3 triggers, 4 filters, 4h / D, 27.8m
+  combinations, walk-forward + cost check). Log: `%LOCALAPPDATA%\MarketStrategyBoard\finder_watch_20261201b.log`.
+
+## Still to do (updated 2026-12-01)
+
+- Kept #212: read the big search by walk-forward only (luck bar rises with 27.8m trials).
+- Kept #214: hourly shares (hourly base for shares, finder on 1h / 4h); asked (Q8).
+- Kept #154: stock filters on 98 shares with full history (PEAD #145, PFRD #155).
+- Kept #66 results as daily share filters once they survive event studies.
+- Kept #211 course ideas; #204 / #205 DSR + PBO, TSMOM baseline.
