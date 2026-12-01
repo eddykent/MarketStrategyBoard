@@ -55,7 +55,7 @@ export function StatusBar({ status, now, version, onRefresh, onStrategiesChanged
       <div className="controls">
         <button onClick={() => setFeeds(true)} title="Where the board's data comes from and whether each feed is working">Data feeds</button>
         <Dialog open={feeds} title="Data feeds" onClose={() => setFeeds(false)} wide>
-          <FeedsCard version={version} />
+          <FeedsCard version={version} inDialog />
         </Dialog>
         <StrategyBuilder onChanged={onStrategiesChanged}
                          features={(status?.plugins ?? []).flatMap((p) => p.features)} />

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { RowsTable, type Column } from "./RowsTable";
+import { label } from "../instruments";
 
 // Every signal the board has logged, to browse, sort and search: which strategy made it, and (with the
 // Backtest add-on) how it went under that strategy's exits. Folded away by default so the page stays calm.
@@ -59,9 +60,11 @@ export function SignalHistory({ version, withResults, embedded = false }: { vers
       : r.outcome === null || r.outcome === "open"))), [rows, strategy, result]);
 
   const cols: Column<Row>[] = [
-    { key: "seen", label: "Seen", render: (r) => new Date(r.seen).toLocaleString([], { dateStyle: "short", timeStyle: "short" }) },
+    // dates and names as on the Latest tab ("1 Dec 26, 15:01", "AUD/NZD", "Brent"), not "01/12/2026" and raw codes
+    { key: "seen", label: "Seen", render: (r) => new Date(r.seen).toLocaleString("en-GB", {
+      day: "numeric", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit" }) },
     { key: "strategy_name", label: "Strategy" },
-    { key: "pair", label: "Instrument" },
+    { key: "pair", label: "Instrument", render: (r) => label(r.pair) },
     { key: "timeframe", label: "TF" },
     { key: "side", label: "Side", render: (r) => <span className={r.side === "BUY" ? "buy-text" : "sell-text"}>{r.side}</span> },
     { key: "signal", label: "Signal" },

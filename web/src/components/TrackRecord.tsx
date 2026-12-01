@@ -32,7 +32,7 @@ export function TrackRecord({ signal }: { signal: Signal }) {
   const where = `${label(signal.pair)} ${signal.timeframe}`;
   return (
     <div>
-      <h3>Track record</h3>
+      {/* no heading: it sits under the "Track record" tab, which said it already (UI review 2026-12-01) */}
       {failed && <p className="muted">Couldn't load the track record.</p>}
       {!stats && !failed && <p className="muted">Loading…</p>}
       {stats && (

@@ -51,8 +51,8 @@ export function PairChart({ pairs, timeframes, version, instruments }: Props) {
       <div className="card-head">
         <h2>Chart</h2>
         <div className="filters">
-          <label>
-            Pair
+          <label title="Currency pairs, indices, metals, oil and shares">
+            Instrument
             <select value={pair} onChange={(e) => setPair(e.target.value)}>
               {(pairs.length ? pairs : [pair]).map((p) => (
                 <option key={p} value={p}>{name(p)}</option>

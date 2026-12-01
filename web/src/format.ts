@@ -30,8 +30,10 @@ export function ago(iso: string | null, now: number): string {
 export function countdown(iso: string | null, now: number): string {
   if (!iso) return "–";
   const s = Math.max(0, Math.round((new Date(iso).getTime() - now) / 1000));
+  if (s === 0) return "due now";
   const m = Math.floor(s / 60);
-  return `${m}:${String(s % 60).padStart(2, "0")}`;
+  // "in 13m 05s", not "13:05", which read like a time of day (UI review 2026-12-01)
+  return m ? `in ${m}m ${String(s % 60).padStart(2, "0")}s` : `in ${s}s`;
 }
 
 /** Strength heat: -100..+100 to a CSS background mixing towards the positive or negative colour. */

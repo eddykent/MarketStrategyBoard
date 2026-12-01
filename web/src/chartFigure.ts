@@ -262,7 +262,9 @@ export function buildFigure(chart: Chart, signal: Signal | null = null) {
   const intraday = chart.step_minutes < 1440;
   const layout: Record<string, unknown> = {
     paper_bgcolor: surface, plot_bgcolor: surface, font: { color: text, size: 11 },
-    margin: { l: 8, r: strip.length ? 84 : 64, t: 8, b: 32 }, height: plotPx + 40, annotations,
+    // room above the plot for the high-impact news labels (USD, EUR...), which were clipped (UI review 2026-12-01)
+    margin: { l: 8, r: strip.length ? 84 : 64, t: (chart.events ?? []).some((e) => e.impact === "high") ? 22 : 8, b: 32 },
+    height: plotPx + 40, annotations,
     showlegend: true,
     hovermode: "x unified", dragmode: "pan", shapes,
     xaxis: { type: "date", anchor: axis(heights.length - 1), rangeslider: { visible: false },
@@ -308,8 +310,8 @@ export function usePlot(el: RefObject<HTMLDivElement>, chart: Chart | null, sign
       if (cancelled) return;
       const { data, layout } = buildFigure(chart, signal);
       Plotly.react(node, data, layout, {
-        responsive: true, displaylogo: false, scrollZoom: true,
-        modeBarButtonsToRemove: ["select2d", "lasso2d", "autoScale2d", "toImage"],
+        // no toolbar: on hover it covered the legend (UI review 2026-12-01); drag pans, scroll zooms, double-click resets
+        responsive: true, displaylogo: false, scrollZoom: true, displayModeBar: false,
       });
     });
     return () => { cancelled = true; };

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { label } from "../instruments";
 
 interface LeadLag { leader: string; follower: string; lag: number; r: number; n: number; notable: boolean }
 interface Corr { timeframe: string; bars: number; from: string | null; to: string | null; significance: number;
@@ -20,7 +21,8 @@ export function CorrelationsCard({ version }: { version: string | null }) {
   }, [open, tf, version]);
   const anyNotable = data?.lead_lag.some((d) => d.notable);
   return (
-    <section className="card">
+    // full width once open: its two tables were squeezed into the left column beside an empty space (UI review 2026-12-01)
+    <section className={open ? "card wide" : "card"}>
       <div className="card-head">
         <h2>
           <button className="link" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
@@ -40,7 +42,7 @@ export function CorrelationsCard({ version }: { version: string | null }) {
             <table className="table small">
               <tbody>
                 {data.most_correlated.map((d) => (
-                  <tr key={d.a + d.b}><td>{d.a} / {d.b}</td><td className="num">{d.r > 0 ? "+" : ""}{d.r.toFixed(2)}</td></tr>
+                  <tr key={d.a + d.b}><td>{label(d.a)} · {label(d.b)}</td><td className="num">{d.r > 0 ? "+" : ""}{d.r.toFixed(2)}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -52,7 +54,7 @@ export function CorrelationsCard({ version }: { version: string | null }) {
               <tbody>
                 {data.lead_lag.map((d) => (
                   <tr key={d.leader + d.follower + d.lag} className={d.notable ? "best" : undefined}>
-                    <td>{d.leader} → {d.follower}</td><td className="muted">lag {d.lag}</td>
+                    <td>{label(d.leader)} → {label(d.follower)}</td><td className="muted">lag {d.lag}</td>
                     <td className="num">{d.r > 0 ? "+" : ""}{d.r.toFixed(3)}</td>
                   </tr>
                 ))}

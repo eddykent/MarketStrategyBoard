@@ -162,7 +162,7 @@ export function StrategyBuilder({ onChanged, features = [] }: { onChanged: () =>
           <div className="builder-form"><ErrorBoundary label="the strategy editor">
             {message && <p className={message.bad ? "banner" : "muted small"} role={message.bad ? "alert" : undefined}>{message.text}</p>}
             {finding && !draft && <FinderPanel onSaved={() => { reload(); onChanged(); }} />}
-            {!draft && !finding && <p className="muted">Choose a strategy, or make a new one. A strategy is <strong>triggers</strong>
+            {!draft && !finding && <p className="muted">Choose a strategy, or make a new one. A strategy is <strong>triggers</strong>{" "}
               (any of them makes a signal), <strong>filters</strong> (all must agree) and <strong>exits</strong> (where the stop and target go).
               Click any condition to change it.</p>}
             {draft && (

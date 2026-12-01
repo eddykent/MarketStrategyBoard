@@ -15,8 +15,10 @@ interface Feeds {
 const fmt = (v: number | null) => (v === null ? "–" : Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2));
 
 /** What the outside-data filters receive: spot an empty or patchy feed before trusting a backtest. */
-export function FeedsCard({ version }: { version: string | null }) {
-  const [open, setOpen] = useState(false);
+export function FeedsCard({ version, inDialog = false }: { version: string | null; inDialog?: boolean }) {
+  // in the Data feeds dialog it opens straight away, without its own heading (UI review 2026-12-01: the dialog
+  // showed a second, collapsed "Data feeds" that needed another click)
+  const [open, setOpen] = useState(inDialog);
   const [data, setData] = useState<Feeds | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [show, setShow] = useState<string | null>(null);
@@ -27,10 +29,10 @@ export function FeedsCard({ version }: { version: string | null }) {
   }, [open, version]);
   const bad = data?.fields.filter((f) => f.state !== "ok").length ?? 0;
   return (
-    <section className="card">
+    <section className={inDialog ? "" : "card"}>
       <div className="card-head">
-        <h2><button className="link" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-          {open ? "▾" : "▸"} Data feeds</button></h2>
+        {!inDialog && <h2><button className="link" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+          {open ? "▾" : "▸"} Data feeds</button></h2>}
         <span className="muted small">what the news, positioning and macro filters receive
           {data && ` · ${bad ? `${bad} need a look` : "all filled in"}`}</span>
       </div>
