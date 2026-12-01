@@ -31,6 +31,8 @@ def test_every_indicator_computes_its_named_outputs(name):
     c = candles()
     if name in ("PIVOTSW", "PIVOTSM"):                               # need a whole previous week / month
         c = candles(periods=4 * 24 * 70)
+    if name in ("SEASONAL", "SEASONALVOL", "CALENDAR"):              # learned from the pair's past: years of it
+        c = candles_15m("2023-06-05", 4 * 24 * 920, seed=1)
     if any(f.startswith(("bid_", "ask_")) for f in spec.inputs):     # needs bid/ask prices: give it some
         c = c.assign(**{f"{side}_{p}": c[p] + sign * 1e-4 for side, sign in (("bid", -1), ("ask", 1))
                         for p in ("open", "high", "low", "close")})

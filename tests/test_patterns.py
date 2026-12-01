@@ -217,7 +217,7 @@ def test_new_patterns_never_look_ahead():
 def test_every_pattern_is_registered_mirrors_and_draws():
     from marketstrategyboard.engine.registry import INDICATORS
     drawn = [spec for spec in INDICATORS.values() if spec.draw is not None]
-    assert len(drawn) == 18
+    assert len(drawn) == 21                                  # 18 patterns + 3 families (Kept #159)
     df = candles_15m("2026-01-05", 2000, seed=4)
     for spec in drawn:
         out = spec.outputs[0]
@@ -309,3 +309,25 @@ def test_pattern_signals_get_percentiles_within_their_type_and_timeframe():
     for p in with_pct:
         assert all(0 <= v <= 100 for v in p["percentiles"].values())
         assert p["percentile_of"].endswith("all pairs")
+
+
+def test_pattern_families_fire_when_any_member_does_and_the_finder_searches_families():
+    """Kept #159: each family = OR of its single patterns (bull and bear), searched once."""
+    import sys
+    from pathlib import Path
+    from marketstrategyboard.engine import patterns as pat
+    from marketstrategyboard.engine.registry import INDICATORS
+    c = candles_15m("2026-01-05", 4 * 24 * 40, seed=11)
+    for fam, members in pat.family_members().items():
+        spec = INDICATORS[fam.upper()]
+        got = spec.compute(c, tuple(spec.params.values()))
+        for side in ("bull", "bear"):
+            union = np.zeros(len(c))
+            for m in members:
+                ms = INDICATORS[m.upper()]
+                union = np.maximum(union, ms.compute(c, tuple(ms.params.values()))[side].to_numpy())
+            assert (got[side].to_numpy() == union).all(), (fam, side)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "MarketStrategyBoard-backtest"))
+    from marketstrategyboard_backtest.catalogue import trigger_catalogue
+    conds = [t[1] for t in trigger_catalogue(True)]
+    assert any(x.startswith("TrianglesWedges") for x in conds) and not any(x.startswith("Gartley") for x in conds)

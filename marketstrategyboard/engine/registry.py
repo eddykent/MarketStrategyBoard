@@ -31,6 +31,7 @@ from marketstrategyboard.engine import patterns as pat
 from marketstrategyboard.engine import divergence as dv
 from marketstrategyboard.engine import candles as cd
 from marketstrategyboard.engine import levelplay as lp
+from marketstrategyboard.engine import seasonal as ss
 
 Prices = pd.Series | pd.DataFrame
 
@@ -483,6 +484,26 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "Direction and steepness of the denoised price: slope = its change per candle, curve = the change in "
               "slope, both in typical one-candle moves (usually ~0.04; above 0.1 is the steepest tenth). e.g. 'SmoothSlope.slope above 0.1' (rising steadily), "
               "'SmoothSlope.curve crosses_above 0' (turning up)", centre=0),
+    # Kept #161: seasonality learned walk-forward from the pair's own trailing history (engine/seasonal.py)
+    Indicator("Seasonal", lambda c, years: ss.seasonal(c, years)[0], ("close",), {"years": 2}, ("value",),
+              "oscillator",
+              "Direction by time slot (Kept #161): this hour of the week's (daily: day of the week's) average move, in "
+              "t units, learned from the last `years` of the pair's own candles that had already closed; describes "
+              "the NEXT candle. Above 2 = that slot has tended to rise. 'Seasonal above 2' buys a slot that usually "
+              "rises (sells mirror). Checked 1 Dec: hour-of-day direction barely repeats, so let the null test judge",
+              centre=0, bounds=(-10, 10)),
+    Indicator("SeasonalVol", lambda c, years: ss.seasonal(c, years)[1], ("close",), {"years": 2}, ("value",),
+              "neutral",
+              "How busy the next candle's time slot usually is (Kept #161): its typical move over the average slot's, "
+              "from the last `years` (1 = normal; London-New York overlap ~2, late New York ~0.4 on EURUSD). Very "
+              "stable from year to year. 'SeasonalVol above 1' trades only busy hours, 'SeasonalVol below 0.6' "
+              "skips dead ones. Same for buys and sells"),
+    Indicator("Calendar", ss.calendar, ("close",), {"years": 2}, ("dom", "month"), "oscillator",
+              "Calendar seasonality (Kept #161), from daily closes: dom = this day of the month's average daily move "
+              "in t units over the last `years` (turn of the month, month-end flows); month = this calendar month's, "
+              "over every earlier year. 'Calendar.dom above 2' buys days of the month that usually rise (sells "
+              "mirror). Needs a couple of years of history",
+              centre=0, bounds=(-10, 10)),
     Indicator("Rollover", ind.rollover, ("close",), {}, ("to", "since"), "neutral",
               "Minutes until (to) and since (since) the 17:00 New York rollover, when spreads blow out. "
               "e.g. 'Rollover.to above 60'"),
@@ -517,6 +538,11 @@ for _cls in pat.TREND_CLASSES:
     _PATTERNS.append(_pattern(_cls.title().replace(" ", ""), pat.trend_events(_cls), pat.trend_draw(_cls),
                               {"order": pat.ORDER},
                               f"{_cls}: lines through the last swings; fires on a close outside them (bull = up)"))
+for _fam, _desc in pat.PATTERN_FAMILIES.items():               # Kept #159: any member of the family
+    _PATTERNS.append(_pattern(_fam, pat.family_events(_fam), pat.family_draw(_fam),
+                              _SHAPE if _fam == "OtherPatterns" else {"order": 3 if _fam == "Harmonics" else pat.ORDER},
+                              f"{_desc}. Fires when any of them is confirmed (bull = up). The finder searches these "
+                              f"families; single patterns are for charts and tuning"))
 INDICATORS.update({p.name.upper(): p for p in _PATTERNS})
 
 

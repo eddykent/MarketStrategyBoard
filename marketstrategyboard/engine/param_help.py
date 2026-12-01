@@ -20,6 +20,7 @@ GENERAL: dict[str, str] = {
     "mult": "Multiple of ATR (the average candle range).",
     "atr_n": "Length of the ATR used for the band width (candles).",
     "lookback": "How far back it looks for swings and levels (candles).",
+    "years": "How many years of the pair's own past it learns from (trailing; only candles already closed).",
     "tolerance": "How close counts as 'the same level', in ATR: swings within this distance merge or match.",
     "min_touches": "How many swings a level needs before it counts (more = stronger, fewer levels).",
     "depth": "How deep the dip (or rise) between the peaks must be, in ATR: bigger = clearer, rarer patterns.",

@@ -572,6 +572,56 @@ def trend_draw(cls: str):
                              if f.metrics.get("class") == cls]
 
 
+# --- families (Kept #159, Edward 2026-12-01: "merge chart patterns together for less combinations") -----------
+# One registry entry per family: it fires when ANY member does (bull or bear), each search run once. The finder
+# searches families instead of single patterns (fewer combinations, more trades per test); single patterns stay
+# on the board for charts and for tuning afterwards.
+
+TRIANGLES_WEDGES = ("Ascending triangle", "Descending triangle", "Symmetrical triangle", "Rising wedge",
+                    "Falling wedge")
+OTHER_TREND = tuple(c for c in TREND_CLASSES if c not in TRIANGLES_WEDGES)   # channels, rectangle, broadening
+OTHER_SHAPES = tuple(n for names in SHAPE_FAMILIES.values() for n in names)   # triple tops/bottoms, head and shoulders
+PATTERN_FAMILIES = {
+    "TrianglesWedges": "Triangles and wedges: " + ", ".join(TRIANGLES_WEDGES).lower(),
+    "Harmonics": "Harmonics: " + ", ".join(HARMONIC_NAMES.get(k, k) for k in HARMONICS),
+    "OtherPatterns": "Other chart patterns: " + ", ".join(OTHER_SHAPES + OTHER_TREND).lower(),
+}
+
+
+def family_members() -> dict[str, list[str]]:
+    """Each family's single-pattern registry names (as registry.py names them)."""
+    tname = lambda c: c.title().replace(" ", "")                    # noqa: E731
+    return {"TrianglesWedges": [tname(c) for c in TRIANGLES_WEDGES],
+            "Harmonics": list(HARMONICS),
+            "OtherPatterns": list(SHAPE_FAMILIES) + [tname(c) for c in OTHER_TREND]}
+
+
+def _family_found(family: str, h, l, c, order, tolerance=TOLERANCE, depth=DEPTH) -> list:
+    if family == "TrianglesWedges":
+        return [f for f in trend_patterns(h, l, c, order) if f.metrics.get("class") in TRIANGLES_WEDGES]
+    if family == "Harmonics":
+        return list(harmonics(h, l, c, order))
+    return ([f for f in five_swing_shapes(h, l, c, order, tolerance, depth) if f.name in OTHER_SHAPES]
+            + [f for f in trend_patterns(h, l, c, order) if f.metrics.get("class") in OTHER_TREND])
+
+
+def family_events(family: str):
+    if family == "OtherPatterns":
+        def events(h, l, c, order=ORDER, tolerance=TOLERANCE, depth=DEPTH):
+            return _events(_family_found(family, h, l, c, order, tolerance, depth), c.index, lambda f: True)
+    else:
+        def events(h, l, c, order=3 if family == "Harmonics" else ORDER):
+            return _events(_family_found(family, h, l, c, order), c.index, lambda f: True)
+    return _panel(events)
+
+
+def family_draw(family: str):
+    if family == "OtherPatterns":
+        return lambda c, order, tolerance, depth: [f.to_dict() for f in _family_found(
+            family, c["high"], c["low"], c["close"], order, tolerance, depth)]
+    return lambda c, order: [f.to_dict() for f in _family_found(family, c["high"], c["low"], c["close"], order)]
+
+
 # --- quality metrics, grouped as in DESIGN.md ("Every pattern found gets quality metrics") ----------------
 
 _GROUP_OF = {

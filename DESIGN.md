@@ -1395,6 +1395,32 @@ candles from IG for the stocks it follows (13 on 2026-11-30); `stocks.py` copies
   not significant; 2021-23 and 2024-26 alike. Same verdict as rate decisions: use DataSurprise / SinceData to stand
   aside or size down around releases, not as a drift signal. Script: scratchpad us_drift_study.py (not kept).
 
+## Seasonality filters and chart-pattern families (Kept #161, #159; 2026-12-01)
+
+- **Seasonal / SeasonalVol / Calendar** (`engine/seasonal.py`), from Edward's jot on time-series decomposition. Each
+  value describes the NEXT candle's slot and is learned only from candles already closed, over the trailing
+  `years` (2): Seasonal = the slot's (hour of the week; daily: day of the week) average candle return in t units;
+  SeasonalVol = the slot's mean |move| over every slot's (1 = normal); Calendar.dom = the day of the month's daily
+  return in t units (trailing 2 years, at least 15 obs), Calendar.month = the calendar month's (every earlier year).
+  Weekly candles: NaN. Per-slot cumulative sums, 0.05 s for 125k candles.
+- Why both: a first-half / second-half check on 5 years (EURUSD, USDJPY, GBPUSD) found volatility by hour very
+  stable (busiest 12-15 UTC 3.7-4.9x the quietest; profile corr 0.95-0.99) and direction by hour a coin flip (same
+  sign in 11-13 of 24 hours). EURUSD now: SeasonalVol ~1.5 for 12-15 UTC, ~0.5 for 21-22 UTC; Seasonal |t|>2 on 7.6%
+  of candles (4.6% by chance alone). The finder's null test judges the direction part.
+- Answer to the decomposition question: trend (SMA/EMA, Smooth) and cycles (Cycle, Fourier) were already filters;
+  ARIMA on FX returns finds next to nothing; the error term's SIZE clusters (ATR, VolRatio), its direction doesn't.
+- **Pattern families** (#159, `patterns.PATTERN_FAMILIES`): TrianglesWedges (5), Harmonics (6), OtherPatterns
+  (triple tops/bottoms, head and shoulders, channels, rectangle, broadening: 6). Each fires when any member does,
+  its searches run once. The finder's trigger catalogue uses the 3 families instead of the 17 single patterns
+  (`catalogue.IN_A_FAMILY`), and so does the exit catalogue (17 -> 3 each); singles stay for charts and tuning.
+- Calendar's finder exit: 'Calendar.dom crosses_below 0'. Help text for the new `years` setting.
+- Tests: 1173 + add-on 161 + Market Mood Board 259 passed.
+- Finder catalogue: Seasonal above 1 / above 2; SeasonalVol above 1 / above 1.5 / below 0.6; Calendar.dom above
+  1.5, Calendar.month above 1.5.
+- Tests: `test_seasonal.py` (a planted hour found for the candle before it, nothing from the future, day of the
+  week on daily candles, turn of the month), `test_patterns.py` (each family = OR of its members; the catalogue has
+  families, not singles), `test_conditions.py` (years of candles for seasonal filters).
+
 ## Still to do (updated 2026-11-30, evening)
 
 - ~~PEAD (#145)~~ and ~~PFRD (#155)~~ built 2026-12-01. Next: an event study of both once more stocks' data is in.
