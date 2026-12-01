@@ -1458,3 +1458,30 @@ candles from IG for the stocks it follows (13 on 2026-11-30); `stocks.py` copies
 - Shares, later: more stocks as Edward adds them in Market Mood Board (history fills within IG's weekly allowance);
   intraday shares would need a paid feed (no free bid/ask history).
 
+## UI review (Kept #162, #172-#182, #194, 2026-12-01)
+
+Every card checked in Chrome; one Kept item per issue, fixed and committed (7114202, 6eaed5a).
+- #172 "Next scan" reads as a countdown (it looked like a clock time); #173 the Data feeds dialog opens straight on
+  its contents (no second collapsed heading); #174 a missing space in the Strategies dialog
+- #175 the chart picker says "Instrument" (it lists indices, metals, oil and shares too); #176 the signals count
+  no longer reads "Showing 0 of 0" over forming patterns; #177 the signals table fits a laptop without sideways
+  scrolling (Stop loss / Take profit were cut off)
+- #178 high-impact news labels no longer clipped at the chart's top; #180 Plotly's toolbar no longer covers the legend
+- #179 Signal History: cell padding, headers aligned with their cells, readable names (not BCOUSD), dates like 1 Dec
+- #181 "Track record" shown once; the filters column no longer runs into Plan
+- #182 Correlations full width, readable names (not XAUUSD / SPX500)
+- #194 no private Kept numbers in filter descriptions or the null test heading (this board may ship)
+- Then the chart overhaul from changes-20261125: #201, #202, #203 (sections above).
+
+## Still to do (updated 2026-12-01)
+
+- Event studies once the data is in: PEAD on 4+ stocks (first look, AAPL / AMD, 20 reports: up reactions +7.1% over
+  the next 20 days vs -0.8% after down ones; too few to trust), PFRD (#155), DataSurprise drift.
+- Kept #123: the long finder run: first 5-year search, small (1 trigger, 0-1 filters, 4h / D).
+- Kept #144: stops and targets from indicators (to discuss; see the add-on's DESIGN).
+- Kept #150: do OANDA's order and position books give past snapshots? If so, back-fill `book_retail`.
+- Kept #120: candlestick follow-ups (daily Engulfing as a filter, 4h InsideBreak, fading 1h reversals).
+- Kept #168: the customer wiki: what the board is and how to use every card, with examples (no internals).
+- Kept #156: Edward goes through the boards and writes a changes document; Claude works through it.
+- Shares, later: more stocks as Edward adds them in Market Mood Board; intraday shares would need a paid feed.
+- ~~#145, #155, #149, #101, #59, #161, #159, #172-#182, #194, #201-#203~~ built 1 Dec.
