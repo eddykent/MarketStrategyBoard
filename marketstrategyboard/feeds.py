@@ -19,7 +19,7 @@ from marketstrategyboard.markets import INSTRUMENTS, PAIRS
 # and CAD pairs), so there a pair that never had a value isn't a fault, only one that had values and lost them is
 # filled only for currency pairs: indices and metals have no base/quote currencies (2026-11-30)
 FX_ONLY = {"news_mood", "news_consensus", "news_stories", "news_volume", "news_cot", "news_rate_diff", "news_attention",
-           "news_wiki", "news_yield_diff", "book_retail", "news_crowd_ig", "news_crowd_myfxbook", "ext_commodity"}
+           "news_wiki", "news_yield_diff", "news_cli_diff", "book_retail", "news_crowd_ig", "news_crowd_myfxbook", "ext_commodity"}
 EVERY_PAIR = {"news_mood", "news_consensus", "news_stories", "news_volume", "news_risk", "news_event_to", "news_cot",
               "news_rate_diff", "news_attention", "news_wiki", "news_vix", "news_credit", "news_stress", "news_gpr",
               "news_epu", "news_curve", "news_yield_diff", "news_cb_move", "news_cb_change", "news_cb_days"}
@@ -46,12 +46,18 @@ FIELDS = {
     "news_epu": ("MacroRisk.uncertainty", "Market Mood Board /api/research (US policy uncertainty)"),
     "news_curve": ("YieldCurve", "Market Mood Board /api/research (FRED 10y-2y)"),
     "news_yield_diff": ("YieldDiff", "Market Mood Board /api/research (OECD 10y yields)"),
+    "news_cli_diff": ("LeadingDiff", "Market Mood Board /api/research (OECD leading indicators)"),
     "news_cb_move": ("RateDecision.move", "Market Mood Board /api/decisions + the pair's candles"),
     "news_cb_change": ("RateDecision.change", "Market Mood Board /api/decisions (BIS rates)"),
     "news_cb_days": ("SinceDecision", "Market Mood Board /api/decisions"),
     "news_eps_surprise": ("Earnings.surprise", "Market Mood Board /api/earnings (Alpha Vantage), shares only"),
     "news_eps_move": ("Earnings.move", "Market Mood Board /api/earnings + the share's candles"),
     "news_eps_days": ("SinceEarnings", "Market Mood Board /api/earnings"),
+    "news_us_z": ("DataSurprise.z", "Market Mood Board /api/surprises (BLS first prints, ALFRED since 2020)"),
+    "news_us_move": ("DataSurprise.move", "Market Mood Board /api/surprises + the pair's candles"),
+    "news_us_days": ("SinceData", "Market Mood Board /api/surprises"),
+    "news_si_days": ("ShortDays", "Market Mood Board /api/short-interest (FINRA), US shares"),
+    "news_si_change": ("ShortChange", "Market Mood Board /api/short-interest (FINRA), US shares"),
     "news_eps_rev": ("Revisions", "Market Mood Board /api/revisions (Alpha Vantage analysts' estimates)"),
 }
 

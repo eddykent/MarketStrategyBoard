@@ -70,6 +70,16 @@ def test_every_indicator_computes_its_named_outputs(name):
         c = c.assign(news_eps_surprise=8.0, news_eps_move=2.2)
     if "news_eps_days" in spec.inputs:
         c = c.assign(news_eps_days=4.0)
+    if "news_us_z" in spec.inputs:                                   # ...and US data surprises (Kept #149)
+        c = c.assign(news_us_z=1.5, news_us_move=2.0)
+    if "news_us_days" in spec.inputs:
+        c = c.assign(news_us_days=0.2)
+    if "news_cli_diff" in spec.inputs:                               # ...and OECD leading indicators (Kept #59)
+        c = c.assign(news_cli_diff=1.2)
+    if "news_si_days" in spec.inputs:                                # ...and short interest (Kept #101)
+        c = c.assign(news_si_days=4.0)
+    if "news_si_change" in spec.inputs:
+        c = c.assign(news_si_change=-12.0)
     if "news_eps_rev" in spec.inputs:                                # ...and analysts' revisions (Kept #155)
         c = c.assign(news_eps_rev=3.0)
     if "news_crowd_ig" in spec.inputs:                               # ...and retail crowd (IG, Myfxbook)

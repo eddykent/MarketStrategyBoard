@@ -1368,6 +1368,24 @@ candles from IG for the stocks it follows (13 on 2026-11-30); `stocks.py` copies
 - Tests: `test_stocks.py` (counts from available_at, expires after 40 days, the filter reads it), `test_conditions.py`
   fixture. 1111 + add-on 161 + Market Mood Board 252 passed.
 
+## DataSurprise, short interest, LeadingDiff (Kept #149, #101, #59; 2026-12-01)
+
+- **DataSurprise(z, move)** + **SinceData**: for anything with USD in it (pairs, US indices and shares via
+  `exposures`). z = the release's surprise in standard deviations, each series made good-for-the-dollar
+  (unemployment flipped) and averaged over the release, then signed for the pair; move = the first-hour move after
+  it (daily candles: that day's), same maths as RateDecision (`decision_moves`). Counts from release + 1 hour, for
+  30 days. History since 2020 from Market Mood Board's ALFRED rebuild.
+- **ShortDays** (neutral) / **ShortChange** (oscillator): US shares, FINRA days to cover and % change in shares
+  sold short, each report from ~2 weeks after its settlement date, stale after 35 days.
+- **LeadingDiff**: pairs, base OECD leading indicator minus the quote's (EUR = Germany; NZD, CHF none). Revised data:
+  a backtest flatters it.
+- Finder catalogue: DataSurprise.z above 1 / below -1, .move above 2 / below -2; SinceData below 0.25 / below 1 /
+  above 1; ShortDays above 3 / above 5 / below 2; ShortChange below -10 / above 10; LeadingDiff above 0 / above 1.
+- Tests: `test_news.py` (+2: signs for USDJPY / EURUSD / EURGBP, known after the first hour, stale; CLI base minus
+  quote), `test_stocks.py` (+1 short interest), `test_conditions.py` fixtures.
+- Live 1 Dec: LeadingDiff on 15 pairs (AUDUSD -0.98 = 99.97 - 100.96); ShortDays AAPL 2.8, AMD 1.0, AMZN 2.0
+  (exactly FINRA's 13 Nov report). 1136 + add-on 161 + Market Mood Board 257 passed.
+
 ## Still to do (updated 2026-11-30, evening)
 
 - ~~PEAD (#145)~~ and ~~PFRD (#155)~~ built 2026-12-01. Next: an event study of both once more stocks' data is in.

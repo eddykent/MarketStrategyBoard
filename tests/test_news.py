@@ -369,3 +369,42 @@ def test_pair_decisions_sign_the_quote_side():
     closes = pd.Series(1.1 + 0.0001 * np.sin(np.arange(len(idx))), index=idx + pd.Timedelta(minutes=15))
     d = c.pair_decisions("EURUSD", closes)
     assert list(d["change"]) == [0.25, -0.25]                # a Fed hike is a cut for EURUSD's direction
+
+
+def test_us_data_surprise_is_signed_for_the_pair_and_counts_after_the_first_hour():
+    """Kept #149: a jobs report good for the dollar (payrolls beat, unemployment down) is + for USDJPY, - for EURUSD,
+    absent for EURGBP; known from release + 1 hour, gone after 30 days."""
+    rel = pd.Timestamp("2026-03-27 12:30", tz="UTC")
+    hist = [{"series": "CES0000000001", "release": rel.isoformat(), "z": 2.0},
+            {"series": "LNS14000000", "release": rel.isoformat(), "z": -1.0}]     # unemployment fell: good for USD
+
+    def g(path, params):
+        return {"history": hist} if path == "/api/surprises" else {}
+    idx = pd.date_range(T0, periods=4 * 24 * 60, freq="15min", tz="UTC")
+    rng = np.random.default_rng(3)
+
+    def pair(jump):
+        px = np.exp(np.cumsum(rng.normal(0, 0.0005, len(idx))))
+        px[idx >= rel] *= jump
+        return pd.DataFrame({"open": px, "high": px, "low": px, "close": px, "volume": 1}, index=idx)
+    out = NewsClient(getter=g).attach({"USDJPY": pair(1.01), "EURUSD": pair(0.99), "EURGBP": pair(1.0)}, STEP)
+    close = idx + STEP
+    uj, eu = out["USDJPY"], out["EURUSD"]
+    before = close < rel + pd.Timedelta(hours=1)
+    assert uj["news_us_z"][before].isna().all()
+    first = np.argmax(~before)
+    assert uj["news_us_z"].iloc[first] == 1.5 and eu["news_us_z"].iloc[first] == -1.5      # mean of +2 and +1
+    assert uj["news_us_move"].iloc[first] > 3 and eu["news_us_move"].iloc[first] < -3
+    assert out["EURGBP"]["news_us_z"].isna().all()
+    assert uj["news_us_days"][close > rel + pd.Timedelta(days=30, hours=1)].isna().all()
+
+
+def test_leading_indicator_difference_is_base_minus_quote_once_known():
+    """Kept #59: OECD leading indicators, base minus quote, from each value's available_at; NZD has none."""
+    series = {"CLI_AUD": [("2026-01-01", 99.5, "2026-03-02T02:00:00Z")],
+              "CLI_USD": [("2026-01-01", 100.9, "2026-03-02T01:00:00Z")]}
+    out = NewsClient(getter=research_getter(series)).attach({"AUDUSD": candles(), "NZDUSD": candles()}, STEP)
+    d = out["AUDUSD"]["news_cli_diff"]
+    assert d[d.index + STEP < pd.Timestamp("2026-03-02 02:00", tz="UTC")].isna().all()
+    assert d.iloc[-1] == -1.4
+    assert out["NZDUSD"]["news_cli_diff"].isna().all()

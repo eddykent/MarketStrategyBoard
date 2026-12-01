@@ -188,3 +188,24 @@ def test_revisions_count_from_when_known_and_expire():
     assert r[(close >= pd.Timestamp("2026-04-01", tz="UTC")) & (close < pd.Timestamp("2026-05-01", tz="UTC"))].eq(3.5).all()
     assert r[close > pd.Timestamp("2026-06-11", tz="UTC")].isna().all()          # 40 days after the last point
     assert Evaluator(out)("Revisions").dropna().iloc[-1] == -1.0
+
+
+def test_short_interest_counts_from_publication_and_expires():
+    """Kept #101: FINRA days to cover and change, from each report's available_at, stale after 35 days."""
+    from marketstrategyboard.engine.registry import Evaluator
+    from marketstrategyboard.news import NewsClient
+    register_stock("SHRT", "Test", "USD")
+    idx = pd.bdate_range("2026-03-02", periods=90, tz="UTC") + pd.Timedelta(hours=5)
+    df = pd.DataFrame({"open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 1}, index=idx)
+    rows = [{"available_at": "2026-04-10T22:00:00Z", "days_to_cover": 6.2, "change_pct": 14.0}]
+
+    def get(path, params):
+        return {"reports": rows} if path == "/api/short-interest" and params.get("ticker") == "SHRT" else {}
+    out = NewsClient(getter=get).attach({"SHRT": df}, pd.Timedelta(days=1))["SHRT"]
+    close = idx + pd.Timedelta(days=1)
+    t = pd.Timestamp("2026-04-10T22:00:00Z")
+    assert out["news_si_days"][close < t].isna().all()
+    assert out["news_si_days"][(close >= t) & (close <= t + pd.Timedelta(days=35))].eq(6.2).all()
+    assert out["news_si_days"][close > t + pd.Timedelta(days=35)].isna().all()
+    ev = Evaluator(out)
+    assert ev("ShortChange").dropna().iloc[0] == 14.0 and ev("ShortDays").dropna().iloc[0] == 6.2

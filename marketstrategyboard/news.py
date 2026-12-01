@@ -32,6 +32,8 @@ Two things come in:
                        (trailing percentile, 0 = the year's low, 100 = its high), the same for every pair;
       `news_curve`     the US 10y - 2y yield curve (%), the same for every pair;
       `news_yield_diff` base currency's 10-year government yield minus the quote's (%, monthly): slow carry.
+      `news_cli_diff`  base currency's OECD leading indicator minus the quote's (Kept #59; 100 = on trend, monthly,
+                       counted 30 days after the month; revised later, see Market Mood Board's research.py).
   * Central bank decisions (Kept #146, Market Mood Board's /api/decisions, holds included), for post-decision drift:
       `news_cb_move`   how far the pair moved in the hour after the latest decision by either currency's bank, in
                        standard deviations of a normal hour (+ = the pair rose); counted from decision + 1 hour;
@@ -44,6 +46,19 @@ Two things come in:
       `news_eps_move`  the share's move on the report day (last close before to first close after), in standard
                        deviations of its daily moves over the 60 days before: the market's own verdict;
       `news_eps_days`  days since the report; all three empty after EPS_STALE (the next quarter replaces them).
+  * US data surprises (Kept #149, Market Mood Board's /api/surprises?history=true: first prints since 2020 rebuilt
+    from ALFRED, then live), for pairs and instruments with USD in them:
+      `news_us_z`      the latest US release's surprise against its recent trend, in standard deviations, averaged
+                       over the release's series, + = good for the dollar (higher CPI / PPI / payrolls / job openings,
+                       lower unemployment), signed for the pair (USDJPY +, EURUSD -);
+      `news_us_move`   how far the pair moved in the hour after that release, in normal hours' standard deviations
+                       (daily candles: that day's move), counted from release + 1 hour;
+      `news_us_days`   days since that release; all three empty after US_STALE.
+  * Short interest (Kept #101, US shares, FINRA via Market Mood Board's /api/short-interest, twice a month, each
+    report counted from 10 business days after its settlement date):
+      `news_si_days`   days to cover: shares sold short over average daily volume;
+      `news_si_change` % change in shares sold short on the previous report (+ = shorts adding);
+      both empty after SI_STALE.
   * `news_eps_rev` (Kept #155, shares only, Market Mood Board's /api/revisions): how much the analysts' consensus EPS
     for the next quarter to report moved over the last ~30 days, % (+ = raised), for post-forecast-revision drift.
     Each point counts from its `available_at`; empty after REV_STALE (points are at most ~30 days apart).
@@ -73,9 +88,9 @@ CACHE_SECONDS = 600
 FAILED_CACHE_SECONDS = 60      # a failed fetch is retried after a minute, not remembered for ten
 NEWS_COLUMNS = ["news_mood", "news_volume", "news_risk", "news_consensus", "news_stories", "news_event_to", "news_event_since", "news_cot", "news_rate_diff",
                 "news_crowd_ig", "news_crowd_myfxbook", "news_attention", "news_wiki", "news_vix", "news_credit",
-                "news_stress", "news_gpr", "news_epu", "news_curve", "news_yield_diff", "news_cb_move",
+                "news_stress", "news_gpr", "news_epu", "news_curve", "news_yield_diff", "news_cli_diff", "news_cb_move",
                 "news_cb_change", "news_cb_days", "news_eps_surprise", "news_eps_move", "news_eps_days",
-                "news_eps_rev"]
+                "news_eps_rev", "news_us_z", "news_us_move", "news_us_days", "news_si_days", "news_si_change"]
 # market-wide research series shown as a trailing 1-year percentile: column -> Market Mood Board series key
 PERCENTILE_SERIES = {"news_vix": "VIX", "news_credit": "HY_SPREAD", "news_stress": "STRESS", "news_gpr": "GPR",
                      "news_epu": "EPU_US"}
@@ -91,6 +106,10 @@ CB_STALE = pd.Timedelta(days=90)           # a decision older than this says not
 EPS_STALE = pd.Timedelta(days=100)         # a quarter's report is replaced by the next one (~91 days, some slack)
 EPS_CLIP = 100.0                           # surprise %: an estimate of $0.01 turns a cent into 100%
 REV_STALE = pd.Timedelta(days=40)          # analysts' revisions: the next point is due within ~30 days
+SI_STALE = pd.Timedelta(days=35)           # short interest: a report every ~2 weeks
+US_STALE = pd.Timedelta(days=30)           # US data: CPI, PPI, jobs and JOLTS come every few days to weeks
+# a US release series' z made "good for the dollar": unemployment rising is bad, everything else rising is good
+US_GOOD = {"LNS14000000": -1.0}
 
 
 class NewsClient:
@@ -300,6 +319,15 @@ class NewsClient:
         idx = a.index.union(b.index)
         return (a["value"].reindex(idx).ffill() - b["value"].reindex(idx).ffill()).dropna().round(4)
 
+    def pair_cli_diff(self, pair: str) -> pd.Series | None:
+        """Base currency's OECD leading indicator minus the quote's, at each time either became known (Kept #59)."""
+        base, quote = split_pair(pair)
+        a, b = self.research(f"CLI_{base}"), self.research(f"CLI_{quote}")
+        if a is None or b is None or a.empty or b.empty:
+            return None
+        idx = a.index.union(b.index)
+        return (a["value"].reindex(idx).ffill() - b["value"].reindex(idx).ffill()).dropna().round(4)
+
     def curve(self) -> pd.Series | None:
         df = self.research("CURVE")
         return None if df is None or df.empty else df["value"]
@@ -349,6 +377,37 @@ class NewsClient:
         ct = pd.DatetimeIndex(closes.index).as_unit("ns").asi8
         out = _daily_decision_moves([t for t, _ in rows], sur, ct, np.log(closes.to_numpy(float)))
         return out.rename(columns={"change": "surprise"})
+
+    def us_surprises(self) -> pd.DataFrame | None:
+        """US releases (Kept #149): one row per release time with its z made good-for-the-dollar (+), averaged over
+        the release's series. None when unreachable."""
+        def fetch():
+            rows = [r for r in self._get("/api/surprises", {"history": "true"}).get("history", [])
+                    if r.get("z") is not None and r.get("release")]
+            if not rows:
+                return pd.DataFrame(columns=["z"])
+            df = pd.DataFrame({"time": pd.to_datetime([r["release"] for r in rows], utc=True),
+                               "z": [float(r["z"]) * US_GOOD.get(r["series"], 1.0) for r in rows]})
+            return df.groupby("time")[["z"]].mean().sort_index()
+        return self._cached("us_surprises", fetch)
+
+    def pair_us_surprises(self, pair: str, closes: pd.Series | None) -> pd.DataFrame | None:
+        """The US releases signed for the pair, indexed by when the first-hour move is known: move, z, time."""
+        sign = dict(exposures(pair)).get("USD")
+        got = self.us_surprises()
+        if sign is None or got is None or not len(got) or closes is None or len(closes) < 10:
+            return None
+        out = decision_moves(list(got.index), list(sign * got["z"].to_numpy(float)), closes)
+        return out.rename(columns={"change": "z"})
+
+    def short_interest(self, ticker: str) -> pd.DataFrame | None:
+        """A US share's FINRA short interest (days to cover, % change), indexed by when each report counts."""
+        def fetch():
+            rows = self._get("/api/short-interest", {"ticker": ticker}).get("reports", [])
+            return pd.DataFrame({"days": [r.get("days_to_cover") for r in rows],
+                                 "change": [r.get("change_pct") for r in rows]}, dtype="float64",
+                                index=pd.to_datetime([r["available_at"] for r in rows], utc=True)).sort_index()
+        return self._cached(f"short:{ticker}", fetch)
 
     def revisions(self, ticker: str) -> pd.Series | None:
         """A share's ~30-day consensus EPS change (%), indexed by when each point was known (Kept #155)."""
@@ -420,6 +479,8 @@ class NewsClient:
         cols["news_risk"] = self._known(self.risk(), df.index, step).to_numpy()
         cols.update(decision_columns(known, self.pair_decisions(
             pair, pd.Series(df["close"].to_numpy(float), index=known) if "close" in df else None)))
+        cols.update(us_surprise_columns(known, self.pair_us_surprises(       # US data surprises (Kept #149)
+            pair, pd.Series(df["close"].to_numpy(float), index=known) if "close" in df else None)))
         cols.update({k: v.to_numpy() for k, v in event_minutes(df.index, self.event_times(pair)).items()})
         from marketstrategyboard.markets import INSTRUMENTS
         if getattr(INSTRUMENTS.get(pair), "kind", "") == "stock":       # IG client sentiment for shares (Kept #154)
@@ -429,6 +490,9 @@ class NewsClient:
             cols.update(earnings_columns(known, self.stock_earnings(        # post-earnings drift (Kept #145)
                 pair, pd.Series(df["close"].to_numpy(float), index=known) if "close" in df else None)))
             cols["news_eps_rev"] = asof_values(known, self.revisions(pair), max_age=REV_STALE)   # Kept #155
+            si = self.short_interest(pair)                                                       # Kept #101
+            for col, src in (("news_si_days", "days"), ("news_si_change", "change")):
+                cols[col] = asof_values(known, None if si is None or si.empty else si[src], max_age=SI_STALE)
         return df.assign(**cols)
 
     def attach(self, candles: dict[str, pd.DataFrame], step: pd.Timedelta) -> dict[str, pd.DataFrame]:
@@ -444,6 +508,7 @@ class NewsClient:
             df = df.assign(news_attention=asof_values(known, self.pair_attention(pair, "trends")),
                            news_wiki=asof_values(known, self.pair_attention(pair, "wiki")),
                            news_yield_diff=asof_values(known, self.pair_yield_diff(pair)),
+                           news_cli_diff=asof_values(known, self.pair_cli_diff(pair)),
                            **{col: asof_values(known, s) for col, s in market_wide.items()})
             col = self._known(self.pair_mood(pair), df.index, step)
             cl = self.pair_clusters(pair)
@@ -452,6 +517,8 @@ class NewsClient:
                            news_consensus=self._known(None if cl is None else cl["consensus"], df.index, step),
                            news_stories=self._known(None if cl is None else cl["stories"], df.index, step))
             df = df.assign(**decision_columns(df.index + step, self.pair_decisions(
+                pair, pd.Series(df["close"].to_numpy(float), index=df.index + step) if "close" in df else None)))
+            df = df.assign(**us_surprise_columns(df.index + step, self.pair_us_surprises(       # Kept #149
                 pair, pd.Series(df["close"].to_numpy(float), index=df.index + step) if "close" in df else None)))
             out[pair] = df.assign(news_mood=col, news_cot=asof_values(df.index + step, self.pair_cot(pair)),
                                   news_rate_diff=asof_values(df.index + step, self.pair_rate_diff(pair)),
@@ -553,6 +620,25 @@ def decision_columns(known_at: pd.DatetimeIndex, dec: pd.DataFrame | None) -> di
         nan[col][ok] = dec[src].to_numpy(float)[pos[ok]]
     nan["news_cb_days"][ok] = np.round(days[ok], 3)
     return nan
+
+
+def us_surprise_columns(known_at: pd.DatetimeIndex, ev: pd.DataFrame | None) -> dict[str, np.ndarray]:
+    """news_us_z / news_us_move / news_us_days at each candle: the latest US release whose first hour had passed by the
+    candle's close; NaN without data, for pairs without USD, or once older than US_STALE."""
+    n = len(known_at)
+    out = {k: np.full(n, np.nan) for k in ("news_us_z", "news_us_move", "news_us_days")}
+    if ev is None or not len(ev):
+        return out
+    k = pd.DatetimeIndex(known_at).as_unit("ns").asi8
+    pos = pd.DatetimeIndex(ev.index).as_unit("ns").asi8.searchsorted(k, side="right") - 1
+    ok = pos >= 0
+    days = np.full(n, np.nan)
+    days[ok] = (k[ok] - pd.DatetimeIndex(ev["time"]).as_unit("ns").asi8[pos[ok]]) / 86_400e9
+    ok &= days <= US_STALE / pd.Timedelta(days=1)
+    out["news_us_z"][ok] = ev["z"].to_numpy(float)[pos[ok]]
+    out["news_us_move"][ok] = ev["move"].to_numpy(float)[pos[ok]]
+    out["news_us_days"][ok] = np.round(days[ok], 3)
+    return out
 
 
 def earnings_columns(known_at: pd.DatetimeIndex, rep: pd.DataFrame | None) -> dict[str, np.ndarray]:

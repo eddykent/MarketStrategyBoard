@@ -441,6 +441,11 @@ def earnings(surprise: Prices, move: Prices) -> tuple[Prices, Prices]:
     return surprise.astype(float), move.astype(float)
 
 
+def data_surprise(z: Prices, move: Prices) -> tuple[Prices, Prices]:
+    """The latest US release's surprise (z, signed for the pair) and the pair's first-hour move (Kept #149)."""
+    return z.astype(float), move.astype(float)
+
+
 def passthrough(x: Prices) -> Prices:
     """A value attached to the candles by a data feed, unchanged (yield curve, yield differential)."""
     return x.astype(float)

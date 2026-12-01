@@ -282,6 +282,28 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "Shares only: days since the latest earnings report (from the end of its report day; empty after 100 "
               "days). Pair it with Earnings: 'SinceEarnings below 10' keeps to the fortnight after a report, "
               "'SinceEarnings above 5' skips the first jumpy days. Same for buys and sells. Ignored without data"),
+    Indicator("DataSurprise", ind.data_surprise, ("news_us_z", "news_us_move"), {}, ("z", "move"), "oscillator",
+              "US data surprises (Kept #149) for anything with USD in it: the latest CPI, PPI, jobs report or JOLTS "
+              "first print against its recent trend. z = the surprise in standard deviations, + = good for the dollar "
+              "(higher inflation or jobs, lower unemployment), signed for the pair (USDJPY +, EURUSD -); move = how "
+              "far the pair went in the hour after it, in normal hours. Counts from an hour after the release, for "
+              "30 days. 'DataSurprise.z above 1' with 'SinceData below 0.5' buys a strong surprise in the hours "
+              "after it (sells mirror). History since 2020 (ALFRED). Ignored without USD or data",
+              centre=0, bounds=(-10, 10)),
+    Indicator("SinceData", ind.passthrough, ("news_us_days",), {}, ("value",), "neutral",
+              "Days since the latest US data release (CPI, PPI, jobs, JOLTS) for anything with USD in it, from an "
+              "hour after it; empty after 30 days. 'SinceData below 0.25' keeps to the six hours after a release. "
+              "Same for buys and sells. Ignored without data"),
+    Indicator("ShortDays", ind.passthrough, ("news_si_days",), {}, ("value",), "neutral",
+              "US shares only (Kept #101): days to cover from FINRA's short interest: shares sold short over average "
+              "daily volume. High (say above 5) = a crowded short that could be squeezed if the price rises. Twice a "
+              "month, each report counted ~2 weeks after its date. 'ShortDays above 3' with a buy trigger looks for "
+              "squeezes. Same for buys and sells. Ignored without data"),
+    Indicator("ShortChange", ind.passthrough, ("news_si_change",), {}, ("value",), "oscillator",
+              "US shares only (Kept #101): % change in shares sold short since FINRA's previous report (+ = shorts "
+              "adding). 'ShortChange below -10' buys while shorts cover (sells mirror: shorts piling in). Ignored "
+              "without data",
+              centre=0, bounds=(-100, 100)),
     Indicator("Revisions", ind.passthrough, ("news_eps_rev",), {}, ("value",), "oscillator",
               "Shares only (Kept #155): how much the analysts' consensus EPS for the next quarter to report moved "
               "over the last ~30 days, % (+ = raised; clipped to +-50), for post-forecast-revision drift: prices tend "
@@ -289,6 +311,13 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "Points come every few weeks (90/60/30/7 days before a report) and expire after 40 days. Ignored "
               "for anything without estimates",
               centre=0, bounds=(-50, 50)),
+    Indicator("LeadingDiff", ind.passthrough, ("news_cli_diff",), {}, ("value",), "oscillator",
+              "Currency pairs (Kept #59): the base currency's OECD composite leading indicator minus the quote's "
+              "(100 = an economy on its long-term trend; monthly, counted 30 days after the month). Above 0 = the "
+              "base economy looks stronger ahead. 'LeadingDiff above 1' buys pairs whose base economy leads (sells "
+              "mirror). EUR uses Germany's; none for NZD or CHF. The OECD revises these, so backtests flatter it a "
+              "little. Ignored without data",
+              centre=0, bounds=(-10, 10)),
     Indicator("YieldDiff", ind.passthrough, ("news_yield_diff",), {}, ("value",), "oscillator",
               "Base currency's 10-year government yield minus the quote's, % (OECD monthly via Market Mood Board; "
               "EUR = German Bund), counted about six weeks after the month: a slow carry view next to RateDiff. "
