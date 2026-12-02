@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 import time
 
@@ -101,6 +102,16 @@ def cmd_signals(args, settings) -> int:
     return 0
 
 
+class QuietConnectionResets(logging.Filter):
+    """Windows: a browser or client dropping its connection makes asyncio log "Exception in callback
+    _ProactorBasePipeTransport._call_connection_lost" with a ConnectionResetError traceback. Harmless, but 72 of them
+    hid the real errors in logs\server.log (found 2 Dec 2026). Everything else passes."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        exc = record.exc_info[1] if record.exc_info else None
+        return not (isinstance(exc, ConnectionResetError) and "_call_connection_lost" in record.getMessage())
+
+
 def cmd_serve(args, settings) -> int:
     import uvicorn
 
@@ -114,6 +125,7 @@ def cmd_serve(args, settings) -> int:
         import threading
         import webbrowser
         threading.Timer(1.5, webbrowser.open, args=(url,)).start()
+    logging.getLogger("asyncio").addFilter(QuietConnectionResets())
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
     return 0
 

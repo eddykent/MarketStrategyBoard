@@ -17,7 +17,7 @@ from marketstrategyboard.config import Settings
 from marketstrategyboard.data import CandleCache, DataSource, make_cache, make_source
 from marketstrategyboard.engine.resample import bar_close
 from marketstrategyboard.markets import INSTRUMENTS, TIMEFRAMES
-from marketstrategyboard.stocks import StockData
+from marketstrategyboard.stocks import StockData, within_days
 
 
 def _on_oanda(pair: str) -> bool:
@@ -64,6 +64,9 @@ class BoardState:
         self.candles: dict[str, pd.DataFrame] = {}           # the live board's window (board_days)
         self.history_candles: dict[str, pd.DataFrame] = {}   # everything kept (history_days): the backtest add-on
         self._results: dict[tuple, object] = {}
+        # the shares' scan and forming list, kept across refreshes while their candles are unchanged (Kept #256)
+        self._kept_scans: dict = {}
+        self._kept_forming: dict = {}
         self.refreshing = False
         self.last_refresh: datetime | None = None
         self.last_error: str | None = None
@@ -103,7 +106,10 @@ class BoardState:
                     self.stock_report = self.stocks.update(self.news._get)
                 except Exception:
                     log.exception("Updating shares failed")
-            stock_candles = self.stocks.load_all()
+            # Kept #258 (2026-12-01): shares keep the same history_days window as the currencies. Alpha Vantage's
+            # history goes back to 1999 and every backtest and track record went through all of it (a signal's track
+            # record took over 10 minutes). Market Mood Board keeps the whole history.
+            stock_candles = within_days(self.stocks.load_all(), self.settings.history_days)
             if self.news is not None:
                 try:
                     step = pd.Timedelta(minutes=TIMEFRAMES[self.settings.base_timeframe])
@@ -131,6 +137,10 @@ class BoardState:
             if download:
                 self._log_live(latest)
                 self._log_forming()
+            try:            # Kept #257: the strength too, so the first page load after a refresh doesn't wait ~3 s
+                self.strength_history("rsi")
+            except Exception:
+                log.exception("Working out the currency strength failed")
             self._warm_news()
         except Exception as e:  # keep serving the old results
             log.exception("Refresh failed")
@@ -202,7 +212,8 @@ class BoardState:
     def _find_forming(self) -> None:
         """What's forming right now, on every pair and timeframe (shown in the signal list)."""
         try:
-            self.forming_current = [it for it in forming_now(self.candles, self.settings.base_timeframe)
+            self.forming_current = [it for it in forming_now(self.candles, self.settings.base_timeframe,
+                                                             keep=self._kept_forming)
                                     if it["pair"] not in self.failed_pairs]
         except Exception:
             log.exception("Couldn't find forming patterns")
@@ -271,9 +282,10 @@ class BoardState:
     def signals(self, method: str = "rsi", bars: int = 1) -> pd.DataFrame:
         return self._cached(("signals", method, bars),
                             lambda c: scan_all(c, self.settings.base_timeframe, method, recent_bars=bars,
-                                           strategies=self.strategy_store.live()))
+                                               strategies=self.strategy_store.live(), keep=self._kept_scans))
 
     def strategies_changed(self) -> None:
         """A strategy was saved, enabled or deleted: recompute signals on the next request."""
         with self._results_lock:
             self._results = {}
+            self._kept_scans = {}

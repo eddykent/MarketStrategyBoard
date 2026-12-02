@@ -234,6 +234,9 @@ export function SignalList({ forming, showForming, onShowForming, sort, onSort, 
               </tr>
             </thead>
             <tbody>
+              {showForming && forming.length > 0 && (
+                <tr className="group-row"><td colSpan={COLUMNS.length}>
+                  Forming patterns ({forming.length}), nearest to confirming first: not signals yet</td></tr>)}
               {showForming && forming.map((f) => (
                 <tr key={`f|${f.pattern}|${f.pair}|${f.timeframe}|${f.known_time}`} className="row forming-row"
                     title={`Not a signal yet: confirms if price closes through ${f.level == null ? "one of its lines"
@@ -246,9 +249,11 @@ export function SignalList({ forming, showForming, onShowForming, sort, onSort, 
                   <td>{f.pattern.replace(" (forming)", "")} <span className="pill forming">forming</span></td>
                   <td className="num">–</td>
                   <td className="num" colSpan={2} title={`Price is ${f.distance_atr.toFixed(1)} ATR from the line it must close through to confirm`}>
-                    {f.distance_atr.toFixed(1)} ATR away</td>
+                    {f.distance_atr.toFixed(1)} ATR to confirm</td>
                 </tr>
               ))}
+              {showForming && forming.length > 0 && signals.length > 0 && (
+                <tr className="group-row"><td colSpan={COLUMNS.length}>Signals ({signals.length})</td></tr>)}
               {signals.map((s) => {
                 const k = signalKey(s);
                 const isOpen = selected === k;

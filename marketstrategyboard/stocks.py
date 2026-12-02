@@ -88,6 +88,13 @@ class StockData:
     def __init__(self, cache_folder: Path | str):
         self.folder = Path(cache_folder) / BASE
         self.last_error: str | None = None
+        # where each stock's cached candles came from ("ig" or "alphavantage"), kept in stocks.json (2026-12-01)
+        self.sources: dict[str, str] = {}
+        try:
+            meta = json.loads((self.folder / "stocks.json").read_text(encoding="utf-8"))
+            self.sources = {tk: m["source"] for tk, m in meta.items() if isinstance(m, dict) and m.get("source")}
+        except (OSError, ValueError):
+            pass
 
     def path(self, ticker: str) -> Path:
         return self.folder / f"{ticker}.parquet"
@@ -117,22 +124,34 @@ class StockData:
             self.last_error = f"Market Mood Board's stock candles aren't reachable ({type(e).__name__})"
             return {"error": self.last_error}
         self.folder.mkdir(parents=True, exist_ok=True)
+        as_of = now.strftime("%Y-%m-%dT%H:%M:%SZ")
         for tk in tickers:
             try:
                 old = self.load(tk)
                 start = None if old.empty else str((old.index[-1] - pd.Timedelta(days=7)).date())
-                rows = get("/api/stock-candles", {"ticker": tk, "start": start,
-                                                  "as_of": now.strftime("%Y-%m-%dT%H:%M:%SZ")}).get("candles", [])
+                d = get("/api/stock-candles", {"ticker": tk, "start": start, "as_of": as_of})
+                source = d.get("source") or "ig"
+                if not old.empty and source != self.sources.get(tk, "ig"):
+                    # 2026-12-01: Alpha Vantage's adjusted bars replace IG's for a stock: start its file again rather
+                    # than join two sources (different sessions, adjusted vs not)
+                    old = normalise(pd.DataFrame())
+                    d = get("/api/stock-candles", {"ticker": tk, "start": None, "as_of": as_of})
+                    source = d.get("source") or "ig"
+                rows = d.get("candles", [])
+                self.sources[tk] = source
                 new = frame(rows)
                 df = new if old.empty else pd.concat([old[old.index < new.index[0]] if len(new) else old, new])
                 df = df[~df.index.duplicated(keep="last")].sort_index()
                 spread = [r["ask_close"] - r["bid_close"] for r in rows if r.get("ask_close") and r.get("bid_close")]
-                if spread:
+                given = (d.get("spread") or {}).get("value")
+                if given or spread:      # Market Mood Board's (IG quotes, else a high-low estimate), else IG candles'
                     i = STOCKS[tk]
-                    register_stock(tk, i.name, i.currency, float(np.median(spread)))
-                tmp = self.path(tk).with_suffix(".parquet.tmp")
-                normalise(df).to_parquet(tmp)
-                tmp.replace(self.path(tk))
+                    register_stock(tk, i.name, i.currency, float(given) if given else float(np.median(spread)))
+                df = normalise(df)
+                if old.empty or not df.equals(old):        # 2026-12-01: an unchanged file isn't written again
+                    tmp = self.path(tk).with_suffix(".parquet.tmp")
+                    df.to_parquet(tmp)
+                    tmp.replace(self.path(tk))
                 report[tk] = f"{len(df)} days to {df.index[-1].date() if len(df) else '-'}"
             except Exception as e:
                 report[tk] = f"error: {type(e).__name__}: {e}"
@@ -144,7 +163,8 @@ class StockData:
         """Each share's name, currency and spread next to its candles, so a restart knows them before Market Mood
         Board answers (found 2026-11-30: London shares were compared with the S&P 500 until the first download)."""
         self.folder.mkdir(parents=True, exist_ok=True)
-        meta = {tk: {"name": i.name, "currency": i.currency, "spread": i.spread} for tk, i in STOCKS.items()}
+        meta = {tk: {"name": i.name, "currency": i.currency, "spread": i.spread, "source": self.sources.get(tk, "ig")}
+                for tk, i in STOCKS.items()}
         (self.folder / "stocks.json").write_text(json.dumps(meta, indent=0), encoding="utf-8")
 
     def load(self, ticker: str) -> pd.DataFrame:
@@ -163,6 +183,9 @@ class StockData:
                 meta = json.loads((self.folder / "stocks.json").read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 meta = {}
+            for tk, m in meta.items():
+                if isinstance(m, dict) and m.get("source"):
+                    self.sources.setdefault(tk, m["source"])
             for p in self.folder.glob("*.parquet"):
                 m = meta.get(p.stem)
                 if p.stem not in STOCKS and m:
@@ -171,3 +194,10 @@ class StockData:
                     continue
         out = {tk: self.load(tk) for tk in STOCKS if self.path(tk).is_file()}
         return {tk: df for tk, df in out.items() if not df.empty}
+
+
+def within_days(candles: dict[str, pd.DataFrame], days: int) -> dict[str, pd.DataFrame]:
+    """Each instrument's last `days` days of candles (counted back from its own newest one). Kept #258."""
+    cut = pd.Timedelta(days=days)
+    return {p: (df[df.index >= df.index[-1] - cut] if len(df) else df) for p, df in candles.items()}
+

@@ -209,3 +209,32 @@ def test_short_interest_counts_from_publication_and_expires():
     assert out["news_si_days"][close > t + pd.Timedelta(days=35)].isna().all()
     ev = Evaluator(out)
     assert ev("ShortChange").dropna().iloc[0] == 14.0 and ev("ShortDays").dropna().iloc[0] == 6.2
+
+
+def test_alpha_vantage_bars_replace_ig_candles_whole_and_bring_their_spread(tmp_path):
+    """2026-12-01: Alpha Vantage's adjusted daily bars replace IG's for a stock, never joined to them."""
+    days = [str(d.date()) for d in pd.bdate_range("2026-06-01", "2026-11-27")]
+    ig = _rows(days)
+    av = [{**r, "close": r["close"] * 3, "bid_close": None, "ask_close": None,
+           "available_at": r["available_at"].replace("T05:00", "T21:15")} for r in _rows(["2020-01-06"] + days)]
+    state = {"source": "ig"}
+
+    def get(path, params):
+        if path == "/api/stocks":
+            return {"stocks": [{"id": "MSFT", "name": "Microsoft", "exchange": "Nasdaq"}]}
+        if path == "/api/stock-candles" and not params.get("ticker"):
+            return {"stocks": [{"ticker": "MSFT", "epic": None}]}
+        if state["source"] == "ig":
+            return {"source": "ig", "spread": {"value": None}, "candles": ig}
+        rows = av if not params.get("start") else [r for r in av if r["day"] >= params["start"]]
+        return {"source": "alphavantage", "spread": {"value": 4.5, "how": "IG quotes"}, "candles": rows}
+    sd = StockData(tmp_path)
+    sd.update(get, now=pd.Timestamp("2026-11-30T12:00:00Z"))
+    assert len(sd.load("MSFT")) == len(ig) and sd.sources["MSFT"] == "ig"
+    state["source"] = "alphavantage"
+    sd.update(get, now=pd.Timestamp("2026-11-30T12:00:00Z"))
+    got = sd.load("MSFT")
+    assert sd.sources["MSFT"] == "alphavantage" and len(got) == len(av)            # rebuilt whole, from 2020
+    assert got["close"].iloc[-1] == pytest.approx(av[-1]["close"]) and STOCKS["MSFT"].spread == 4.5
+    again = StockData(tmp_path)                                                    # a restart remembers the source
+    assert again.sources["MSFT"] == "alphavantage"

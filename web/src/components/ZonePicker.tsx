@@ -65,8 +65,9 @@ export function ZonePicker({ zones, onChange, timeframes }: Props) {
             </label>
             <p className="small">
               Examples:{" "}
-              {EXAMPLES.map((ex) => (
-                <button key={ex} type="button" className="link small" onClick={() => setCond(ex)}>{ex}</button>
+              {EXAMPLES.map((ex, i) => (
+                <span key={ex}>{i > 0 && <span className="muted"> · </span>}
+                  <button type="button" className="link small" onClick={() => setCond(ex)}>{ex}</button></span>
               ))}
             </p>
             <p className="small muted">

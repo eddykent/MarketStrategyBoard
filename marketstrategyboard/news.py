@@ -68,6 +68,7 @@ The engine stays pure: the board attaches `news_mood` as a price field after loa
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import threading
@@ -86,6 +87,15 @@ log = logging.getLogger(__name__)
 DEFAULT_URL = "http://127.0.0.1:8766"
 CACHE_SECONDS = 600
 FAILED_CACHE_SECONDS = 60      # a failed fetch is retried after a minute, not remembered for ten
+# Kept #255 (2026-12-01): the board refreshes every 15 minutes, so with everything kept for 10 it asked Market Mood
+# Board for all ~640 things again every time (~14 s of calls). What changes daily or slower is kept for hours.
+KIND_SECONDS = {"earnings": 2 * 3600, "revisions": 6 * 3600, "short": 12 * 3600, "research": 3 * 3600,
+                "trends": 6 * 3600, "cot": 6 * 3600, "rate": 6 * 3600, "decisions": 3600}
+
+
+def _ttl(key: str) -> float:
+    """How long a cache entry of this kind ("short:AAPL" -> "short") is kept."""
+    return KIND_SECONDS.get(key.split(":", 1)[0], CACHE_SECONDS)
 NEWS_COLUMNS = ["news_mood", "news_volume", "news_risk", "news_consensus", "news_stories", "news_event_to", "news_event_since", "news_cot", "news_rate_diff",
                 "news_crowd_ig", "news_crowd_myfxbook", "news_attention", "news_wiki", "news_vix", "news_credit",
                 "news_stress", "news_gpr", "news_epu", "news_curve", "news_yield_diff", "news_cli_diff", "news_cb_move",
@@ -122,17 +132,48 @@ class NewsClient:
         self._cache: dict[str, tuple[float, object]] = {}
         self._lock = threading.Lock()
         self.last_error: str | None = None
+        self._local = threading.local()            # one kept-open connection per thread (Kept #255)
+        self._derived: dict = {}                   # results worked out from a cached answer, kept with it
+
+    def _connect(self) -> http.client.HTTPConnection:
+        u = urllib.parse.urlsplit(self.url)
+        cls = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
+        return cls(u.hostname or "127.0.0.1", u.port, timeout=self.timeout)
 
     def _http_get(self, path: str, params: dict) -> dict:
+        """GET a Market Mood Board answer over this thread's kept-open connection (Kept #255: a new connection for
+        each of ~640 calls cost ~6-8 ms each). A connection the server has closed is replaced once; errors are
+        raised as urllib's, as before."""
         # doseq: a list (e.g. currency=["USD"]) goes as repeated keys, not its Python repr (found 2026-11-30)
         q = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None}, doseq=True)
-        with urllib.request.urlopen(f"{self.url}{path}?{q}", timeout=self.timeout) as r:
-            return json.load(r)
+        target = f"{urllib.parse.urlsplit(self.url).path.rstrip('/')}{path}?{q}"
+        for attempt in (0, 1):
+            conn = getattr(self._local, "conn", None)
+            reused = conn is not None
+            if conn is None:
+                conn = self._local.conn = self._connect()
+            try:
+                conn.request("GET", target, headers={"Accept": "application/json"})
+                r = conn.getresponse()
+                body = r.read()
+            except (http.client.HTTPException, OSError) as e:
+                conn.close()
+                self._local.conn = None
+                if reused and attempt == 0 and not isinstance(e, TimeoutError):
+                    continue                      # the server closed an idle connection: once more, on a new one
+                raise urllib.error.URLError(e) from e
+            if r.will_close:
+                conn.close()
+                self._local.conn = None
+            if r.status >= 400:
+                raise urllib.error.HTTPError(f"{self.url}{path}", r.status, r.reason, r.headers, None)
+            return json.loads(body)
+        raise urllib.error.URLError("unreachable")       # not reached: the second attempt returns or raises
 
     def _cached(self, key: str, fetch):
         with self._lock:
             hit = self._cache.get(key)
-            if hit and time.monotonic() - hit[0] < (CACHE_SECONDS if hit[1] is not None else FAILED_CACHE_SECONDS):
+            if hit and time.monotonic() - hit[0] < (_ttl(key) if hit[1] is not None else FAILED_CACHE_SECONDS):
                 return hit[1]
         try:
             value = fetch()
@@ -270,11 +311,19 @@ class NewsClient:
         df = self.research(key)
         if df is None or df.empty:
             return None
+        memo = self._derived.get(("pct", key))
+        if memo is not None and memo[0] is df:         # Kept #255: worked out once per answer, not every refresh
+            return memo[1]
         s = pd.Series(df["value"].to_numpy(), index=pd.DatetimeIndex(df["date"]))
         if key in PCT_SMOOTH:
             s = s.rolling(PCT_SMOOTH[key], min_periods=PCT_SMOOTH[key]).mean()
-        pct = s.rolling(PCT_WINDOW, min_periods=PCT_MIN_POINTS).apply(lambda w: 100.0 * (w <= w[-1]).mean(), raw=True)
-        return pd.Series(pct.to_numpy(), index=df.index).dropna().round(1)
+        # the share of the window at or below the newest value = its rank (ties counted high) over the count; ~25x
+        # faster than a Python function per window and the same numbers (checked 2026-12-01 on all five series:
+        # identical in the last 5 years; 1985's first year differs, where smoothing leaves blanks)
+        pct = s.rolling(PCT_WINDOW, min_periods=PCT_MIN_POINTS).rank(method="max", pct=True) * 100.0
+        out = pd.Series(pct.to_numpy(), index=df.index).dropna().round(1)
+        self._derived[("pct", key)] = (df, out)
+        return out
 
     def wiki_attention(self, code: str) -> pd.Series | None:
         """Wikipedia attention for one instrument: mean of the last 3 days over the median of the 60 before."""

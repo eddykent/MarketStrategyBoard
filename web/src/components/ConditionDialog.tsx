@@ -74,7 +74,7 @@ function SeriesPicker({ value, onChange, cat, allowPatterns }: {
       </select>
       {ind && Object.entries(ind.params).map(([k, d]) => (
         <label key={k} className="param" title={ind.param_help?.[k] ? `${ind.param_help[k]} Default ${d}.` : undefined}>
-          {k}{ind.param_help?.[k] ? <span className="help-dot" aria-hidden="true">?</span> : null}
+          <span className="param-name">{k}{ind.param_help?.[k] ? <span className="help-dot" aria-hidden="true">?</span> : null}</span>
           <input type="number" step="any" value={value.params[k] ?? d}
                  onChange={(e) => onChange({ ...value, params: { ...value.params, [k]: Number(e.target.value) } })} />
         </label>
@@ -191,7 +191,7 @@ export function ConditionField({ value, onChange, disabled, allowPatterns = true
       <dialog ref={dialog} className="modal condition-modal" onClose={() => setEditing(false)} onClick={(e) => { if (e.target === dialog.current) dialog.current?.close(); }}>
         <div className="card-head">
           <h3>{mode === "series" ? "Choose a line" : "Build a condition"}</h3>
-          <button className="link" onClick={() => dialog.current?.close()}>Close ✕</button>
+          <button className="small-btn" onClick={() => dialog.current?.close()}>Close</button>
         </div>
         {!typing && cat && (
           <div className="cond-builder">

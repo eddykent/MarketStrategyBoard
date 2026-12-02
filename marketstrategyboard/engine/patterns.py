@@ -727,7 +727,9 @@ def quality(d: dict, candles: pd.DataFrame) -> dict:
         ia, ib = idx.get_indexer([pd.Timestamp(ua)])[0], idx.get_indexer([pd.Timestamp(ub)])[0]
         if ib > ia >= 0:
             gap_a, gap_b = upa - lpa, upb - lpb
-            if gap_b < gap_a:                              # converging: where would the lines meet?
+            # converging: where would the lines meet? Lines that start together (gap_a = 0) or crossed (< 0) have no
+            # apex ahead: it divided by zero and filled the log with warnings (Kept #261, 2 Dec 2026)
+            if gap_a > 0 and gap_b < gap_a:
                 apex = ia + (ib - ia) * gap_a / (gap_a - gap_b)
                 groups["breakout"]["apex_fraction"] = float((fired - ia) / (apex - ia))
 

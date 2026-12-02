@@ -65,10 +65,47 @@ def by_base(candles: dict[str, pd.DataFrame], base: str) -> dict[str, dict[str, 
     return out
 
 
+def group_fingerprint(candles: dict[str, pd.DataFrame], columns: tuple[str, ...] | None = None,
+                      extra=None) -> str | None:
+    """A hash that changes whenever any instrument's candles change (every row and column, or just `columns`), or
+    `extra` does. None when it can't be worked out; then nothing is reused."""
+    import hashlib
+    h = hashlib.blake2b(digest_size=16)
+    try:
+        for p in sorted(candles):
+            df = candles[p]
+            if columns is not None:
+                df = df[[c for c in columns if c in df.columns]]
+            h.update(f"{p}|{df.shape}|{','.join(map(str, df.columns))}".encode())
+            h.update(pd.util.hash_pandas_object(df, index=True).to_numpy().tobytes())
+        if extra is not None:
+            h.update(repr(extra).encode())
+    except Exception:
+        return None
+    return h.hexdigest()
+
+
 def scan_all(base_candles: dict[str, pd.DataFrame], base: str = "15m", method: Method = "rsi",
-             recent_bars: int | None = 1, strategies: list[Strategy] | None = None) -> pd.DataFrame:
-    """scan() each group of instruments on its own base (shares: D and W only), ranked together."""
-    parts = [scan(c, b, method, recent_bars, strategies) for b, c in by_base(base_candles, base).items()]
+             recent_bars: int | None = 1, strategies: list[Strategy] | None = None,
+             keep: dict | None = None) -> pd.DataFrame:
+    """scan() each group of instruments on its own base (shares: D and W only), ranked together.
+
+    keep: a dict in which each group on ANOTHER base than the board's (the shares) keeps its scan with a fingerprint
+    of its candles and the strategies, reused while both are unchanged. Kept #256 (2026-12-01): the shares' daily bars
+    change about once a day, but all 98 were scanned in full at every 15-minute refresh (~7 s)."""
+    strategies = strategies if strategies is not None else live_strategies()
+    parts = []
+    for b, c in by_base(base_candles, base).items():
+        if keep is None or b == base:
+            parts.append(scan(c, b, method, recent_bars, strategies))
+            continue
+        fp = group_fingerprint(c, extra=[s.to_dict() for s in strategies])
+        hit = keep.get((b, method, recent_bars))
+        if fp is None or hit is None or hit[0] != fp:
+            hit = (fp, scan(c, b, method, recent_bars, strategies))
+            if fp is not None:
+                keep[(b, method, recent_bars)] = hit
+        parts.append(hit[1])
     parts = [x for x in parts if not x.empty]
     if not parts:
         return pd.DataFrame(columns=SIGNAL_COLUMNS)
@@ -183,21 +220,39 @@ def judge(components) -> tuple[pd.Series, pd.Series]:
     return pd.Series(scores, index=index), pd.Series(verdicts, index=index)
 
 
-def forming_now(base_candles: dict[str, pd.DataFrame], base: str = "15m") -> list[dict]:
+def forming_now(base_candles: dict[str, pd.DataFrame], base: str = "15m", keep: dict | None = None) -> list[dict]:
     """Patterns whose shape is known but not yet confirmed, on every pair and timeframe, right now.
-    Uses the same live window as the live scan, so the pattern searches are already memoised."""
-    from marketstrategyboard.engine.patterns import forming
+    Uses the same live window as the live scan, so the pattern searches are already memoised.
+
+    keep: as scan_all's (Kept #256): a group on another base (the shares) keeps its list while its prices are
+    unchanged. Callers get copies of the items."""
     out = []
     for b, group in by_base(base_candles, base).items():         # shares on their daily base
-        step = pd.Timedelta(minutes=TIMEFRAMES[b])
-        data_until = max(df.index[-1] for df in group.values()) + step
-        for tf in timeframes_from(b):
-            for pair, df in group.items():
-                bars = _live_window(complete_bars(resample(df, tf, b), tf, data_until), 1)
-                if len(bars) < 20:
-                    continue
-                for item in forming(bars["high"], bars["low"], bars["close"]):
-                    out.append({**item, "pair": pair, "timeframe": tf})
+        if keep is None or b == base:
+            out.extend(_forming_group(group, b))
+            continue
+        fp = group_fingerprint(group, columns=("open", "high", "low", "close"))
+        hit = keep.get(b)
+        if fp is None or hit is None or hit[0] != fp:
+            hit = (fp, _forming_group(group, b))
+            if fp is not None:
+                keep[b] = hit
+        out.extend(dict(it) for it in hit[1])
+    return out
+
+
+def _forming_group(group: dict[str, pd.DataFrame], b: str) -> list[dict]:
+    from marketstrategyboard.engine.patterns import forming
+    out = []
+    step = pd.Timedelta(minutes=TIMEFRAMES[b])
+    data_until = max(df.index[-1] for df in group.values()) + step
+    for tf in timeframes_from(b):
+        for pair, df in group.items():
+            bars = _live_window(complete_bars(resample(df, tf, b), tf, data_until), 1)
+            if len(bars) < 20:
+                continue
+            for item in forming(bars["high"], bars["low"], bars["close"]):
+                out.append({**item, "pair": pair, "timeframe": tf})
     return out
 
 

@@ -331,3 +331,20 @@ def test_pattern_families_fire_when_any_member_does_and_the_finder_searches_fami
     from marketstrategyboard_backtest.catalogue import trigger_catalogue
     conds = [t[1] for t in trigger_catalogue(True)]
     assert any(x.startswith("TrianglesWedges") for x in conds) and not any(x.startswith("Gartley") for x in conds)
+
+
+def test_no_apex_for_lines_that_start_together():
+    """Kept #261: lines starting at the same price put the apex at the start: a division by zero (inf stored, and a
+    RuntimeWarning in the server log for every such pattern)."""
+    import warnings
+    from marketstrategyboard.engine.patterns import quality
+    df = candles_15m("2026-01-05", 200, seed=3)
+    t = [str(x) for x in df.index]
+    d = {"name": "Symmetrical triangle", "fired": t[150], "points": [[t[100], 1.1], [t[140], 1.1]], "side": 1, "metrics": {},
+         "lines": [[[t[100], 1.10], [t[140], 1.09]], [[t[100], 1.10], [t[140], 1.095]]]}
+    with warnings.catch_warnings(record=True) as rec:
+        warnings.simplefilter("always")
+        q = quality(d, df)
+    assert "apex_fraction" not in q.get("breakout", {})
+    assert not [w for w in rec if "divide by zero" in str(w.message)]
+

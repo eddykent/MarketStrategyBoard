@@ -33,7 +33,7 @@ export function FeedsCard({ version, inDialog = false }: { version: string | nul
       <div className="card-head">
         {!inDialog && <h2><button className="link" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
           {open ? "▾" : "▸"} Data feeds</button></h2>}
-        <span className="muted small">what the news, positioning and macro filters receive
+        <span className="muted small">What the news, positioning and macro filters receive
           {data && ` · ${bad ? `${bad} need a look` : "all filled in"}`}</span>
       </div>
       {open && (error ? <p className="small warn-text">{error}</p> : !data ? <p className="empty">Checking…</p> : (

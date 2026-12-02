@@ -7,6 +7,7 @@
   --muted: #5f6b7a;
   --accent: #1f6f5c;
   --accent-text: #ffffff;
+  --buy-text: #ffffff; --sell-text: #ffffff;
   --pos: #1f9d6b;
   --neg: #d64545;
   --good-bg: #dff3ea;  --good-fg: #145c40;
@@ -31,6 +32,7 @@
     --text: #e6eaf0;
     --muted: #8d98a7;
     --accent: #2f9e80;
+    --accent-text: #0b1220; --buy-text: #0b1220; --sell-text: #0b1220;
     --pos: #2fbf85;
     --neg: #e5605e;
     --good-bg: #133a2c;  --good-fg: #7fe0b4;
@@ -45,7 +47,7 @@
 
 :root[data-theme="dark"] {
   --bg: #0e1217; --surface: #161b22; --surface-2: #1d232c; --border: #2a323d;
-  --text: #e6eaf0; --muted: #8d98a7; --accent: #2f9e80; --pos: #2fbf85; --neg: #e5605e;
+  --text: #e6eaf0; --muted: #8d98a7; --accent: #2f9e80; --accent-text: #0b1220; --buy-text: #0b1220; --sell-text: #0b1220; --pos: #2fbf85; --neg: #e5605e;
   --good-bg: #133a2c; --good-fg: #7fe0b4; --warn-bg: #3d2a17; --warn-fg: #f2b878;
   --neutral-bg: #232a34; --neutral-fg: #b6c0cd; --buy: #4d9bff; --sell: #f07a76; --shadow: none;
   color-scheme: dark;
@@ -100,7 +102,7 @@ select { font: inherit; color: inherit; background: var(--surface); border: 1px 
 .controls { display: flex; gap: 8px; align-items: center; }
 .segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .segmented button { border: 0; border-radius: 0; background: var(--surface); }
-.segmented button[aria-pressed="true"], .segmented button.active { background: var(--buy); color: #fff; font-weight: 600; }
+.segmented button[aria-pressed="true"], .segmented button.active { background: var(--buy); color: var(--buy-text); font-weight: 600; }
 .pulse { animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.4; } }
 @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
@@ -196,7 +198,7 @@ footer { margin-top: 20px; text-align: center; }
 .chart-tfs { display: flex; gap: 4px; }
 .chart-tfs button { padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface);
   color: var(--text); cursor: pointer; font: inherit; font-size: 12px; }
-.chart-tfs button.active { background: var(--buy); border-color: var(--buy); color: #fff; }
+.chart-tfs button.active { background: var(--buy); border-color: var(--buy); color: var(--buy-text); }
 .chart { width: 100%; min-height: 320px; }
 .chart-note { margin-top: 4px; }
 
@@ -247,7 +249,7 @@ tr.row.open td { background: color-mix(in srgb, var(--buy) 12%, var(--surface));
   background: var(--surface-2); color: var(--text); font: inherit; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 12px; }
 .modal-actions .primary { padding: 5px 16px; border-radius: 6px; border: 1px solid var(--buy); background: var(--buy);
-  color: #fff; cursor: pointer; font: inherit; }
+  color: var(--buy-text); cursor: pointer; font: inherit; }
 .modal-actions .primary:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* --- track record table (filled in by the Backtest add-on) ------------------------------- */
@@ -277,7 +279,7 @@ tr.row.open td { background: color-mix(in srgb, var(--buy) 12%, var(--surface));
 .builder-list li button.active { background: color-mix(in srgb, var(--buy) 18%, var(--surface)); }
 .small-btn { margin: 0 6px 4px 0; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border);
   background: var(--surface-2); color: var(--text); cursor: pointer; font: inherit; font-size: 12px; }
-.small-btn.primary { background: var(--buy); border-color: var(--buy); color: #fff; }
+.small-btn.primary { background: var(--buy); border-color: var(--buy); color: var(--buy-text); }
 .builder-form { display: grid; gap: 6px; align-content: start; }
 .builder-form > label { display: grid; grid-template-columns: 70px 1fr; gap: 8px; align-items: center; font-size: 12px; }
 .builder-form > label.check { display: flex; }
@@ -349,7 +351,7 @@ tr.row.open td { background: color-mix(in srgb, var(--buy) 12%, var(--surface));
   background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
 .condition-summary:disabled { opacity: 0.85; cursor: default; }
 .cond-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.condition-modal { max-width: 640px; width: calc(100vw - 32px); }
+.condition-modal { max-width: 720px; width: calc(100vw - 32px); }   /* #237: 720 fits all seven operator choices on one row */
 .cond-builder { display: grid; gap: 10px; }
 .cond-step { display: grid; gap: 4px; }
 .step { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--buy);
@@ -419,13 +421,13 @@ tr.row.open td { background: color-mix(in srgb, var(--buy) 12%, var(--surface));
 
 .pair-chips { flex-wrap: wrap; gap: 4px 8px; }
 .finds tr.tuned-row td { border-top: 0; padding-top: 0; font-style: italic; }
-.num-input.wide { width: 9ch; }
+.num-input.wide { width: 13ch; }   /* 2026-12-02: 50,000,000 (8 digits) showed as '5000(' at 9ch */
 
 /* Edward's review (2026-11-25) */
-.small-btn.danger { background: var(--sell); border-color: var(--sell); color: #fff; }
+.small-btn.danger { background: var(--sell); border-color: var(--sell); color: var(--sell-text); }
 .small-btn.save, button.save { background: #1e8a4c; border-color: #1e8a4c; color: #fff; }
 a.small-btn { display: inline-block; text-decoration: none; color: inherit; }
-a.small-btn.primary { color: #fff; }
+a.small-btn.primary { color: var(--buy-text); }
 .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
 .modal-head h2 { margin: 0; font-size: 16px; }
 .modal.wide { width: min(1100px, 94vw); }
@@ -448,7 +450,7 @@ a.small-btn.primary { color: #fff; }
 .finder-form .sub-row { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px 12px; }
 .finder-progress .progress-line { display: flex; align-items: center; gap: 10px; }
 .finder-progress .progress-line progress { flex: 1; }
-.finder-progress .pct { min-width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.finder-progress .progress-pct { min-width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
 .cut-badge { margin-left: 6px; font-size: 11px; font-weight: 600; }
 .pill.bad { background: var(--warn-bg); color: var(--sell); }
 .row-actions { white-space: nowrap; }
@@ -505,3 +507,33 @@ a.small-btn.primary { color: #fff; }
 .selection-rows { margin: 6px 0; padding-left: 22px; max-height: 360px; overflow-y: auto; }
 .selection-rows li { display: flex; gap: 8px; align-items: center; margin: 3px 0; }
 .selection-rows li .condition-field { flex: 1; }
+
+/* UI review 2 (2026-12-01, night): Kept #231-#244 */
+/* #232 forming patterns as their own labelled group above the signals */
+.signals tr.group-row td { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted);
+  font-style: normal; opacity: 1; padding-top: 10px; background: none; cursor: default; }
+/* #233 sort arrows always after the label; numeric headers right-aligned */
+.signals th.num button.sort { flex-direction: row; justify-content: flex-end; }
+/* #234 a built-in strategy's fields look read-only */
+.builder-form input:disabled, .builder-form select:disabled, .builder-form textarea:disabled {
+  opacity: .65; cursor: not-allowed; background: transparent; border-style: dashed; }
+/* #235 the About box grows with its text */
+.builder-form textarea.about { width: 100%; font: inherit; color: var(--text); background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; resize: vertical; field-sizing: content; min-height: 2.2em; }
+/* #236 the backtest's menus and its button stay together; they move under the heading as one row if needed */
+.backtest > .row-between { flex-wrap: wrap; row-gap: 6px; }
+.backtest > .row-between > .row-end { margin-left: auto; flex-wrap: nowrap; }
+/* #237 condition editor: name and help mark on one line; the operator choices wrap as separate buttons */
+.series-picker .param .param-name { display: inline-flex; align-items: center; gap: 2px; }
+.segmented.wrap { border: 0; gap: 4px; flex-wrap: wrap; background: none; }
+.segmented.wrap button { border: 1px solid var(--border); border-radius: 6px; }
+.modal-actions .link { white-space: nowrap; margin-right: auto; align-self: center; }
+/* #240 export: one choice per line */
+.stack-sm { display: grid; gap: 6px; justify-items: start; }
+/* #242 one heading style for every dialog */
+dialog.modal > .card-head > h3, dialog.modal > form > h3 { font-size: 16px; text-transform: none; letter-spacing: 0;
+  color: var(--text); margin: 0 0 8px; }
+/* #243 picker lists keep names on one line */
+.picker-list button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* #244 small text inside a heading isn't shouted */
+h3 .muted, h4 .muted { text-transform: none; letter-spacing: 0; }

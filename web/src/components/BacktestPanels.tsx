@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type StrategyFile } from "../api";
 import { MetricGroups, OverTimeCharts, type Metrics, type OverTime } from "./BacktestMetrics";
 import { RowsTable, type Column } from "./RowsTable";
@@ -92,6 +92,17 @@ function DedupeReport({ d }: { d: Deduped }) {
 }
 
 // --- memory and CPU while the finder runs (Kept #76) -------------------------------------------------------------
+/** A search's own settings, as the finder normalised them (Kept #238). Sets are a name, or a list when custom. */
+interface RunOptions {
+  risk?: string; stops?: number[]; targets?: number[]; timeframes?: string[] | null; min_trades?: number;
+  max_drawdown_r?: number | null; window_days?: number | null; max_triggers?: number; max_filters?: number;
+  exit_signals?: "off" | "with" | "both"; exit_set?: string | unknown[]; trigger_set?: string | unknown[];
+  filter_set?: string | unknown[]; stop_mode?: string; max_combinations?: number | null; workers?: number;
+  reuse_history?: boolean; similarity?: number; walk_forward?: boolean; wf_design_days?: number; wf_test_days?: number;
+  cost_check?: boolean; min_stop_atr?: Record<string, number>; algorithm?: string; rank_by?: string;
+  population?: number; patience?: number; pairs?: string[] | null; top?: number;
+}
+
 interface Resources { memory_mb: number; peak_mb: number; processes: number; cpu_pct: number | null; cpus: number | null;
   free_mb?: number; total_mb?: number }
 const LOW_FREE_MB = 2048;        // under 2 GB free: say so (fewer workers or instruments use less)
@@ -521,7 +532,8 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
               algorithm?: Algorithm; rank_by?: RankBy; rank_text?: string; evaluated?: number; validation_cutoff?: string;
               generations?: { generation: number; best: number; validation: number | null }[];
               restarts?: number; optima?: number; partial_triggers?: number | null; deduped?: Deduped | null;
-              walk_forward?: WalkForward; cost_check?: CostCheck } | null;
+              walk_forward?: WalkForward; cost_check?: CostCheck; options?: RunOptions } | null;
+    options?: RunOptions | null;
     saved_at?: string | null; running_now?: boolean; tuning?: string | null;
     tune_progress?: { tried?: number; best?: number } | null;
     resources?: Resources | null; peak_mb?: number | null } | null>(null);
@@ -590,6 +602,62 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
                                                             filters: counts(d.filter_sets) as Record<ListSet, number> });
       }).catch(() => {});
   }, []);
+  // Kept #238 (2026-12-01): while a search runs (and after it), the form shows THAT search's settings, not the
+  // defaults. Once per search, after the presets (which set the balanced defaults) have loaded.
+  const runOpts = status?.options ?? status?.result?.options ?? null;
+  const runKey = runOpts ? JSON.stringify(runOpts) : "";
+  const shownRun = useRef("");
+  useEffect(() => {
+    if (!runOpts || !presets || shownRun.current === runKey) return;
+    shownRun.current = runKey;
+    const o = runOpts;
+    const named = <T extends string>(v: string | unknown[]): T => (Array.isArray(v) ? "custom" : v) as T;
+    if (o.risk === "cautious" || o.risk === "balanced" || o.risk === "bold") setRisk(o.risk);
+    if (o.stops?.length) setStops(o.stops);
+    if (o.targets?.length) setTargets(o.targets);
+    setTfs(o.timeframes?.length ? o.timeframes : ALL_TFS);
+    if (o.min_trades != null) { setUseMinTrades(o.min_trades > 0); if (o.min_trades > 0) setMinTrades(o.min_trades); }
+    if (o.max_drawdown_r !== undefined) {
+      setUseMaxDd(o.max_drawdown_r != null);
+      if (o.max_drawdown_r != null) setMaxDd(String(o.max_drawdown_r));
+    }
+    setWindowDays(o.window_days ?? 0);
+    if (o.max_triggers) setMaxTriggers(o.max_triggers);
+    if (o.max_filters != null) setMaxFilters(o.max_filters);
+    if (o.exit_signals) setExitSignals(o.exit_signals);
+    if (o.exit_set) setExitSet(named<ExitSet>(o.exit_set));
+    if (o.trigger_set) setTriggerSet(named<ListSet>(o.trigger_set));
+    if (o.filter_set) setFilterSet(named<ListSet>(o.filter_set));
+    // a custom list is the search's own (found by the bug hunt, 2 Dec 2026): load it into the selection, or the form
+    // would say "custom" over whatever this browser last saved, and Run would start a different search
+    const rows = (v: unknown): unknown[] | null => (Array.isArray(v) ? v : null);
+    const cell = (r: unknown, i: number) => (Array.isArray(r) ? String(r[i] ?? "") : i === 0 ? String(r) : "");
+    const tl = rows(o.trigger_set), fl = rows(o.filter_set), el = rows(o.exit_set);
+    if (tl || fl || el) {
+      setSelection((cur) => ({
+        triggers: tl ? tl.map((r) => ({ name: cell(r, 0), when: cell(r, 1) || cell(r, 0) })) : cur.triggers,
+        filters: fl ? fl.map((r) => ({ when: cell(r, 0), timeframe: cell(r, 1) || "same" })) : cur.filters,
+        exits: el ? el.map((r) => ({ name: cell(r, 0), when: cell(r, 1) || cell(r, 0) })) : cur.exits,
+      }));
+    }
+    if (o.stop_mode) setStopMode(o.stop_mode);
+    setMaxComb(o.max_combinations == null ? "" : String(o.max_combinations));
+    if (o.workers) setWorkers(o.workers);
+    if (o.reuse_history != null) setReuseHistory(o.reuse_history);
+    if (o.similarity != null) setSimilarity(Math.round(o.similarity * 100));
+    if (o.walk_forward != null) setWalkForward(o.walk_forward);
+    if (o.wf_design_days) setWfDesign(o.wf_design_days);
+    if (o.wf_test_days) setWfTest(o.wf_test_days);
+    if (o.cost_check != null) setCostCheck(o.cost_check);
+    if (o.min_stop_atr) setMin15(o.min_stop_atr["15m"] ?? 0);
+    if (o.algorithm) setAlgorithm(o.algorithm as Algorithm);
+    if (o.rank_by) setRankBy(o.rank_by as RankBy);
+    if (o.population) setPopulation(o.population);
+    if (o.patience) setPatience(o.patience);
+    setPairs(o.pairs?.length ? o.pairs : null);
+    if (o.top) setShow(o.top);
+  }, [runKey, presets]);   // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (status?.state !== "running" && status?.state !== "paused" && !status?.tuning) return;
     const id = setInterval(poll, 1000);
@@ -788,7 +856,7 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
           <div className="progress-line">
             <progress value={p?.stage === "searching" ? (p?.done ?? 0) : p?.done ?? 0}
                       max={(p?.total || 1)} />
-            <span className="pct">{p?.total ? `${Math.round((100 * (p?.done ?? 0)) / p.total)}%` : ""}</span>
+            <span className="progress-pct">{p?.total ? `${Math.round((100 * (p?.done ?? 0)) / p.total)}%` : ""}</span>
           </div>
           <p className="small">{paused ? (status?.running_now ? "Paused (saved: it can be resumed after a restart). "
                                                  : `A paused search was saved${status?.saved_at ? ` (${status.saved_at.replace("T", " ")})` : ""}: resume it, or stop to see what it has so far. `)

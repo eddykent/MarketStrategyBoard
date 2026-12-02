@@ -137,7 +137,7 @@ export function StrategyBuilder({ onChanged, features = [] }: { onChanged: () =>
       <dialog ref={dialog} className="modal wide-modal" aria-labelledby="builder-title">
         <div className="card-head">
           <h3 id="builder-title">Strategies</h3>
-          <button className="small-btn" onClick={() => dialog.current?.close()}>Close ✕</button>
+          <button className="small-btn" onClick={() => dialog.current?.close()}>Close</button>
         </div>
         <div className="builder">
           <div className="builder-list">
@@ -179,7 +179,8 @@ export function StrategyBuilder({ onChanged, features = [] }: { onChanged: () =>
                 <label>Name<input value={draft.name} disabled={readOnly}
                   onChange={(e) => set({ name: e.target.value, ...(isNew ? { id: slug(e.target.value) } : {}) })} /></label>
                 <label>Id<input value={draft.id} disabled={readOnly || !isNew} onChange={(e) => set({ id: slug(e.target.value) })} /></label>
-                <label>About<input value={draft.description ?? ""} disabled={readOnly} onChange={(e) => set({ description: e.target.value })} /></label>
+                <label>About<textarea className="about" rows={2} value={draft.description ?? ""} disabled={readOnly}
+                  onChange={(e) => set({ description: e.target.value })} /></label>
                 <label className="check"><input type="checkbox" checked={!!draft.enabled} disabled={readOnly}
                   onChange={(e) => set({ enabled: e.target.checked })} /> Run live (signals are logged and get a track record)</label>
 
