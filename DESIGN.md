@@ -1574,3 +1574,9 @@ timings of the scan).
   walk-forward and the deflated Sharpe bar only.
 - Q4: Edward's OK to commit the code (everything since 1 Dec is uncommitted; tests 1186 passing).
 - The 1 Dec list stands: #214 hourly shares, #154 stock filters, #66 options as filters, #211, #204 / #205.
+
+## Bug hunt fixes and notes (Kept #279, #283, #284; 2 Dec 2026)
+
+- #279 the finder form now loads a running search's custom trigger / filter / exit lists into the selection.
+- Open: #283 charge share spreads relative to each trade's price (today a fixed amount from the latest close, over the
+  whole history); #284 timestamps in logs\server.log.
