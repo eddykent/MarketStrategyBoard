@@ -112,6 +112,31 @@ class QuietConnectionResets(logging.Filter):
         return not (isinstance(exc, ConnectionResetError) and "_call_connection_lost" in record.getMessage())
 
 
+LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+LOG_DATEFMT = "%Y-%m-%d %H:%M:%S"
+
+
+def setup_logging(stream=None) -> None:
+    """Kept #284 (2 Dec 2026): every line of the server log gets its date and time, so an old error can be told from
+    a new one. Every logger (warnings and up, as before) and Python's warnings go through one handler with the time;
+    uvicorn's own lines get it from uvicorn_log_config()."""
+    logging.basicConfig(level=logging.WARNING, format=LOG_FORMAT, datefmt=LOG_DATEFMT, stream=stream, force=True)
+    logging.captureWarnings(True)
+
+
+def uvicorn_log_config() -> dict:
+    """uvicorn's own logging setup with the time in front of every line."""
+    import copy
+
+    import uvicorn
+    cfg = copy.deepcopy(uvicorn.config.LOGGING_CONFIG)
+    for f in cfg.get("formatters", {}).values():
+        if "fmt" in f and "%(asctime)s" not in f["fmt"]:
+            f["fmt"] = "%(asctime)s " + f["fmt"]
+            f["datefmt"] = LOG_DATEFMT
+    return cfg
+
+
 def cmd_serve(args, settings) -> int:
     import uvicorn
 
@@ -125,8 +150,9 @@ def cmd_serve(args, settings) -> int:
         import threading
         import webbrowser
         threading.Timer(1.5, webbrowser.open, args=(url,)).start()
+    setup_logging()
     logging.getLogger("asyncio").addFilter(QuietConnectionResets())
-    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning", log_config=uvicorn_log_config())
     return 0
 
 

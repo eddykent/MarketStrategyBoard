@@ -1580,3 +1580,11 @@ timings of the scan).
 - #279 the finder form now loads a running search's custom trigger / filter / exit lists into the selection.
 - Open: #283 charge share spreads relative to each trade's price (today a fixed amount from the latest close, over the
   whole history); #284 timestamps in logs\server.log.
+
+## Times in the server log (Kept #284, 2 Dec 2026; live at the next restart)
+
+`logs\server.log` had no times, so an old error couldn't be told from a new one. `cmd_serve` now calls
+`setup_logging()` (root logger, warnings and up as before, `%(asctime)s %(levelname)s %(name)s: %(message)s`,
+Python's warnings routed through logging with `captureWarnings`) and gives uvicorn `uvicorn_log_config()` (its own
+formatters with the time in front). Not live until the board restarts, which waits for the big search (#212, #286).
+Test: test_server_logging.py; 1187 passing.
