@@ -1,8 +1,27 @@
 # Getting started
 
-!!! note "To write"
-    Install, first run, connecting a data source, the dashboard tour (signals, charts, strategies, feeds), and
-    your first strategy. Screenshots go in `docs/images/`.
+## First run
+
+1. Install it and add your data source's token to `settings.toml` (copied from `settings.example.toml`). The token
+   stays on your computer.
+2. Download the history once: `python -m marketstrategyboard update` (about a minute for a year of 15-minute candles).
+3. Start the dashboard: `python -m marketstrategyboard serve`. It opens in your browser at http://127.0.0.1:8765 and
+   refreshes by itself after every 15-minute candle.
+
+## A tour of the dashboard
+
+Every card has its own page under [The dashboard](cards/index.md). In order:
+
+1. [Top bar](cards/top-bar.md): how fresh the data is; the Strategies and Data feeds buttons.
+2. [Currency strength](cards/currency-strength.md): which currencies are strong or weak on each timeframe.
+3. [Signals](cards/signals.md): what your live strategies found; click one for its [pop-up](cards/signal-popup.md).
+4. [Chart](cards/chart.md) and [Correlations](cards/correlations.md).
+
+## Your first strategy
+
+Open **Strategies**, click **+ New strategy**, add a trigger in the [condition editor](cards/condition-editor.md)
+(for example *RSI(14) crosses below 30*), set the exits, **Save** and tick **Run live**. See
+[Strategies](cards/strategies.md) for every option.
 
 ## How much history
 

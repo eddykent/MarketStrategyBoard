@@ -50,6 +50,23 @@ extra_css:
 nav:
   - Welcome: index.md
   - Getting started: getting-started.md
+  - The dashboard:
+      - cards/index.md
+      - Top bar: cards/top-bar.md
+      - Currency strength: cards/currency-strength.md
+      - Signals: cards/signals.md
+      - Signal pop-up: cards/signal-popup.md
+      - Signal history: cards/signal-history.md
+      - Chart: cards/chart.md
+      - Correlations: cards/correlations.md
+  - Pop-ups:
+      - Strategies: cards/strategies.md
+      - Condition editor: cards/condition-editor.md
+      - Indicators, patterns and filter regions: cards/pickers.md
+      - Backtest, tune and stop modes: cards/backtest-and-tuning.md
+      - Strategy finder: cards/strategy-finder.md
+      - Data feeds: cards/data-feeds.md
+      - Export and import signals: cards/export-import.md
   - Guides:
       - Divergences, bounces and breakouts: guides/divergences-and-levels.md
       - Find strategies, and check they're not luck: guides/finding-strategies.md

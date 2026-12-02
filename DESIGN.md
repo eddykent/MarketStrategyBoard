@@ -1524,3 +1524,53 @@ Every card checked in Chrome; one Kept item per issue, fixed and committed (7114
 - Kept #154: stock filters on 98 shares with full history (PEAD #145, PFRD #155).
 - Kept #66 results as daily share filters once they survive event studies.
 - Kept #211 course ideas; #204 / #205 DSR + PBO, TSMOM baseline.
+
+## UI review 2 and speed (Kept #231-#244, #255-#258, #260; 2026-12-01/02 night)
+
+Every card and pop-up checked again in headless Edge at 1424px (screenshots, an overflow / clipping audit script and
+a contrast check), then the slow loads profiled (the browser's network timings, cProfile of a refresh, per-group
+timings of the scan).
+- Layout: #232 forming patterns are their own labelled group above the signals ("x.x ATR to confirm"); #233 sort
+  arrows after the label; #234 built-in strategies look read-only; #235 About grows with its text; #236 Run backtest
+  stays beside its menus; #237 the condition editor is 720px wide (all seven operators on one row) and "n ?" is level
+  with "candles ago"; #240 export choices one per line; #241 examples separated; #242 one dialog heading style and
+  Close button; #243 picker names on one line; #244 small text in headings not in capitals; #231 dark text on the
+  light accent / buy / sell colours in the dark theme (5.6-6.9:1, was 2.8:1); #260 the finder's Max combinations box
+  fits 50,000,000.
+- Speed (before -> after, measured):
+  - #255 news: kinds that change daily or slower are kept for hours (`news.KIND_SECONDS`: earnings 2 h, decisions
+    1 h, research 3 h, revisions / trends / COT / rates 6 h, short interest 12 h; the rest 10 minutes as before); one
+    kept-open HTTP connection per thread (http.client; a connection the server closed is replaced once; errors are
+    still raised as urllib's); the market-wide percentiles use a rolling rank (the same numbers in the last 5 years;
+    1985's first year differs, where the smoothing leaves blanks) and are worked out once per answer; unchanged share
+    files aren't rewritten. A full refresh: 100-134 s -> 68 s.
+  - #256 `board.scan_all(..., keep=)` and `forming_now(..., keep=)`: a group on another base than the board's (the
+    shares, D / W) keeps its scan and forming list with a fingerprint of its candles (every row and column: blake2b
+    of `pd.util.hash_pandas_object`) and of the strategies, reused while both are unchanged (~9 s a refresh).
+  - #257 the strength is worked out at the end of each refresh: /api/strength 3.2 s -> 16 ms on the first visit.
+  - #258 shares keep the same history_days window as the currencies (`stocks.within_days`): 393,899 -> 113,670 share
+    rows; a signal's track record from a cold start: never finished in 10+ minutes -> 75 s.
+- Measured but not slow enough to change: the news step's own work (decision moves, US surprises, as-of lookups) is
+  ~10 s a refresh; it depends on the newest prices, so it can't simply be kept.
+- Tests: tests/test_refresh_speed.py (9: kept scans and forming lists, a strategy change, the window, kind TTLs, the
+  percentile, one connection and a closed one replaced, nothing listening, unchanged files). 1184 passing.
+- Open from the review: #261 divide-by-zero warnings from patterns.py:732 flood logs\server.log; #262 the main
+  process's memory (4.9-11.8 GB; free RAM fell to 1.2 GB during a refresh while the finder ran).
+
+## Code review fixes and the user guide (Kept #261, #276, #168; 2026-12-02)
+
+- #261 `patterns.quality`: an apex only for lines that start apart and converge (it divided by zero for lines that
+  started together; 73 warnings a run in logs\server.log). Test: test_no_apex_for_lines_that_start_together.
+- #276 `__main__.QuietConnectionResets`: drops Windows' harmless asyncio connection-reset tracebacks from the log
+  (72 of them hid the real errors). Test: test_server_logging.py.
+- Found in the log and fixed in the add-on: #275 a backtest whose exits fell on a weekend crashed (see its DESIGN).
+- #168 the user guide: a page for every card and pop-up under `wiki/docs/cards`, and a real Getting started.
+
+## Still to do (updated 2026-12-02)
+
+- Kept #262: memory: the main process holds 4.9-11.8 GB (news columns on 5 years of 15-minute candles); free RAM fell
+  to 1.2 GB during a refresh with the finder running. Try float32 news columns, or news on the board window only.
+- Kept #212: the big search (27.8m): 8.5m done at 01:23 2 Dec, ~820 a second, about 6.5 hours left. Judge it by
+  walk-forward and the deflated Sharpe bar only.
+- Q4: Edward's OK to commit the code (everything since 1 Dec is uncommitted; tests 1186 passing).
+- The 1 Dec list stands: #214 hourly shares, #154 stock filters, #66 options as filters, #211, #204 / #205.
