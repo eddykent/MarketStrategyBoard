@@ -1588,3 +1588,6 @@ timings of the scan).
 Python's warnings routed through logging with `captureWarnings`) and gives uvicorn `uvicorn_log_config()` (its own
 formatters with the time in front). Not live until the board restarts, which waits for the big search (#212, #286).
 Test: test_server_logging.py; 1187 passing.
+Live from the 2 Dec 2026 22:05 restart (Edward chose to restart now, Q11), with the finder's restart fix (#286).
+`service stop` kills only the launcher's processes: the finder's idle worker processes outlived it and were stopped
+by hand (to do: stop the server's child processes too).
