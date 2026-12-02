@@ -1591,3 +1591,17 @@ Test: test_server_logging.py; 1187 passing.
 Live from the 2 Dec 2026 22:05 restart (Edward chose to restart now, Q11), with the finder's restart fix (#286).
 `service stop` kills only the launcher's processes: the finder's idle worker processes outlived it and were stopped
 by hand (to do: stop the server's child processes too).
+
+## Still to do (updated 2026-12-02, late)
+
+- Kept #212: the big search's walk-forward starts again from window 1 (22:05 restart, Q11). It runs 23:00-08:00 each
+  night: 6 windows x ~9.4 h, done around 9 Dec, then the cost check; delete the two Windows tasks after. Judge it by
+  walk-forward and the deflated Sharpe bar only.
+- To tick Kept #286: the 08:00 3 Dec save holds `ctx["wf"]`. To tick Kept #284: the first warning in logs\server.log
+  after the restart has a time (no warnings yet when checked).
+- `service stop`: stop the server's child processes too (the finder workers outlived it on 2 Dec).
+- Kept #262: memory (4.9-11.8 GB in the main process): float32 news columns, or news on the board window only.
+- Kept #283: charge share spreads relative to each trade's price.
+- Kept #214: the hourly base for shares, after Market Mood Board's backfills finish (~19:00-20:00 3 Dec).
+- The 1 Dec list stands: #154 stock filters, #66 options as filters, #211, #204 / #205.
+- Done: ~~Q4 commit the code~~ ✓ (committed and pushed 2 Dec), ~~#261~~ ✓, ~~#276~~ ✓, ~~#279~~ ✓, ~~Q11~~ ✓.
