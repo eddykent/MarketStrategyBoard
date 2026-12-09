@@ -10,6 +10,22 @@ const r2 = (v: number | null | undefined, unit = "R") =>
   v == null ? "–" : `${v > 0 ? "+" : ""}${v.toFixed(2)}${unit}`;
 const pct = (v: number | null | undefined) => (v == null ? "–" : `${Math.round(v * 100)}%`);
 
+// a finished finder run saved on disk (2026-12-09), one line of the past-runs list
+type SavedRun = { id: string; finished_at: string | null; size_kb: number; algorithm?: string; tried?: number | null;
+  combinations?: number | null; finds: number; stopped_early?: boolean; walk_forward?: boolean; cost_check?: boolean;
+  top?: { name: string; test_r: number | null } | null };
+const fmtWhen = (iso: string | null | undefined) =>      // the board's local time, e.g. "8 Dec, 06:15"
+  iso ? new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "–";
+const runLabel = (r: SavedRun) => [
+  fmtWhen(r.finished_at),
+  r.algorithm && r.algorithm !== "random" ? r.algorithm : null,
+  r.tried != null ? `${r.tried.toLocaleString()} tried${r.stopped_early ? " (stopped early)" : ""}` : null,
+  `${r.finds} find${r.finds === 1 ? "" : "s"}`,
+  r.walk_forward ? "walk-forward" : null,
+  r.cost_check ? "cost check" : null,
+  r.top ? `best: ${r.top.name} (test ${r2(r.top.test_r)})` : null,
+].filter(Boolean).join(" · ");
+
 interface Backtest {
   trades: number; summary?: string; win_rate?: number; expectancy_r?: number; total_r?: number;
   profit_factor?: number | null; max_drawdown_r?: number; longest_losing_streak?: number; start?: string; end?: string;
@@ -536,7 +552,11 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
     options?: RunOptions | null;
     saved_at?: string | null; running_now?: boolean; tuning?: string | null;
     tune_progress?: { tried?: number; best?: number } | null;
+    run?: { id: string; finished_at: string | null; from_disk?: boolean } | null;
     resources?: Resources | null; peak_mb?: number | null } | null>(null);
+  // finished runs kept on disk (Edward, 2026-12-09: #212's week-long result was lost when the PC went off)
+  const [runs, setRuns] = useState<{ runs: SavedRun[]; keep_days: number; keep_newest: number } | null>(null);
+  const [pickRun, setPickRun] = useState("");
   const [algorithm, setAlgorithm] = useState<Algorithm>("random");
   const [rankBy, setRankBy] = useState<RankBy>("mean");
   const [exitSet, setExitSet] = useState<ExitSet>("triggers");
@@ -663,6 +683,17 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
     const id = setInterval(poll, 1000);
     return () => clearInterval(id);
   }, [status?.state, status?.tuning]);
+
+  // the past-runs list: again whenever a run is written or shown
+  useEffect(() => {
+    fetch("/api/plugins/backtest/finder/runs").then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d) { setRuns(d); setPickRun((cur) => cur || d.shown || d.runs[0]?.id || ""); } })
+      .catch(() => {});
+  }, [status?.run?.id, status?.state]);
+  const loadRun = () => fetch(`/api/plugins/backtest/finder/runs/${encodeURIComponent(pickRun)}/load`, { method: "POST" })
+    .then(async (r) => { const d = await r.json();
+      if (!r.ok) { setStatus((st) => (st ? { ...st, error: d.detail ?? r.statusText } : st)); return; }
+      setStatus(d); });
 
   // the search's settings, shared by the finder and the null test (Kept #112)
   const searchBody = () => ({ risk, stops, targets, timeframes: tfs, min_trades: useMinTrades ? minTrades : 0,
@@ -851,6 +882,17 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
         </div>
       </fieldset>
 
+      {!!runs?.runs.length && status?.state !== "running" && (
+        <p className="small finder-runs">
+          <label title="Every finished search is saved to disk, so its results survive a restart">Past runs{" "}
+            <select value={pickRun} onChange={(e) => setPickRun(e.target.value)}>
+              {runs.runs.map((r) => <option key={r.id} value={r.id}>{runLabel(r)}</option>)}
+            </select></label>{" "}
+          <button className="small-btn" onClick={loadRun} disabled={!pickRun || pickRun === status?.run?.id || !!status?.tuning}>
+            {pickRun && pickRun === status?.run?.id ? "Shown" : "Show"}</button>
+          <span className="muted"> kept {runs.keep_days} days (the newest {runs.keep_newest} always stay)</span>
+        </p>)}
+
       {running && (
         <div className="finder-progress" role="status">
           <div className="progress-line">
@@ -873,8 +915,11 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
       )}
       {!running && p?.stage === "stopped" && p.note && <p className="muted small">Stopped: {p.note}.</p>}
       {status?.error && <p className="banner small">{status.error}</p>}
-      {res && !running && (
+      {res && (!running || (paused && !!status?.run)) && (
         <>
+          {status?.run && <p className="muted small">
+            {paused ? "Under the paused search: the run" : "The run"} that finished {fmtWhen(status.run.finished_at)}
+            {status.run.from_disk ? ", loaded from disk." : ", saved to disk."}</p>}
           {res.algorithm && res.algorithm !== "random"
             ? <p className="small"><strong>{res.algorithm === "local" ? "Local search" : "Genetic algorithm"}</strong>, ranked on{" "}
                 {res.rank_text}: {res.evaluated?.toLocaleString()} candidates evaluated of {res.combinations?.toLocaleString()} possible
