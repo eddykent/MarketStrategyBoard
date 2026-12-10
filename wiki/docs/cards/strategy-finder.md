@@ -27,6 +27,15 @@ ranks them on the older part of the history, and tests the best ones on the newe
 
 4. Click **Find strategies**. Progress shows how far it is, the memory and CPU it's using, and lets you **Pause**
    (it's saved, even across a restart), **Resume**, or **Stop and show results** (ranks what it has tried so far).
+   Pausing waits for the current batch to finish, so it can take a moment.
+
+    !!! tip "Pause doesn't show results; Stop does"
+        A paused search just waits. To see what it has found, click **Stop and show results**. That ends the
+        search: it can't carry on afterwards.
+
+    !!! tip "Fewer workers"
+        While a search is paused, the box next to **Resume** sets how many workers it carries on with. Fewer
+        workers leave more of the computer free, and the search runs slower.
 5. Look at the results. **Save** a find to turn it into a strategy (switched off), then backtest it everywhere.
 6. Every finished search is kept on disk, so its results are still there after a restart: the newest is shown
    when the board starts. Pick an older one under **Past runs** and click **Show**. Runs older than 10 days are
