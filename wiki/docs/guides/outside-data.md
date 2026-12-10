@@ -40,6 +40,16 @@ A news or positioning filter with **no value** (Market Mood Board isn't running,
 starts) is **skipped**, not failed: the signal still appears, and its pop-up says **ignored: no news**. Otherwise
 switching Market Mood Board off would silently block every signal of every news strategy.
 
+The filters skipped like this are `NewsMood`, `NewsClusters`, `NewsVolume`, `RiskMood`, `Event`, `COT`, `Retail`,
+`Crowd`, `RateDiff` and `Commodity`.
+
+!!! warning "The newer outside-data filters block instead (December 2026)"
+    `Attention`, `MacroRisk`, `YieldCurve`, `YieldDiff`, `LeadingDiff`, `RateDecision`, `SinceDecision`,
+    `DataSurprise`, `SinceData`, `Earnings`, `SinceEarnings`, `Revisions`, `ShortChange`, `ShortDays` and
+    `RelStrength` currently **block** a signal when they have no value, even though their descriptions say
+    "ignored". Until that's changed, use them only where their data exists (for example, the share filters only in
+    share strategies), and compare backtests only over the dates their data covers.
+
 Two things follow:
 
 - **Backtests on older history behave as if the filter weren't there**, for the dates with no data. Compare results
