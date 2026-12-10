@@ -1605,3 +1605,18 @@ by hand (to do: stop the server's child processes too).
 - Kept #214: the hourly base for shares, after Market Mood Board's backfills finish (~19:00-20:00 3 Dec).
 - The 1 Dec list stands: #154 stock filters, #66 options as filters, #211, #204 / #205.
 - Done: ~~Q4 commit the code~~ ✓ (committed and pushed 2 Dec), ~~#261~~ ✓, ~~#276~~ ✓, ~~#279~~ ✓, ~~Q11~~ ✓.
+
+## Still to do (updated 2026-12-10)
+
+- **Q12 (Questions card): outside-data filters that block.** Attention, MacroRisk, YieldCurve, YieldDiff,
+  LeadingDiff, RateDecision, SinceDecision, DataSurprise, SinceData, Earnings, SinceEarnings, Revisions,
+  ShortChange, ShortDays and RelStrength say "Ignored when there's no data" but block: `NEWS_INDICATORS` in
+  `engine/strategy.py` was last extended on 25 Nov (Crowd). Fix needs Edward's OK (a registry flag is safer than
+  the list), then rerun finds and track records that used them. `news.py`'s docstring ("a filter on it blocks") is
+  out of date too. The customer guide says which filters block meanwhile.
+- Tests: truncation (no look-ahead) tests for Cycle, Smooth / SmoothSlope, SR, BOS and OrderBlock. A one-off check
+  on 10 Dec gave identical earlier values for all of them.
+- The monotone level-fill rule (decided 2026-11-23) is still not built; the Boards Wiki says so.
+- Customer wiki (10 Dec): the API page is written; `api-reference.md` comes from the Boards Wiki's
+  `tools/api_reference.py` (rerun after API changes) and `reference/indicators.md` from `wiki/tools/indicator_reference.py`.
+- The 2 Dec list above is unchanged tonight.
