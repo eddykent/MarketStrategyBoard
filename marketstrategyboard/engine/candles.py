@@ -133,3 +133,35 @@ def inside_break(open_, high, low, close, within: float = 3, keep: float = 1, n:
         bull = bull | first_up.fillna(False)
         bear = bear | first_dn.fillna(False)
     return _out(bull, bear, keep, a.notna())
+
+
+# --- families (Edward, 2026-12-10: "add all candlestick patterns into their own family to reduce the search space",
+# then "maybe make 2 families") ---------------------------------------------------------------------------------
+# Like the chart-pattern families (Kept #159): the finder searches the two families instead of the six patterns one
+# by one (fewer combinations, more trades per test). A family fires when ANY member does, each member with its own
+# default sizes. The single patterns stay on the board for charts, strategies and tuning afterwards.
+CANDLE_FAMILIES = {
+    "ReversalCandles": ("Engulfing", "PinBar", "Star"),          # need a move the other way first
+    "MomentumCandles": ("Soldiers", "Marubozu", "InsideBreak"),  # go with the move
+}
+
+
+def _any_of(parts: list, keep: float) -> tuple[Prices, Prices]:
+    bull, bear = parts[0][0] > 0, parts[0][1] > 0
+    for b, s in parts[1:]:
+        bull, bear = bull | (b > 0), bear | (s > 0)
+    return _hold(bull.astype(float), keep), _hold(bear.astype(float), keep)
+
+
+def reversal_candles(open_, high, low, close, trend: float = 5, keep: float = 1, n: int = 14):
+    """Any reversal candle: an engulfing candle, a pin bar (hammer / shooting star) or a morning / evening star,
+    all with the same prior-move check `trend`. 1 on the candle that completes any of them."""
+    p = (open_, high, low, close)
+    return _any_of([engulfing(*p, trend=trend, n=n), pin_bar(*p, trend=trend, n=n), star(*p, trend=trend, n=n)], keep)
+
+
+def momentum_candles(open_, high, low, close, keep: float = 1, n: int = 14):
+    """Any momentum candle: three white soldiers / black crows, a marubozu or an inside-bar breakout. 1 on the
+    candle that completes any of them."""
+    p = (open_, high, low, close)
+    return _any_of([soldiers(*p, n=n), marubozu(*p, n=n), inside_break(*p, n=n)], keep)

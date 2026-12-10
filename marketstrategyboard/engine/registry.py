@@ -119,6 +119,18 @@ INDICATORS: dict[str, Indicator] = {i.name.upper(): i for i in [
               "Inside bar breakout: a candle inside the previous one's range, then the first close above that "
               "'mother' candle's high (bull) or below its low (bear)", bounds=(0, 1),
               mirror_outputs={"bull": "bear", "bear": "bull"}),
+    # the six candlestick patterns as two families (Edward, 2026-12-10), searched by the finder instead of one by one
+    Indicator("ReversalCandles", cd.reversal_candles, ("open", "high", "low", "close"),
+              {"trend": 5, "keep": 1, "n": 14}, ("bull", "bear"), "paired",
+              "Any reversal candle: engulfing, pin bar (hammer / shooting star) or morning / evening star, after a "
+              "move the other way (bull = up). The finder searches this family; the single patterns are for charts "
+              "and tuning. e.g. 'ReversalCandles.bull above 0'", bounds=(0, 1),
+              mirror_outputs={"bull": "bear", "bear": "bull"}),
+    Indicator("MomentumCandles", cd.momentum_candles, ("open", "high", "low", "close"), {"keep": 1, "n": 14},
+              ("bull", "bear"), "paired",
+              "Any momentum candle: three white soldiers / black crows, marubozu or inside-bar breakout (bull = up). "
+              "The finder searches this family; the single patterns are for charts and tuning. "
+              "e.g. 'MomentumCandles.bull above 0'", bounds=(0, 1), mirror_outputs={"bull": "bear", "bear": "bull"}),
     # Volume (Kept #75): OANDA tick volume
     Indicator("MFI", ind.mfi, ("high", "low", "close", "volume"), {"n": 14}, ("value",), "oscillator",
               "Money Flow Index: a volume-weighted RSI, 0 to 100 (80 overbought, 20 oversold). FX volume = tick volume",

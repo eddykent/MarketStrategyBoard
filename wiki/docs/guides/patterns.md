@@ -29,11 +29,23 @@ Engulfing.bull above 0                       a bullish engulfing candle on this 
 TrianglesWedges.bull above 0                 any triangle or wedge broke upwards
 ```
 
-The three **families** (`TrianglesWedges`, `Harmonics`, `OtherPatterns`) fire when any of their members does, so one
-rule covers many patterns, and the strategy finder searches them as three choices instead of seventeen.
+The **families** fire when any of their members does, so one rule covers many patterns:
+
+| Family | Members |
+|---|---|
+| `TrianglesWedges` | triangles and wedges |
+| `Harmonics` | the six harmonic patterns |
+| `OtherPatterns` | triple tops and bottoms, head and shoulders, channels, rectangle, broadening |
+| `ReversalCandles` | engulfing, pin bar (hammer, shooting star), morning and evening star: each after a move the other way |
+| `MomentumCandles` | three soldiers or crows, marubozu, inside-bar breakout: each going with the move |
+
+The strategy finder searches the families (5 choices) instead of the 23 patterns one by one. That means fewer
+combinations, and each family has more trades to judge it on than any one pattern. The single patterns are still there
+for your own strategies and for tuning a find afterwards.
 
 As a **filter**, use the `keep` setting on candlestick patterns: `Engulfing(0.3,5,3).bull above 0` means "a bullish
-engulfing candle in the last 3 candles".
+engulfing candle in the last 3 candles", and `ReversalCandles(5,3).bull above 0` means "any bullish reversal candle
+in the last 3 candles".
 
 ## When does a pattern fire?
 

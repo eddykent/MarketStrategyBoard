@@ -1413,6 +1413,13 @@ candles from IG for the stocks it follows (13 on 2026-11-30); `stocks.py` copies
   (triple tops/bottoms, head and shoulders, channels, rectangle, broadening: 6). Each fires when any member does,
   its searches run once. The finder's trigger catalogue uses the 3 families instead of the 17 single patterns
   (`catalogue.IN_A_FAMILY`), and so does the exit catalogue (17 -> 3 each); singles stay for charts and tuning.
+- **Candlestick families** (Edward, 10 Dec 2026: "add all candlestick patterns into their own family to reduce the
+  search space", "maybe make 2 families"): `candles.CANDLE_FAMILIES`, registry entries `ReversalCandles` (Engulfing,
+  PinBar, Star; settings trend, keep, n; style reversal) and `MomentumCandles` (Soldiers, Marubozu, InsideBreak;
+  keep, n). Each is the OR of its members at their default sizes. The finder's triggers, exits and filters use the
+  two families instead of the six singles (filters `ReversalCandles(5,5).bull`, `MomentumCandles(5).bull`). With
+  the 10 Dec search's settings: 1.19e12 -> 9.5e11 combinations (20% fewer). Singles stay for strategies, charts
+  and tuning. Customer wiki: guides/patterns.md families table; reference regenerated.
 - Calendar's finder exit: 'Calendar.dom crosses_below 0'. Help text for the new `years` setting.
 - Tests: 1173 + add-on 161 + Market Mood Board 259 passed.
 - Finder catalogue: Seasonal above 1 / above 2; SeasonalVol above 1 / above 1.5 / below 0.6; Calendar.dom above

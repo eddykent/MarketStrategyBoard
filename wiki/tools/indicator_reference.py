@@ -41,8 +41,9 @@ GROUPS = [
      "Price and an oscillator disagree between two swings. Each fires once, when the second swing is confirmed.",
      ["RSIDiv", "MACDDiv", "MACDHistDiv", "StochDiv", "CCIDiv"]),
     ("Candlestick patterns",
-     "Shapes made by one to three candles. Each gives 1 on the candle that completes it (`.bull` or `.bear`).",
-     ["Engulfing", "PinBar", "Star", "Soldiers", "Marubozu", "InsideBreak"]),
+     "Shapes made by one to three candles. Each gives 1 on the candle that completes it (`.bull` or `.bear`). "
+     "The two families let one rule cover several patterns.",
+     ["Engulfing", "PinBar", "Star", "Soldiers", "Marubozu", "InsideBreak", "ReversalCandles", "MomentumCandles"]),
     ("Chart patterns",
      "Bigger shapes built from swing highs and lows. Each fires when the pattern is confirmed (usually a close "
      "through its key line). The three families let one rule cover many patterns.",

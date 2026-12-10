@@ -116,7 +116,47 @@ def test_keep_holds_an_event_for_a_filter_and_conditions_work():
     assert Condition.parse("Engulfing(0.3,5,3).bull above 0").evaluate(ev).sum() == 3
 
 
-@pytest.mark.parametrize("func", [cd.engulfing, cd.pin_bar, cd.star, cd.soldiers, cd.marubozu, cd.inside_break])
+def _random_candles(n=800, seed=2):
+    rng = np.random.default_rng(seed)
+    c = 1.1 * np.exp(np.cumsum(rng.normal(0, 3e-3, n)))
+    o = np.r_[c[0], c[:-1]] * (1 + rng.normal(0, 1e-3, n))
+    h, l = np.maximum(o, c) * (1 + abs(rng.normal(0, 2e-3, n))), np.minimum(o, c) * (1 - abs(rng.normal(0, 2e-3, n)))
+    idx = pd.date_range("2026-01-01", periods=n, freq="1h", tz="UTC")
+    return pd.DataFrame({"open": o, "high": h, "low": l, "close": c}, index=idx)
+
+
+@pytest.mark.parametrize("family, members, kw", [
+    ("ReversalCandles", (cd.engulfing, cd.pin_bar, cd.star), {"trend": 5}),
+    ("MomentumCandles", (cd.soldiers, cd.marubozu, cd.inside_break), {}),
+])
+def test_a_family_fires_when_any_member_does(family, members, kw):
+    """Edward, 2026-12-10: the six patterns as two families for the finder."""
+    df = _random_candles()
+    func = {"ReversalCandles": cd.reversal_candles, "MomentumCandles": cd.momentum_candles}[family]
+    p = (df["open"], df["high"], df["low"], df["close"])
+    got = func(*p)
+    for side in (0, 1):
+        want = np.zeros(len(df), bool)
+        for m in members:
+            want |= m(*p, **kw)[side].to_numpy() > 0
+        np.testing.assert_array_equal(got[side].to_numpy() > 0, want)
+        assert want.sum() > max(int((m(*p, **kw)[side].to_numpy() > 0).sum()) for m in members)   # more than any one
+    held = func(*p, keep=5)[0].to_numpy()
+    assert held.sum() >= got[0].to_numpy().sum() and set(np.flatnonzero(got[0].to_numpy() > 0)) <= set(np.flatnonzero(held > 0))
+    ev = Evaluator(df)
+    assert Condition.parse(f"{family}.bull above 0").evaluate(ev).sum() == int((got[0] > 0).sum())
+
+
+def test_the_two_families_cover_every_candlestick_pattern_once():
+    from marketstrategyboard.engine.registry import INDICATORS
+    members = [m for ms in cd.CANDLE_FAMILIES.values() for m in ms]
+    assert len(members) == len(set(members)) == 6
+    assert all(m.upper() in INDICATORS for m in members)
+    assert {"REVERSALCANDLES", "MOMENTUMCANDLES"} <= set(INDICATORS)
+
+
+@pytest.mark.parametrize("func", [cd.engulfing, cd.pin_bar, cd.star, cd.soldiers, cd.marubozu, cd.inside_break,
+                                  cd.reversal_candles, cd.momentum_candles])
 def test_no_look_ahead_and_panels(func):
     rng = np.random.default_rng(2)
     c = 1.1 * np.exp(np.cumsum(rng.normal(0, 3e-3, 800)))
