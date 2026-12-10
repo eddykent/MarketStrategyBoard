@@ -717,7 +717,9 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
   const [stopping, setStopping] = useState(false);    // Kept #77: show that the stop was heard
   const control = (action: "pause" | "resume" | "stop") => {
     if (action === "stop") setStopping(true);
-    return fetch(`/api/plugins/backtest/finder/${action}`, { method: "POST" }).then((r) => r.json()).then(setStatus);
+    // Resume carries on with the workers box next to it (Edward, 2026-12-10: "use 2 instead of 4 cores")
+    const body = action === "resume" ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ workers }) } : {};
+    return fetch(`/api/plugins/backtest/finder/${action}`, { method: "POST", ...body }).then((r) => r.json()).then(setStatus);
   };
   // tuning moved to the backtester (Kept #86, 2026-11-29): save a find, then Tune under its backtest
 
@@ -905,7 +907,11 @@ export function FinderPanel({ onSaved }: { onSaved: () => void }) {
                                      : ""}{describe(p)}</p>
           {status?.resources && <ResourceLine r={status.resources} />}
           <span className="row-end">
-            {paused ? <button className="small-btn primary" onClick={() => control("resume")}>Resume</button>
+            {paused ? <>
+                        <label className="small" title="Carry on with this many workers: fewer use less of the PC's CPU (the trades are shared read-only, so memory changes little)">
+                          with <input type="number" min={1} max={16} value={workers} className="num-input"
+                                      onChange={(e) => setWorkers(Math.max(1, Math.min(16, Number(e.target.value) || 1)))} /> workers</label>{" "}
+                        <button className="small-btn primary" onClick={() => control("resume")}>Resume</button></>
                     : <button className="small-btn" onClick={() => control("pause")}>Pause</button>}
             <button className="small-btn" onClick={() => control("stop")} disabled={stopping}
               title="Stop now and rank what has been tried so far (while still caching: the triggers cached so far)">
