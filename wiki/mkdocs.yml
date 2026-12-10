@@ -79,4 +79,6 @@ nav:
       - Every indicator, pattern and filter: reference/indicators.md
       - Glossary: reference/glossary.md
   - Problems and questions: faq.md
-  - API: api.md
+  - Connect your own tools (API):
+      - api.md
+      - Every endpoint: api-reference.md
