@@ -68,7 +68,15 @@ nav:
       - Data feeds: cards/data-feeds.md
       - Export and import signals: cards/export-import.md
   - Guides:
+      - Is this strategy any good? The track record: guides/track-record.md
+      - Chart and candlestick patterns: guides/patterns.md
+      - News, positioning and economic data: guides/outside-data.md
+      - Currencies, indices, metals, oil and shares: guides/instruments.md
       - Divergences, bounces and breakouts: guides/divergences-and-levels.md
       - Find strategies, and check they're not luck: guides/finding-strategies.md
       - Read the charts: guides/charts.md
+  - Reference:
+      - Every indicator, pattern and filter: reference/indicators.md
+      - Glossary: reference/glossary.md
+  - Problems and questions: faq.md
   - API: api.md

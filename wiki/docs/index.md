@@ -21,8 +21,11 @@ flowchart LR
 
 ## Where to start
 
-- **New here?** [Getting started](getting-started.md).
-- **Building strategies:** the [guides](guides/divergences-and-levels.md), [finding strategies and checking they're not luck](guides/finding-strategies.md), and [reading the charts](guides/charts.md).
+- **New here?** [Getting started](getting-started.md), then the [glossary](reference/glossary.md) for any word you don't know.
+- **What can I use in a rule?** [Every indicator, pattern and filter](reference/indicators.md), explained.
+- **Is my strategy any good?** [Reading the track record](guides/track-record.md).
+- **Something looks wrong?** [Problems and questions](faq.md).
+- **Building strategies:** the guides to [patterns](guides/patterns.md), [news and economic data](guides/outside-data.md), [instruments](guides/instruments.md), [divergences and levels](guides/divergences-and-levels.md), [finding strategies and checking they're not luck](guides/finding-strategies.md), and [reading the charts](guides/charts.md).
 - **Connecting your own tools:** the [API](api.md).
 
 !!! note "This guide is growing"
