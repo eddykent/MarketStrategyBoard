@@ -1627,3 +1627,34 @@ by hand (to do: stop the server's child processes too).
 - Customer wiki (10 Dec): the API page is written; `api-reference.md` comes from the Boards Wiki's
   `tools/api_reference.py` (rerun after API changes) and `reference/indicators.md` from `wiki/tools/indicator_reference.py`.
 - The 2 Dec list above is unchanged tonight.
+
+## The chart API's `history=true` (11 Dec 2026, for MarketRobotBoard's breakout robot)
+
+`GET /api/chart/{pair}?history=true` draws from everything kept (`history_candles`: `history_days` = 1,826, as the
+backtest add-on sees it) instead of the live board's `board_days` (365). Additive: without it nothing changes.
+MarketRobotBoard v0.5 pages back through the whole history of patterns with it (`end`, 3,000 candles a page).
+Test: tests/test_chart.py `test_api_chart_history_draws_from_everything_kept`. Live since the restart at ~19:05.
+
+## Found 11 Dec 2026: the pattern history misses some patterns a live search would have seen (fix needs Edward's OK)
+
+Checked on real candles while building MarketRobotBoard v0.5 (its DESIGN.md has the details):
+- Cut at 30 random points (EURUSD, USDJPY, XAUUSD on 1h and 4h): nothing in the full history depends on the future.
+  But some patterns found on a cut history are missing from the full one.
+- Replayed candle by candle (every 2nd 4h candle; EURUSD, USDJPY, XAUUSD, GBPJPY, SPX500): of 1,593 patterns a live
+  search would have seen, **132 (8%; 5-13% by instrument) aren't in the full history**; none the other way round.
+  Mostly trend patterns (triangles, wedges, channels).
+- They did worse: target first 40% (49 of 123) against 48% for the kept ones (662 of 1,380), about 2 standard errors.
+- **Why:** `pivots()` keeps the more extreme of two same-kind swings in a row. Live, the earlier swing was the last one
+  until the later one replaced it, and a pattern built on it could confirm in between; the full history never has
+  that window. Live signals (a fresh search each candle) see these patterns; backtests, the finder, track records and
+  MarketRobotBoard's breakout history don't. So pattern backtests are slightly optimistic.
+- `test_new_patterns_never_look_ahead` passes because it checks one random series at one cut point.
+- **Proposed fix:** `pivots()` also returns the replaced swings, with when they were replaced; each pattern search adds
+  the windows ending at a replaced swing, confirming only before the replacement was confirmed. A replay test (many
+  cut points on a long random series: everything found live is in the full history) would then pass. It changes every
+  pattern backtest and finder result, so it waits for Edward's OK.
+
+## Still to do (updated 2026-12-11)
+
+- **Edward:** OK the pattern-history fix above (replaced swings), then rerun pattern finds and track records.
+- The 10 Dec list stands (Q12: outside-data filters block on missing data; luck bar checks on the next search).

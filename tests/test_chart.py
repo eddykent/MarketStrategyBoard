@@ -86,6 +86,20 @@ def test_api_chart(state):  # noqa: F811
         assert c.get("/api/chart/XXXYYY").status_code == 404
 
 
+def test_api_chart_history_draws_from_everything_kept(state):  # noqa: F811
+    """history=true (11 Dec 2026, for MarketRobotBoard's breakout robot): the whole kept history, not the board's
+    window; without it, nothing changes."""
+    full = state.candles["EURUSD"]
+    state.history_candles = {**state.candles}
+    state.candles = {**state.candles, "EURUSD": full.iloc[len(full) // 2:]}       # the board keeps the newer half
+    with TestClient(create_app(state, auto_refresh=False, static_dir=None)) as c:
+        q = {"tf": "1h", "bars": 3000}
+        board = c.get("/api/chart/EURUSD", params=q).json()["candles"]["time"]
+        whole = c.get("/api/chart/EURUSD", params={**q, "history": "true"}).json()["candles"]["time"]
+        assert pd.Timestamp(whole[0]) < pd.Timestamp(board[0]) and whole[-1] == board[-1]
+        assert len(whole) > len(board)
+
+
 # --- filter rows (the strip under the chart) ---------------------------------------------------
 
 def _strength():

@@ -196,12 +196,17 @@ def create_app(state: BoardState, auto_refresh: bool = True, static_dir: Path | 
               conditions: list[str] = Query([]), side: Literal["BUY", "SELL"] | None = None,
               strategy: str = "core", method: Method = "rsi", refs: list[str] = Query([]),
               zones: list[str] = Query([]), focus: str | None = None,
-              news_neutral_max: float = Query(0.7, ge=0, le=1), pattern_order: int | None = Query(None, ge=2, le=40)):
-        """Candles + the series a signal's conditions use + signal markers. See marketstrategyboard/chart.py."""
+              news_neutral_max: float = Query(0.7, ge=0, le=1), pattern_order: int | None = Query(None, ge=2, le=40),
+              history: bool = False):
+        """Candles + the series a signal's conditions use + signal markers. See marketstrategyboard/chart.py.
+
+        history: draw from everything kept (history_days, as the backtest add-on sees it) instead of the live board's
+        board_days. Added 11 Dec 2026 for MarketRobotBoard's breakout robot, which pages back through the whole
+        history of patterns with `end`; the default is unchanged."""
         pair = pair.upper()
         if not is_instrument(pair):
             raise HTTPException(404, f"Unknown pair {pair}")
-        base = state.candles.get(pair)
+        base = (state.history_candles or state.candles).get(pair) if history else state.candles.get(pair)
         if base is None:
             raise HTTPException(404, f"No data for {pair} yet")
         try:

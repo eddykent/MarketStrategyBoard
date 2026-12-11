@@ -2,7 +2,7 @@
 
 Port **8765** (`http://127.0.0.1:8765`). Candles, signals, strategies, charts; the backtest add-on's routes are under `/api/plugins/backtest`.
 
-42 endpoints, generated on 2026-12-10 from the running board's OpenAPI description. The board also serves an interactive version at `http://127.0.0.1:8765/docs`.
+42 endpoints, generated on 2026-12-11 from the running board's OpenAPI description. The board also serves an interactive version at `http://127.0.0.1:8765/docs`.
 
 ## Contents
 
@@ -51,6 +51,10 @@ Candles
 
 Candles + the series a signal's conditions use + signal markers. See marketstrategyboard/chart.py.
 
+history: draw from everything kept (history_days, as the backtest add-on sees it) instead of the live board's
+board_days. Added 11 Dec 2026 for MarketRobotBoard's breakout robot, which pages back through the whole
+history of patterns with `end`; the default is unchanged.
+
 | Parameter | In | Type | Default | Limits | About |
 |---|---|---|---|---|---|
 | `pair` | path | string | required |  |  |
@@ -66,6 +70,7 @@ Candles + the series a signal's conditions use + signal markers. See marketstrat
 | `focus` | query | string (optional) |  |  |  |
 | `news_neutral_max` | query | number | 0.7 | >= 0, <= 1 |  |
 | `pattern_order` | query | integer (optional) |  |  |  |
+| `history` | query | boolean | false |  |  |
 
 ## conditions
 
@@ -189,11 +194,14 @@ Body: a JSON object (fields as described above).
 
 ### `POST /api/plugins/backtest/finder/{action}`
 
-Pause, resume or stop the running finder (stop ranks what it has tried so far).
+Pause, resume or stop the running finder (stop ranks what it has tried so far). Resume takes
+{"workers": N} to carry on with N workers.
 
 | Parameter | In | Type | Default | Limits | About |
 |---|---|---|---|---|---|
 | `action` | path | string | required |  |  |
+
+Body: a JSON object (fields as described above).
 
 ## plugins/backtest/null-test
 
