@@ -1644,6 +1644,9 @@ Checked on real candles while building MarketRobotBoard v0.5 (its DESIGN.md has 
   search would have seen, **132 (8%; 5-13% by instrument) aren't in the full history**; none the other way round.
   Mostly trend patterns (triangles, wedges, channels).
 - They did worse: target first 40% (49 of 123) against 48% for the kept ones (662 of 1,380), about 2 standard errors.
+- **1h replay (every 4th candle):** EURUSD 72 of 1,152 missing (6.2%), target first 35.2% against 52.1%; XAUUSD 82 of
+  1,130 (7.3%), 43.9% against 50.7%. Together 154 of 2,282 (6.7%), about 40% against 51%: about 3 standard errors.
+  Mostly triangles and wedges, then the other trend patterns and harmonics.
 - **Why:** `pivots()` keeps the more extreme of two same-kind swings in a row. Live, the earlier swing was the last one
   until the later one replaced it, and a pattern built on it could confirm in between; the full history never has
   that window. Live signals (a fresh search each candle) see these patterns; backtests, the finder, track records and
